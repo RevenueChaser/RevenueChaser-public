@@ -506,7 +506,8 @@ private fun Charts(card: ErCard, window: Int) {
         ChartTitle("Revenue ($)")
         CoQuiet(card.noRevenue.ifEmpty { "No revenue data available." } + " Actual revenue only — no consensus data available.")
     } else Column {
-        F13Chart(remember(quarters) { earnRevenue(quarters) }, 130.dp)
+        if (quarters.count { it.revenue != null } == 1 && quarters.none { it.revenueEst != null }) { ChartTitle("Revenue ($)"); CoQuiet("Revenue is stored for one quarter only: no chart.") }
+        else F13Chart(remember(quarters) { earnRevenue(quarters) }, 130.dp)
         Figures(figures.revenue)
     }
     Column {

@@ -60,14 +60,14 @@
 .rc-er-call[data-call] { padding: 1px var(--sp-2); border-radius: var(--r-sm); color: var(--card); font-weight: 600; }
 .rc-er-call[data-call='pos'] { background: var(--pos); }
 .rc-er-call[data-call='neg'] { background: var(--neg); }
-.rc-er-company { display: flex; flex-direction: column; line-height: 1.35; }
+.rc-er-company { max-width: 100%; display: flex; flex-direction: column; line-height: 1.35; }
 .rc-er-company > .rc-er-cell > span { color: var(--bright); font-size: var(--fs-md); font-weight: 600; }
 .rc-er-company b { font-size: var(--fs-xs); font-weight: 500; }
 .rc-er-company[data-open] > .rc-er-cell > span { color: var(--accent); }
-/* A long name ends in dots, with the whole of it in its tip: no row grows for it. */
-.rc-er-name { max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
-/* Beside an open name few columns are left: there is room for the whole of it. */
-.rc-er[data-open] .rc-er-name { max-width: 190px; }
+/* A name with no room ends in dots, with the whole of it in its tip: no row grows for it. */
+/* The day is never cut: with no room it takes a second line. */
+.rc-er-company > small { white-space: normal; }
+.rc-er-name { max-width: 230px; overflow: hidden; text-overflow: ellipsis; }
 .rc-er-score { color: var(--bright); font-size: var(--fs-lg); font-weight: 600; line-height: 1.1; }
 [data-tone='muted'] > span > .rc-er-score { color: var(--muted); font-weight: 500; }
 .rc-er-meter { display: block; width: 40px; height: 4px; margin-top: 2px; overflow: hidden; background: var(--grid); border-radius: var(--r-pill); }

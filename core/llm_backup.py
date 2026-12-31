@@ -35,6 +35,11 @@ def closed(provider: str, model: str) -> str | None:
     return llm_spend.refusal(model) if llm_writers.get(provider).paid else None
 
 
+def may_ask_evren(job_id: str) -> bool:
+    """Whether EVREN is the job's writer or its backup, so that a run of it needs EVREN's turn."""
+    return "evren" in (llm_jobs.pair(job_id)[0], (llm_jobs.backup(job_id) or ("",))[0])
+
+
 def instead_of_evren(job_id: str) -> bool:
     """Whether the job runs on EVREN and has a backup that may be asked now. The key is not looked at: the timer's process, which
     asks this, need not have it."""
@@ -54,6 +59,7 @@ class Writer:
         self._lock = threading.Lock()
         from revenuechaser.core.providers import evren
         self._evren = threading.BoundedSemaphore(evren.MAX_WORKERS)    # a run of eight threads may move to EVREN
+        self._evren_taken = evren_busy  # another run has EVREN's turn, so this one may not move to it either
         self.held = ""                  #: why this run asks nobody, "" while it may ask
         if evren_busy and self.main[0] == "evren" and not self._move("EVREN is busy with another run"):
             why = ("no backup is chosen" if self.backup is None
@@ -68,6 +74,8 @@ class Writer:
 
     def _move(self, why: str) -> bool:
         with self._lock:
+            if self.backup is not None and self.backup[0] == "evren" and self._evren_taken:
+                return False
             if not self.moved and self.backup is not None and not llm_writers.missing(self.backup[0]) \
                     and not closed(*self.backup):
                 self.moved = why

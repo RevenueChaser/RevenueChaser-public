@@ -59,7 +59,6 @@ from . import DERIVED, KIND, stage
 PROVIDER = "wrds"
 USER_ENV = "WRDS_USERNAME"
 SNAPSHOT_DAYS = 30
-META_SUFFIX = ".meta.json"
 # Compustat's index keys (``comp.idxcst_his.gvkeyx``) of the S&P 500, MidCap 400 and SmallCap 600. Not verified
 # against WRDS from here: a key with no rows in a run that answered rows for another is an ``index_key_empty`` build
 # issue (spine/security), and no rows at all is a failed run (an empty snapshot).
@@ -283,8 +282,7 @@ def parquet_dir(dataset: str) -> Path:
     return base.parquet_root() / "wrds" / dataset.split("/", 1)[1]
 
 
-def _meta(raw: Path) -> Path:
-    return raw.with_name(raw.name + META_SUFFIX)
+_meta = base.meta_path
 
 
 RAW_SUFFIX = ".jsonl.gz"
@@ -396,10 +394,7 @@ def _known(dataset: str, table: str, column: str) -> set[str]:
     return {str(r[0]) for r in rows if r[0] is not None}
 
 
-def norm_cik(value) -> str | None:
-    """Compustat's ``cik`` (``0000789019``) as the SEC file writes it (``789019``)."""
-    text = str(value or "").strip()
-    return str(int(text)) if text.isdigit() else None
+norm_cik = base.norm_cik          # Compustat's ``0000789019`` as the SEC file writes it
 
 
 def _in_list(values) -> str:

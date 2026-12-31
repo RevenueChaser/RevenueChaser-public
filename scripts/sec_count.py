@@ -24,7 +24,7 @@ comparison with the live store, to look at a commit that is not live, and prints
 The last line printed goes into the pull request.
 
 shortcut: it counts what ``companyfacts`` writes, not what ``fundamentals/tables`` makes of it (an old and a new company
-number joined, Compustat beside the SEC). It compares values, not filing days or first filed values. A year with more than
+number joined, Compustat beside the SEC): that is ``trial_build.py`` (#3297). It compares values, not filing days or first filed values. A year with more than
 four quarters on file (FedEx's recast ones) is not checked, and a wrong value that looks normal gets no mark.
 """
 from __future__ import annotations
@@ -55,7 +55,7 @@ FLOWS = ("amortization_intangibles", "capex", "cost_of_revenue", "cost_of_revenu
 class Stop(SystemExit):
     """The count cannot be trusted: the reason on stderr, exit 2."""
     def __init__(self, why: str):
-        print(f"sec_count: {why}", file=sys.stderr)
+        print(f"{Path(sys.argv[0]).stem}: {why}", file=sys.stderr)
         super().__init__(2)
 
 
@@ -183,6 +183,11 @@ def compare(con, before: Path, out: Path) -> dict[str, int]:
     """Write how the tables ``before`` and ``after`` differ to ``out`` and return the counts."""
     con.execute(f"""CREATE TABLE names AS SELECT cik, entity_name FROM read_parquet(
         '{str(before).replace("'", "''")}/cik=*/company.parquet', union_by_name = true, hive_partitioning = false)""")
+    return differences(con, out)
+
+
+def differences(con, out: Path) -> dict[str, int]:
+    """``compare`` once the table ``names`` (a company's number and name) stands too; ``trial_build.py`` makes its own."""
     for side in ("before", "after"):
         # The year's gap to its quarters: only with exactly four of them, the last one ending with the year.
         con.execute(f"""CREATE TABLE gap_{side} AS
@@ -217,6 +222,31 @@ def compare(con, before: Path, out: Path) -> dict[str, int]:
             "marked": con.execute("SELECT count(*) FROM listed WHERE mark <> ''").fetchone()[0]}
 
 
+def print_marked(con) -> None:
+    """One line per mark, the most frequent first."""
+    for row in con.execute("""SELECT mark, count(*), count(DISTINCT cik), string_agg(DISTINCT company, '; ')
+                              FROM listed WHERE mark <> '' GROUP BY mark ORDER BY 2 DESC""").fetchall():
+        print(f"{row[0]}: {row[1]} values, {row[2]} companies: {(row[3] or '')[:300]}")
+
+
+def commit(repo: Path, name: str) -> str:
+    """The full id of commit ``name``."""
+    found = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", f"{name}^{{commit}}"],
+                           capture_output=True, text=True)
+    if found.returncode:
+        raise Stop(f"no commit {name} here: git fetch it first")
+    return found.stdout.strip()
+
+
+def unpack(repo: Path, sha: str, work: Path) -> Path:
+    """The code of commit ``sha`` under ``work``: the folder that holds ``revenuechaser``."""
+    tree = work / "tree" / "revenuechaser"
+    tree.mkdir(parents=True)
+    subprocess.run(["git", "-C", str(repo), "archive", "-o", str(work / "tree.tar"), sha], check=True)
+    shutil.unpack_archive(work / "tree.tar", tree, filter="data")
+    return tree.parent
+
+
 def main(argv: list[str]) -> int:
     if argv[:1] == ["--worker"]:
         return _worker(*argv[1:])
@@ -233,21 +263,11 @@ def main(argv: list[str]) -> int:
     a.out.mkdir(parents=True, exist_ok=True)
     (a.out / "sec-count.csv").unlink(missing_ok=True)       # an older result must not look like this run's
     answers = newest_answers(market)
-    commits = {}
-    for side in ("before", "after"):
-        found = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", f"{getattr(a, side)}^{{commit}}"],
-                               capture_output=True, text=True)
-        if found.returncode:
-            raise Stop(f"no commit {getattr(a, side)} here: git fetch it first")
-        commits[side] = found.stdout.strip()
+    commits = {side: commit(repo, getattr(a, side)) for side in ("before", "after")}
 
     def typed(side: str) -> Path:
         work = Path(tmp, side).resolve()
-        tree = work / "tree" / "revenuechaser"
-        tree.mkdir(parents=True)
-        subprocess.run(["git", "-C", str(repo), "archive", "-o", str(work / "tree.tar"), commits[side]], check=True)
-        shutil.unpack_archive(work / "tree.tar", tree, filter="data")
-        folder = type_side(tree.parent, market.resolve(), work, answers)
+        folder = type_side(unpack(repo, commits[side], work), market.resolve(), work, answers)
         _rows(con, side, folder)
         return folder
 
@@ -257,9 +277,7 @@ def main(argv: list[str]) -> int:
             live = None if a.no_live else check_live(con, before, market / "parquet" / DATASET, answers)
             typed("after")
             n = compare(con, before, a.out / "sec-count.csv")
-            for row in con.execute("""SELECT mark, count(*), count(DISTINCT cik), string_agg(DISTINCT company, '; ')
-                                      FROM listed WHERE mark <> '' GROUP BY mark ORDER BY 2 DESC""").fetchall():
-                print(f"{row[0]}: {row[1]} values, {row[2]} companies: {(row[3] or '')[:300]}")
+            print_marked(con)
     print(f"{n['companies']} companies: {n['changed']} values changed, {n['new']} new, {n['lost']} lost, "
           f"{n['marked']} marked; {a.out / 'sec-count.csv'}")
     if live is None:

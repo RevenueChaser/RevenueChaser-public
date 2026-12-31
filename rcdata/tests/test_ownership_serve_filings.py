@@ -11,6 +11,9 @@ from __future__ import annotations
 
 from datetime import date
 
+import duckdb
+import pytest
+
 from revenuechaser.core.providers import sec_edgar
 from revenuechaser.rcdata import read, serving
 from revenuechaser.rcdata.build import base
@@ -238,6 +241,58 @@ def test_a_filer_ten_times_too_high_is_rescaled_down_and_one_ten_times_too_low_i
     assert not any(k == "value_suspect" and key.startswith("2000005") for k, key in issues)
 
 
+def test_one_filers_many_lines_do_not_set_the_price(monkeypatch, http_mock):
+    """#3128, live FLQM 2025 Q2: one filer wrote 170 of 350 lines in thousands, the median line fell by 1,000 and the
+    right filings were read at that price ($1.3bn became $1.3m). Here filer 4 writes four of the seven MSFT lines: the
+    price stays the three others', and its own lines are the ones read again."""
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    ox.make_spine()
+    e = ox.Edgar()
+    low = [_h("ISSUER 594918104", "594918104", 40, 100)] * 4
+    e.add_day("2026-10-27", [
+        *(_f(f"000200000{i}-26-00000{i}", 2000000 + i, "2026-10-27", _book()) for i in range(1, 4)),
+        _f("0002000004-26-000004", 2000004, "2026-10-27", [*low, *_book()[1:]])])
+    e.install(http_mock)
+    _thirteen_f(as_of="2026-10-28")
+    _serve()
+    assert _served("SELECT shares, value FROM sec13f_ticker_period WHERE ticker = 'MSFT'") == [(700.0, 280_000.0)]
+    assert _served("SELECT count(*) FROM sec13f_filer_period WHERE value_factor <> 1") == [(0,)]
+    assert {key.split("|")[0] for k, key in _issues() if k == "value_row_replaced"} == {"2000004"}
+
+
+def test_a_price_most_filers_do_not_have_corrects_nothing_unless_a_quarter_beside_it_has_it(monkeypatch, http_mock):
+    """#3128, outside read of 28 Dec 2026. A NOTE: two filers write $25 and two 1,000 times that, in both quarters. Half
+    is not most, and a quarter whose price is as doubtful confirms nothing: the two right lines were read at the price in
+    between. ODD NOW and ODD THEN have five prices in one quarter and in the other the $25 that all write: the line
+    1,000 times over it is read at $25 (Freestone's SPY puts, 2018 Q2), by the quarter before and by the one after."""
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    ox.make_spine()
+    e = ox.Edgar()
+    note = {1: 2_500, 2: 2_500, 3: 2_500_000, 4: 2_500_000}
+    odd = {1: 500, 2: 600, 3: 2_500, 4: 10_000, 5: 2_500_000}
+
+    def day(first, when, period, now, then):
+        e.add_day(when, [_f(f"000200000{i}-26-{first + i:06d}", 2000000 + i, when, [
+            *_book(), _h("ODD NOW", "888888888", now[i], 100), _h("ODD THEN", "777777777", then[i], 100),
+            *([_h("A NOTE", "999999999", note[i], 100)] if i in note else [])], period=period) for i in range(1, 6)])
+    even = dict.fromkeys(range(1, 6), 2_500)
+    day(0, "2026-08-10", "06-30-2026", even, odd)
+    day(10, "2026-10-27", "09-30-2026", odd, even)
+    e.install(http_mock)
+    for when in ("2026-08-10", "2026-10-27"):
+        _thirteen_f(mode="backfill", **{"from": when, "to": when})
+    _serve()
+    odd_total = 500.0 + 600 + 2_500 + 10_000 + 2_500
+    assert _served("SELECT period, cusip, value FROM sec13f_cusip_map WHERE cusip IN ('777777777', '888888888', "
+                   "'999999999') ORDER BY ALL") == [
+        (Q2, "777777777", odd_total), (Q2, "888888888", 12_500.0), (Q2, "999999999", 5_005_000.0),
+        (Q3, "777777777", 12_500.0), (Q3, "888888888", odd_total), (Q3, "999999999", 5_005_000.0)]
+    assert {key for k, key in _issues() if k.endswith("_row_replaced")} == {
+        "2000005|2026-06-30|777777777", "2000005|2026-09-30|888888888"}
+
+
 def test_a_holding_whose_share_count_is_wrong_is_not_read_above_its_filings_cover_total(monkeypatch, http_mock):
     """#932, live v4: one MassMutual line of 2017 Q3 carried 836 trillion shares at a filed $15.8B; read at the 13F's
     own price it became $15,848T, the whole quarter's total. The filing's own cover total caps the replacement."""
@@ -306,6 +361,14 @@ def test_a_share_count_is_corrected_only_where_it_is_proven_wrong(monkeypatch, h
     assert {k for kind, k in named if kind == "value_row_replaced"} == {
         f"5 {gme}", f"7 {msft}", f"7 {bfb}"}
     assert "9 holdings whose share count was wrong by 300 times or more" in row["note"]
+    # #3167: what a screen marks. Filer 5's two BF-B lines are one row; the note has no ticker.
+    fixed = {(r["cik"][-1], r["ticker"]): (r["how"], r["shares"], r["value"], r["filed_shares"], r["filed_value"])
+             for r in read.corrected_13f()}
+    assert fixed[("6", "MSFT")] == ("swapped", 100.0, 40_000.0, 40_000.0, 100.0)
+    assert fixed[("5", "MSFT")] == ("shares", 100.0, 40_000.0, 100_000.0, 40_000.0)
+    assert fixed[("7", "MSFT")] == ("value", 350.0, 140_000.0, 350.0, 140.0)
+    assert fixed[("5", "BF-B")] == ("shares", pytest.approx(100 + 4 / 58), 5_804.0, 116_080.0, 5_804.0)
+    assert len(fixed) == 9
 
 
 def test_the_quarters_around_it_say_whether_the_count_or_the_value_is_wrong(monkeypatch, http_mock):
@@ -382,6 +445,166 @@ def test_a_repeated_report_counts_once_and_a_confidential_one_is_no_sale(monkeyp
         ("2000004", "stopped", 100.0)]
 
 
+def test_a_report_given_again_with_other_counts_counts_once(monkeypatch, http_mock):
+    """#3327, live Mizuho 2024 Q3: filer 5's NEW HOLDINGS amendment names its whole report again with other counts and
+    nearly the same total, so it replaces the report. Filer 6's has the same names at a tenth of the total: more shares
+    of the same companies, so both count."""
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    ox.make_spine()
+    e = ox.Edgar()
+
+    def again(i, tenths):
+        return _f(f"000200000{i}-26-000011", 2000000 + i, "2026-10-27",
+                  [_h(h["issuer"], h["cusip"], h["value"] * tenths / 10, h["shares"] * tenths / 10) for h in _book()],
+                  form="13F-HR/A", amendment_type="NEW HOLDINGS", amendment_no=1)
+    e.add_day("2026-10-27", [*(_f(f"000200000{i}-26-00000{i}", 2000000 + i, "2026-10-27", _book())
+                               for i in range(1, 7)), again(5, 11), again(6, 1)])
+    e.install(http_mock)
+    _thirteen_f(as_of="2026-10-28")
+    _serve()
+    assert _served("SELECT shares, value FROM sec13f_ticker_period WHERE ticker = 'MSFT'") == [
+        (4 * 100.0 + 110 + 100 + 10, 400.0 * (4 * 100 + 110 + 100 + 10))]
+
+
+def _calls(names: str, count: int = 10_000) -> dict:
+    return {f"{name} CALL": count for name in names}
+
+
+BOOK = {name: 10_000 for name in "ABCDEF"}
+MORE = {name: 11_000 for name in "ABCDEF"}              # the same names, other counts, nearly the same total
+NEW = {name: 10_000 for name in "MNOPQR"}
+WIDER = {**{name: 1_000 for name in BOOK}, **NEW, "S": 1_000}
+
+
+@pytest.mark.parametrize("reports, kept", [
+    pytest.param([BOOK, MORE], [1], id="other counts"),
+    pytest.param([BOOK, {n: 3 * v for n, v in BOOK.items()}], [0, 1], id="three times the total"),
+    pytest.param([BOOK, {n: v // 10 for n, v in BOOK.items()}], [0, 1], id="a tenth of the total"),
+    pytest.param([BOOK, {"A": 9_000, **NEW}], [0, 1], id="other names"),
+    pytest.param([BOOK, WIDER], [0, 1], id="more new names than old"),
+    pytest.param([BOOK, {"A": 30_000, "B": 30_000}], [0, 1], id="two of the names"),
+    pytest.param([BOOK, {n: 15_000 for n in "ABCD"}], [0, 1], id="too few names in the second"),
+    pytest.param([{n: 15_000 for n in "ABCD"}, BOOK], [0, 1], id="too few names in the first"),
+    pytest.param([{f"{n}0": 100 for n in BOOK}, {f"{n}0": 200 for n in BOOK}], [0, 1], id="no values"),
+    pytest.param([{**BOOK, "G CALL": 9_000}, MORE], [0, 1], id="the calls are gone"),
+    pytest.param([{**BOOK, "G CALL": 10}, MORE], [1], id="a few calls are gone"),
+    pytest.param([{**BOOK, "G CALL": 10}, {**MORE, "G CALL": 11}], [1], id="other counts, calls too"),
+    pytest.param([{**{n: 1_000 for n in BOOK}, "G CALL": 54_000}, {**BOOK, "G CALL": 1_000}], [0, 1],
+                 id="the total is near by its calls only"),
+    pytest.param([{**BOOK, "G CALL": 10}, {**MORE, "G CALL": 90_000}], [1], id="the calls again, many more"),
+    pytest.param([{**BOOK, **_calls("GHIJKLST")}, {**WIDER, **_calls("GHIJKLST", 11_000)}], [0, 1],
+                 id="the calls again and many new shares"),
+    pytest.param([{**WIDER, **_calls("GHIJKLST")}, {**BOOK, **_calls("GHIJKLST", 11_000)}], [0, 1],
+                 id="the calls again and few of the shares"),
+    pytest.param([{**BOOK, "G CALL": 10}, {**MORE, **_calls("GHIJKLMNO", 11)}], [1],
+                 id="the shares again and many new calls"),
+    pytest.param([{**BOOK, **_calls("GHIJKLMNO", 1_100)}, {**MORE, "G CALL": 1_000}], [0, 1],
+                 id="the shares again and few of the calls"),
+    pytest.param([{**BOOK, **_calls("GHIJKL")}, {**{n: 10_000 for n in "GHIJKL"}, **_calls("ABCDEF")}], [0, 1],
+                 id="calls on the shares, shares of the calls"),
+    pytest.param([BOOK, NEW, MORE], [1, 2], id="an addition between the two stays"),
+    pytest.param([BOOK, MORE, BOOK], [1], id="the first report back"),
+    pytest.param([BOOK, {**BOOK, "A": 11_000, **NEW}, BOOK], [1], id="a longer repeat, then the first report back"),
+    pytest.param([BOOK, {**BOOK, "A": 11_000}, BOOK], [2], id="never none of the three"),
+    pytest.param([BOOK, {**BOOK, "A": 11_000}, BOOK, {"M": 1_000}], [2, 3], id="never none of the three, with an addition"),
+    pytest.param([BOOK, {**BOOK, "A": 11_000}, BOOK, {"A": 11_000}], [2], id="never none of the three, and one of their lines"),
+    pytest.param([{n: 10_000 for n in "ABCD"}, {**{n: 10_000 for n in "ABC"}, "D": 11_000}, {n: 10_000 for n in "ABCD"}],
+                 [2], id="never none of the three, four names each"),
+    pytest.param([BOOK, {n: 13_000 for n in BOOK}], [0, 1], id="a third more"),
+    pytest.param([{**BOOK, **{n: 10 for n in "MNOPQRST"}}, MORE], [0, 1], id="the money again, few of the names"),
+    pytest.param([BOOK, {**MORE, **{n: 10 for n in "MNOPQRST"}}], [0, 1], id="the money again among many new names"),
+    pytest.param([{**{n: 10 for n in "BCDEF"}, "A": 90_000}, {**{n: 11 for n in "BCDEF"}, "Z": 90_000}], [0, 1],
+                 id="the money in other names"),
+    pytest.param([{**{n: 10 for n in "BCDEF"}, "A": 90_000}, {**{n: 11 for n in "CDEF"}, "B": 90_000, "Z": 11}], [0, 1],
+                 id="the money of the first in a name of its own"),
+    pytest.param([{**{n: 11 for n in "CDEF"}, "B": 90_000, "Z": 11}, {**{n: 10 for n in "BCDEF"}, "A": 90_000}], [0, 1],
+                 id="the money of the second in a name of its own"),
+    pytest.param([{**{n: 10 for n in "BCDEF"}, "A": 90_000}, {"B": 12, "C": 8, "D": 11, "E": 9, "F": 10, "Z": 90_000}],
+                 [1], id="the money in other names, to the dollar"),
+    pytest.param([{**BOOK, **_calls("GHIJK", 2_000)}, {**MORE, "G CALL": 10}], [0, 1], id="one of the calls again"),
+    pytest.param([{**BOOK, "G CALL": 9_000}, {**MORE, "G CALL": 10}], [1], id="the calls again, all but gone"),
+    pytest.param([{**BOOK, **_calls("GHIJKLM", 2_000)}, {**BOOK, **_calls("GHIJKLM", 2_600)}], [1],
+                 id="the calls again, a third more"),
+    pytest.param([{**BOOK, "G CALL": 5_000}, MORE], [0, 1], id="calls of 8 % of it are gone"),
+    pytest.param([{**BOOK, "G CALL": 10}, {**MORE, **_calls("GH", 45_000)}], [1], id="many calls beside a few of before"),
+    pytest.param([BOOK, {**MORE, **_calls("GH", 40_000)}], [1], id="the shares again, calls beside them"),
+    pytest.param([{"A": 10_000, "B": 10_000, **_calls("GHIJK")},
+                  {"A": 11_000, "B": 11_000, **_calls("GHIJK", 11_000)}],
+                 [0, 1], id="too few shares, enough calls")])
+def test_which_reports_of_a_filers_quarter_count(tmp_path, reports, kept):
+    """#3327: ``_repeated`` over invented reports of one filer and quarter, each ``{name: count}`` at $1 a share (a
+    name with 0 at its end has no value). What is not surely the same report again counts beside it, and one report at
+    least always counts."""
+    con = duckdb.connect()
+    con.execute("CREATE TABLE h (accession TEXT, cusip TEXT, shares DOUBLE, sh_type TEXT, put_call TEXT, "
+                "value_usd DOUBLE)")
+    con.executemany("INSERT INTO h VALUES (?, ?, ?, 'SH', ?, ?)", [
+        (str(i), name.split()[0], count, "Call" if " " in name else None, 0 if name.endswith("0") else count)
+        for i, report in enumerate(reports) for name, count in report.items()])
+    con.execute(f"COPY h TO '{tmp_path / 'h.parquet'}' (FORMAT parquet)")
+    rows = [(str(i), "1", date(2026, 9, 30)) for i in range(len(reports))]
+    out = serve._repeated(con, [tmp_path / "h.parquet"], rows, [r[0] for r in rows])
+    assert [i for i in range(len(reports)) if str(i) not in out] == kept
+
+
+def test_a_line_in_dollars_of_a_filer_read_in_thousands_is_not_marked(monkeypatch, http_mock):
+    """#3167, Gemini's read of PR #3292: filer 5 writes thousands on five names and dollars on MSFT. Its factor of 1,000
+    made that line $40M and the line rule put it back, so the $40,000 it filed is counted and nothing was corrected. Its
+    AAPL is in dollars too, 1.7 times its price, so another value is counted: that one is marked, with the number
+    of the filing (live Quilter's TMO, 2023 Q1). Filer 6 writes thousands, but 5 for $2.3M of AAPL: $5,000 was filed, not
+    $5; and its MSFT is in dollars at 1.16 times the price, 16 % off what is counted, so that one is marked too (Gemini's
+    second read)."""
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    ox.make_spine()
+    e = ox.Edgar()
+    msft, aapl = _h("ISSUER 594918104", "594918104", 40_000, 100), _h("ISSUER 037833100", "037833100", 39_100, 100)
+    rest = [r for r in _book(scale=0.001) if "594918104" not in str(r) and "037833100" not in str(r)]
+    low = [_h("ISSUER 594918104", "594918104", 46_400, 100), _h("ISSUER 037833100", "037833100", 5, 10_000), *rest]
+    e.add_day("2026-10-27", [
+        *(_f(f"000200000{i}-26-00000{i}", 2000000 + i, "2026-10-27", _book()) for i in range(1, 5)),
+        _f("0002000005-26-000005", 2000005, "2026-10-27", [msft, aapl, *rest]),
+        _f("0002000006-26-000006", 2000006, "2026-10-27", low)])
+    e.install(http_mock)
+    _thirteen_f(as_of="2026-10-28")
+    _serve()
+    assert _served("SELECT cik, value_factor FROM sec13f_filer_period WHERE value_factor <> 1 ORDER BY 1") == [
+        ("2000005", 1_000.0), ("2000006", 1_000.0)]
+    assert _served("SELECT value FROM sec13f_ticker_period WHERE ticker = 'MSFT'") == [(40_000.0 * 6,)]
+    assert sorted((r["cik"], r["ticker"], r["how"], r["value"], r["filed_value"]) for r in read.corrected_13f()) == [
+        ("2000005", "AAPL", "value", 23_000.0, 39_100.0), ("2000006", "AAPL", "value", 2_300_000.0, 5_000.0),
+        ("2000006", "MSFT", "value", 40_000.0, 46_400.0)]
+
+
+def test_a_filers_corrected_lines_are_summed_as_used_and_as_filed():
+    """#3167: ``_corrected`` over invented lines. 1 writes thousands and one of them 5 times too high; 2 was read 1,000
+    times too low and its line put back; 3 has two lines, corrected by two rules; 4 holds the old CUSIP of a line that was
+    replaced, two old shares for one new; 5 holds a CUSIP with no ticker."""
+    fix = [("1", "M", 200_000, 1e3, 100, "near value", 40_000, 100), ("2", "M", 40, 1e-3, 100, "value", 40_000, 100),
+           ("3", "M", 40_000, 1, 2_000, "near shares", 40_000, 100), ("3", "M", 900_000, 1, 100, "value", 40_000, 100),
+           ("4", "OLD", 4_000, 1, 10_000, "shares", 4_000, 100), ("5", "N", 9_000, 1, 10_000, "shares", 9_000, 100)]
+    con = duckdb.connect()
+    try:
+        con.execute("CREATE TEMP TABLE _rowfix (cik TEXT, cusip TEXT, old_value DOUBLE, factor DOUBLE, old_shares DOUBLE, "
+                    "how TEXT, new_value DOUBLE, new_shares DOUBLE, period DATE DEFAULT DATE '2026-09-30', "
+                    "filer_name TEXT DEFAULT 'F')")
+        con.executemany("INSERT INTO _rowfix BY POSITION (cik, cusip, old_value, factor, old_shares, how, new_value, "
+                        "new_shares) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", fix)
+        con.execute("CREATE TABLE sec13f_cusip_map AS SELECT *, DATE '2026-09-30' AS period "
+                    "FROM (VALUES ('M', 'MSFT'), ('OLD', 'AZN'), ('N', NULL)) t(cusip, ticker)")
+        con.execute("CREATE TEMP TABLE _moved AS SELECT 'OLD' AS cusip, DATE '2020-01-01' AS first, DATE '2026-12-31' AS last, "
+                    "2.0 AS units")
+        assert serve.OwnershipServe._corrected(con) == 3
+        assert con.execute("SELECT cik, ticker, how, shares, value, filed_shares, filed_value FROM sec13f_corrected "
+                           "ORDER BY cik").fetchall() == [
+            ("1", "MSFT", "near value", 100, 40_000, 100, 200_000),
+            ("3", "MSFT", "near shares, value", 200, 80_000, 2_100, 940_000),
+            ("4", "AZN", "shares", 50, 4_000, 5_000, 4_000)]
+    finally:
+        con.close()
+
+
 def test_a_line_worth_more_than_its_whole_report_has_a_wrong_count_2959(monkeypatch, http_mock):
     """#2959, live Regions' BRK-A 2025 Q3: 1,000 times off as a wrong unit is, but at its price the line is worth more
     than the report's own total. Filer 6 writes the same line and has too few priced names to trust its total."""
@@ -402,6 +625,247 @@ def test_a_line_worth_more_than_its_whole_report_has_a_wrong_count_2959(monkeypa
         (100_500.0, 40_200_000.0)]
     assert {(k, key.split("|")[0]) for k, key in _issues() if k.endswith("_row_replaced")} == {
         ("share_row_replaced", "2000005"), ("value_row_replaced", "2000006")}
+
+
+def test_a_line_some_times_off_its_price_is_corrected_where_the_filer_shows_the_wrong_column(monkeypatch, http_mock):
+    """#2959: 1 to 6 and 13 write MSFT right. 7 held 100 and writes 2,000 at the value of 100: its count is wrong. 8
+    held 100 and writes them at 15 times the price: its VALUE is (AllianceBernstein's KLAC, 2026 Q2). 9 has no quarter
+    before, and at the price its line is worth more than its whole report: the count (Fosun's KKR-PD). 10 has none
+    either and is too high, 11 held 100 and now neither column is near that, 12 has none and is worth less than its
+    report at the price: all three stay as filed."""
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    ox.make_spine()
+    e = ox.Edgar()
+    odd = {7: (40_000, 2_000), 8: (600_000, 100), 9: (40_000, 10_000), 10: (600_000, 100), 11: (120_000, 1_000),
+           12: (10_000, 150)}
+
+    def filing(i, n, day, period, line=None):
+        first = [_h("ISSUER 594918104", "594918104", *line)] if line else _book()[:1]
+        return _f(f"00020000{i:02d}-26-{n + i:06d}", 2000000 + i, day, first + _book()[1:], period=period)
+    e.add_day("2026-08-10", [filing(i, 0, "2026-08-10", "06-30-2026") for i in range(1, 14)
+                               if i not in (9, 10, 12)])
+    e.add_day("2026-10-27", [filing(i, 20, "2026-10-27", "09-30-2026", odd.get(i)) for i in range(1, 14)])
+    e.install(http_mock)
+    for when in ("2026-08-10", "2026-10-27"):
+        _thirteen_f(mode="backfill", **{"from": when, "to": when})
+    row = _serve()
+    assert _served("SELECT shares, value FROM sec13f_ticker_period WHERE ticker = 'MSFT' AND period = ?", Q3) == [
+        (2_250.0, 40_000.0 * 10 + 600_000 + 120_000 + 10_000)]
+    assert {(k, key.split("|")[0]) for k, key in _issues() if k.endswith("_row_replaced")} == {
+        ("share_row_replaced", "2000007"), ("value_row_replaced", "2000008"), ("share_row_replaced", "2000009")}
+    assert "3 holdings 3 to 300 times from the 13F's own price" in row["note"]
+    fixed = read.corrected_13f(["MSFT"])
+    assert [(r["cik"], r["period"], r["how"], r["shares"], r["value"], r["filed_shares"], r["filed_value"])
+            for r in fixed] == [
+        ("2000007", Q3, "near shares", 100.0, 40_000.0, 2_000.0, 40_000.0),
+        ("2000008", Q3, "near value", 100.0, 40_000.0, 100.0, 600_000.0),
+        ("2000009", Q3, "near shares", 100.0, 40_000.0, 10_000.0, 40_000.0)]
+    assert read.corrected_13f(cik="0002000008") == [fixed[1]]
+    assert read.corrected_13f(["AAPL"]) == [] == read.corrected_13f(["MSFT"], start="2026-12-31")
+
+
+def _msft_lines(http_mock, june: dict, sept: dict, second: dict | None = None):
+    """Serve two quarters in which filer ``i`` writes the MSFT line ``(value, shares)`` of ``june`` and of ``sept``, beside
+    five other names, and in September that of ``second`` too; then September's ``(shares, value)`` of MSFT and the lines
+    that were corrected."""
+    ox.make_spine()
+    e = ox.Edgar()
+    for n, (day, period, lines) in enumerate([("2026-08-10", "06-30-2026", june), ("2026-10-27", "09-30-2026", sept)]):
+        e.add_day(day, [_f(f"00020000{i:02d}-26-{20 * n + i:06d}", 2000000 + i, day,
+                           [*(_h("ISSUER 594918104", "594918104", *x) for x in (line, (n and second or {}).get(i)) if x),
+                            *_book()[1:]], period=period)
+                        for i, line in lines.items()])
+    e.install(http_mock)
+    for day in ("2026-08-10", "2026-10-27"):
+        _thirteen_f(mode="backfill", **{"from": day, "to": day})
+    _serve()
+    total, = _served("SELECT shares, value FROM sec13f_ticker_period WHERE ticker = 'MSFT' AND period = ?", Q3)
+    return total, {(k, key.split("|")[0]) for k, key in _issues() if k.endswith("_row_replaced")}
+
+
+@pytest.mark.parametrize("june, sept", [((80_000, 100), (84_000, 200)), ((42_000, 100), (40_000, 50))],
+                         ids=["split", "reverse split"])
+def test_a_split_of_just_under_two_to_one_in_price_is_read_on_todays_share_basis(monkeypatch, http_mock, june, sept):
+    """#3171: MSFT split 2 for 1 and rose, so its price went from $800 to $420, less than two times; or it split 1 for 2,
+    from $420 to $800. Filers 1 to 5 moved their count with it, and 6 traded and holds 100 in both quarters. 7 writes 20
+    times its count at the right value, 8 the right count at 15 times the price: against the count of the quarter before
+    neither column was near, so both stayed as filed."""
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    value, shares = sept
+    assert _msft_lines(http_mock, dict.fromkeys(range(1, 9), june), {
+        **dict.fromkeys(range(1, 6), sept), 6: (value * 100 // shares, 100),
+        7: (value, 20 * shares), 8: (15 * value, shares)}) == (
+        (7.0 * shares + 100, 7.0 * value + value * 100 // shares), {("share_row_replaced", "2000007"), ("value_row_replaced", "2000008")})
+
+
+def test_a_count_from_before_the_split_is_read_on_todays_share_basis(monkeypatch, http_mock):
+    """#3171, live AVGO 2024 Q3: MSFT split 10 for 1, from $4,000 to $420. 7 still writes its 100 of June at the value of
+    1,000; the price moved too far for June to judge it, so the 100 stayed."""
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    assert _msft_lines(http_mock, dict.fromkeys(range(1, 9), (400_000, 100)),
+                       {**dict.fromkeys(range(1, 9), (420_000, 1_000)), 7: (420_000, 100)}) == (
+        (8_000.0, 8 * 420_000.0), {("share_row_replaced", "2000007")})
+
+
+def test_a_split_seen_at_a_price_near_the_old_one_is_no_steady_quarter(monkeypatch, http_mock):
+    """#3171, Gemini's second read of PR #3280: MSFT split 3 for 1 and rose by half, from $300 to $154, less than two times.
+    7 writes its 100 of June at the value of 302. The split was found and June still judged as a quarter without one: the
+    100 fitted it, so the VALUE went down to 100 shares' worth."""
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    assert _msft_lines(http_mock, dict.fromkeys(range(1, 9), (30_000, 100)),
+                       {**dict.fromkeys(range(1, 9), (46_200, 300)), 7: (46_500, 100)}) == (
+        (pytest.approx(7 * 300 + 46_500 / 154), 7 * 46_200.0 + 46_500), {("share_row_replaced", "2000007")})
+
+
+def test_a_count_over_a_split_goes_before_the_whole_report(monkeypatch, http_mock):
+    """#3171, the fresh read of the fix above: MSFT split 2 for 1, from $800 to $420. 7 holds 2,000 for its 1,000 of June
+    and writes a tenth of their value. At the price the line is worth more than its report, which says that the count is
+    wrong; its own count says that the VALUE is."""
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    assert _msft_lines(http_mock, dict.fromkeys(range(1, 9), (800_000, 1_000)),
+                       {**dict.fromkeys(range(1, 9), (840_000, 2_000)), 7: (84_000, 2_000)}) == (
+        (16_000.0, 8 * 840_000.0), {("value_row_replaced", "2000007")})
+
+
+def test_holders_who_bought_at_a_lower_price_leave_the_count_that_stood(monkeypatch, http_mock):
+    """#3171, the same read: MSFT fell from $100 to $75 and three holders bought 30 % more, which looks like a split. 7 kept
+    its 100 and writes ten times their value: its count fits no split, and as it stands it fits June."""
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    assert _msft_lines(http_mock, dict.fromkeys((1, 2, 3, 7), (10_000, 100)),
+                       {**dict.fromkeys((1, 2, 3), (9_750, 130)), **dict.fromkeys((4, 5, 6), (7_500, 100)),
+                        7: (75_000, 100)}) == ((790.0, 59_250.0), {("value_row_replaced", "2000007")})
+
+
+@pytest.mark.parametrize("june, sept", [
+    ({**dict.fromkeys(range(1, 9), (30_000, 100))}, {**dict.fromkeys(range(1, 9), (46_200, 300)), 7: (92_400, 100)}),
+    ({**dict.fromkeys((1, 2, 3), (40_000, 25)), **dict.fromkeys((4, 5, 6, 7), (40_000, 100))},
+     {**dict.fromkeys((1, 2, 3), (15_000, 100)), 7: (60_000, 100)}),
+    (dict.fromkeys(range(1, 9), (800_000, 1_000)), {**dict.fromkeys(range(1, 9), (840_000, 2_000)), 7: (126_000, 3_000)}),
+], ids=["bought over the split too", "the split rests on counts in doubt", "more than its report, after it bought"])
+def test_a_split_says_nothing_where_it_does_not_fit(monkeypatch, http_mock, june, sept):
+    """#3171, Gemini's third read: MSFT split 3 for 1, from $300 to $154, and 7 writes its 100 of June at the value of 600:
+    June's 100 is on the other share basis, so it does not bear the 100 out and the VALUE stays. Or 1 to 3 wrote 25 in
+    June at the value of 100: their 100 in September is no split of 4, so 7's 100 are not 400 now. Or it split 2 for 1
+    and 7, with 2,000 of today's, writes 3,000 at a tenth of their value: its report's total does not say they are 300."""
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    assert _msft_lines(http_mock, june, sept) == (
+        (sum(n for _, n in sept.values()), sum(v for v, _ in sept.values())), set())
+
+
+def test_a_count_over_a_split_that_both_columns_fit_corrects_nothing(monkeypatch, http_mock):
+    """#3171, the fresh read of PR #3280: 7 held 100 before the 10 for 1 split, 1,000 of today's. It writes 900 at the right
+    value and 250 at the value of 25: 1,150 as filed and 925 at the price both fit, so nothing says the 250 are wrong."""
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    assert _msft_lines(http_mock, dict.fromkeys(range(1, 9), (400_000, 100)),
+                       {**dict.fromkeys(range(1, 9), (420_000, 1_000)), 7: (378_000, 900)}, {7: (10_500, 250)}) == (
+        (8_150.0, 7 * 420_000.0 + 388_500), set())
+
+
+@pytest.mark.parametrize("march, june, sold, column", [
+    (True, (400_000, 1_000), 500, "share"), (True, (400_000, 1_000), 10_000, "share"),
+    (True, (4_000_000, 100), 10_000, "value"), (False, (4_000_000, 100), 1_000, "value")],
+    ids=["March decides", "March decides against September", "March keeps the count against September",
+         "September alone decides"])
+def test_a_quarter_over_a_split_does_not_overrule_one_at_a_steady_price(monkeypatch, http_mock, march, june, sold, column):
+    """#3171, live Moneta's NVDA, 2024 Q1: a holder that trades fits the quarter beside the split and not the one over it.
+    MSFT split 10 for 1 between June and September. 7 writes 1,000 in June at the value of 100, held 100 in March and,
+    after it sold, 500 in September: March decides, and also when it bought and holds 10,000, June's 1,000, by then. With no March in the store, it writes its 100 of June at ten times
+    their value, and the 1,000 it still holds in September say so: they are 100 of June's. When it has 10,000 by then, the
+    1,000 of June's that its VALUE makes, March says it all the same."""
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    old, new = (400_000, 100), (420_000, 1_000)
+    ox.make_spine()
+    e = ox.Edgar()
+    days = [("2026-05-11", "03-31-2026", {}, old), ("2026-08-10", "06-30-2026", {7: june}, old),
+            ("2026-10-27", "09-30-2026", {7: (420 * sold, sold)}, new)][not march:]
+    for n, (day, period, odd, held) in enumerate(days):
+        e.add_day(day, [_f(f"00020000{i:02d}-26-{20 * n + i:06d}", 2000000 + i, day,
+                           [_h("ISSUER 594918104", "594918104", *odd.get(i, held)), *_book()[1:]], period=period)
+                        for i in range(1, 9)])
+    e.install(http_mock)
+    for day, *_ in days:
+        _thirteen_f(mode="backfill", **{"from": day, "to": day})
+    _serve()
+    # September with it: a refused swap would leave the store of before it, with June right
+    assert _served("SELECT shares, value FROM sec13f_ticker_period WHERE ticker = 'MSFT' AND period >= ? ORDER BY period",
+                   Q2) == [(800.0, 3_200_000.0), (7_000.0 + sold, 2_940_000.0 + 420 * sold)]
+    assert {(k, key.split("|")[0]) for k, key in _issues() if k.endswith("_row_replaced")} == {
+        (f"{column}_row_replaced", "2000007")}
+
+
+@pytest.mark.parametrize("price, bought, before", [
+    (205, 350, {1: 100, 2: 100, 3: 100, 6: 100}),     # 2 and 6 of three holders bought; with 3 itself it were three of four
+    (205, 200, {2: 100, 3: 100, 6: 100}),             # 2 and 6 bought as much again, and two holders are too few
+    (40, 200, {1: 100, 2: 100, 3: 100, 6: 100, 7: 100}),         # all four doubled what they had, at a tenth of the price
+    (400, 500, {1: 500, 2: 100, 3: 100, 6: 100, 7: 100}),        # three of four bought, at a price that did not move
+    (400, 150, {1: 100, 2: 100, 3: 100, 6: 100, 7: 100}),        # all four bought half more, at a price that did not move
+], ids=["two of three, and the line in doubt has no vote", "two holders", "a fall that no split of two explains", "the price bears no split out", "half more at the same price"])
+def test_holders_who_bought_more_are_no_split(monkeypatch, http_mock, price, bought, before):
+    """#3171, Gemini's read of PR #3280: 3 held 100 MSFT at $400 and writes what the others bought at the value of 45. Its
+    100 is near neither, so the line stays as filed; read as a split, its count was right and its VALUE went up."""
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    now = {4: 100, 5: 100, **{i: bought for i in before if i != 3}}
+    if bought == 350:
+        now[1] = 100
+    held = sum(now.values())
+    assert _msft_lines(http_mock, {i: (400 * n, n) for i, n in before.items()},
+                       {**{i: (price * n, n) for i, n in now.items()}, 3: (price * 45, bought)}) == (
+        (held + bought, (held + 45) * price), set())
+
+
+def test_a_price_that_only_rose_is_no_split(monkeypatch, http_mock):
+    """#3171: MSFT went from $400 to $760 and nobody's count moved. 7 held 100 and writes 500 at the value of 53: neither
+    column is near 100. Read as a split of 1.9, its 100 were 53 and its count was "corrected" to that; it stays."""
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    ox.make_spine()
+    e = ox.Edgar()
+    for n, (day, period, held, odd) in enumerate([
+            ("2026-08-10", "06-30-2026", (40_000, 100), {}),
+            ("2026-10-27", "09-30-2026", (76_000, 100), {7: (40_280, 500)})]):
+        e.add_day(day, [_f(f"00020000{i:02d}-26-{20 * n + i:06d}", 2000000 + i, day,
+                           [_h("ISSUER 594918104", "594918104", *odd.get(i, held)), *_book()[1:]], period=period)
+                        for i in range(1, 9)])
+    e.install(http_mock)
+    for day in ("2026-08-10", "2026-10-27"):
+        _thirteen_f(mode="backfill", **{"from": day, "to": day})
+    _serve()
+    assert _served("SELECT shares, value FROM sec13f_ticker_period WHERE ticker = 'MSFT' AND period = ?", Q3) == [
+        (1_200.0, 7 * 76_000.0 + 40_280)]
+    assert not any(k.endswith("_row_replaced") for k, _ in _issues())
+
+
+def test_one_holder_who_was_there_before_is_no_split(monkeypatch, http_mock):
+    """#3171: 7 held 100 MSFT and writes 1,000 at the value of 100; every other filer is new this quarter. Its own step of
+    ten is not a split of the share, so its count of the quarter before still says that the 1,000 is wrong."""
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    ox.make_spine()
+    e = ox.Edgar()
+    for n, (day, period, filers, odd) in enumerate([
+            ("2026-08-10", "06-30-2026", (1, 2, 3, 7), {}),
+            ("2026-10-27", "09-30-2026", (4, 5, 6, 7, 8), {7: (40_000, 1_000)})]):
+        e.add_day(day, [_f(f"00020000{i:02d}-26-{20 * n + i:06d}", 2000000 + i, day,
+                           [_h("ISSUER 594918104", "594918104", *odd.get(i, (40_000, 100))), *_book()[1:]], period=period)
+                        for i in filers])
+    e.install(http_mock)
+    for day in ("2026-08-10", "2026-10-27"):
+        _thirteen_f(mode="backfill", **{"from": day, "to": day})
+    _serve()
+    assert _served("SELECT shares, value FROM sec13f_ticker_period WHERE ticker = 'MSFT' AND period = ?", Q3) == [
+        (500.0, 200_000.0)]
+    assert {(k, key.split("|")[0]) for k, key in _issues() if k.endswith("_row_replaced")} == {
+        ("share_row_replaced", "2000007")}
 
 
 def test_a_price_set_by_filers_who_wrote_dollars_too_early_is_taken_again(monkeypatch, http_mock):

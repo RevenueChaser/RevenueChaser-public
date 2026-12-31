@@ -6,6 +6,7 @@ sits in either store dir (``.store`` beside ``raw.duckdb``, and the market dir);
 """
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -80,6 +81,10 @@ def test_a_running_sec_reader_is_named_but_leaves_the_stores_idle(monkeypatch, s
     assert not jobs.idle()[0] and jobs.beside() == []
     monkeypatch.setattr(job_lock, "holders", lambda: [("evren_turn", sleeper.pid)])                  # a News job's turn: no reader
     assert not jobs.idle()[0] and jobs.beside() == []
+    news = os.getpid()                                                                               # that turn beside a reader
+    monkeypatch.setattr(job_lock, "holders", lambda: [("evren_turn", news), ("sec_reads_ask", sleeper.pid)])
+    assert jobs.idle() == (False, [f"job lock evren_turn held by pid {news}"])
+    assert jobs.beside() == [f"job lock sec_reads_ask held by pid {sleeper.pid}", f"process pid {sleeper.pid} uses {boards}"]
 
 
 def test_not_idle_while_a_live_process_marks_the_board_files(sleeper):
@@ -90,11 +95,14 @@ def test_not_idle_while_a_live_process_marks_the_board_files(sleeper):
     assert not ok and reasons == [f"process pid {sleeper.pid} uses {boards}"]
 
 
-def test_api_idle_mirrors_idle_and_needs_no_header(sleeper):
+def test_api_idle_mirrors_idle_and_needs_no_header(sleeper, monkeypatch):
     from revenuechaser.app.dashboard import app
     client = app.test_client()                         # a plain client: GET needs no panel header
     r = client.get("/api/idle")
     assert r.status_code == 200 and r.get_json() == {"idle": True, "reasons": [], "beside": []}
     _marker(Path(config.MARKET_DIR), sleeper.pid)
     body = client.get("/api/idle").get_json()
-    assert body["idle"] is False and len(body["reasons"]) == 1
+    assert body["idle"] is False and len(body["reasons"]) == 1 and body["beside"] == []
+    from revenuechaser.core import job_lock
+    monkeypatch.setattr(job_lock, "holders", lambda: [("sec_reads_ask", 4242)])
+    assert client.get("/api/idle").get_json()["beside"] == ["job lock sec_reads_ask held by pid 4242"]

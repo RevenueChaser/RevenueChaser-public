@@ -17,8 +17,9 @@ from .. import base
 from .. import dirty as dirty_set
 from .. import ticker_history
 from ..spine import iso3166
-from . import (KIND, av_earnings, cik_moves, common, companyfacts, differences, earnings, estimates, facts, filings,
-               finnhub_earnings, fsds, fx_rates, recommendation, segment_split, transcripts, uw_frozen, wrds_fund, yf_earnings)
+from . import (KIND, av_earnings, av_estimates, cik_moves, common, companyfacts, differences, earnings, estimates, facts, filings,
+               finnhub_earnings, fsds, fx_rates, partial_cost, recommendation, segment_split, transcripts,
+               uw_frozen, wrds_fund, yf_earnings)
 
 NAME = "fundamentals/tables"
 #: ``ctx.pending`` key: the tickers this build serves no annual figure (for ``annual_figures_lost``).
@@ -149,7 +150,7 @@ RECOMMENDATION = ([("cik", "TEXT NOT NULL"), ("ticker", "TEXT NOT NULL"), ("peri
                   + [("source", "TEXT NOT NULL"), ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"),
                      ("run_id", "TEXT")])
 
-# The newest analyst estimates per company, ticker and period (``estimates.py``; the snapshots stay in Parquet).
+# The newest analyst estimates per company, ticker and period (``av_estimates.py``, else ``estimates.py``; the snapshots stay in Parquet).
 ESTIMATE = [(c, "TEXT NOT NULL" if c in ("cik", "ticker", "period") else t) for c, t in estimates.schema()] + [
     ("source", "TEXT NOT NULL")]
 
@@ -180,9 +181,9 @@ SCHEMAS: dict[str, list[tuple[str, str]]] = {
     "source_difference": differences.SCHEMA,
 }
 TABLE_CHECKS: dict[str, list[str]] = {
-    # Every row is annual, quarterly or a filer's year to date (``facts.YTD``), and a non-preliminary row carries its
-    # accession and filed date.
-    "fundamental_fact": ["CHECK (period_type IN ('annual', 'quarterly', 'ytd'))",
+    # Every row is annual, quarterly, one of the two under the standard the company left (``facts.OLD_ANNUAL``) or a
+    # filer's year to date (``facts.YTD``), and a non-preliminary row carries its accession and filed date.
+    "fundamental_fact": [f"CHECK (period_type IN {facts.PERIOD_TYPES})",
                          "CHECK (preliminary OR (accn IS NOT NULL AND filed IS NOT NULL))"],
     # Only ``item`` rows since #858: this layer cuts no document any more, so the ``document`` rows and the CHECK
     # that refused ``ok`` at the Value Chain board's cap went with the cut. The ``kind`` column stays, because the
@@ -223,6 +224,7 @@ STAGED: dict[str, list[tuple[str, str]]] = {
     av_earnings.FISCAL_STAGING: av_earnings.FISCAL_SCHEMA,
     yf_earnings.STAGING: yf_earnings.SCHEMA,
     estimates.STAGING: estimates.schema(),
+    av_estimates.STAGING: av_estimates.SCHEMA,
     recommendation.STAGING: recommendation.SCHEMA,
     fsds.STAGING: fsds.SCHEMA,
     filings.STAGING["segments"]: filings.SEGMENT,
@@ -357,6 +359,14 @@ def _predecessor_facts(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     that goes on reporting as a subsidiary adds nothing, and only where the successor has no period within
     ``wrds_fund.PERIOD_DAYS``.
 
+    **A cost of revenue is no hole** where the successor has the period's revenue: ``partial_cost`` took it, and the gross
+    profit derived from it, off as one part of the cost (#3186: Summit Midstream got four such rows of 2024 back). It is
+    one where the successor's own gross profit is that revenue less this cost (#3388: Bunge's quarters of 2022).
+
+    **A period of the standard the company left** (``facts.OLD_ANNUAL``, #3141) is copied only where it ends before every
+    period, a year or a quarter, the successor tells a revenue, net income or total assets of: no year then stands there
+    under two standards. Where the standard changed with the CIK, every period of the predecessor is one of these.
+
     A dirty build reaches here only for a dirty successor, because a changed predecessor partition marks its
     successor dirty (``common.dirty_ciks``), whose rows were just cleared and rebuilt above; and a dirty successor
     marks its predecessors dirty (#2126), so their rows are in the staging this reads.
@@ -370,23 +380,43 @@ def _predecessor_facts(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     base.rows_table(con, "_predecessor", [("predecessor_cik", "TEXT"), ("cik", "TEXT")], rows)
     cols = ", ".join(f'f."{c}"' for c, _ in SCHEMAS["fundamental_fact"] if c != "cik")
     before = common.count(con, "fundamental_fact")
+    old = (facts.OLD_ANNUAL, facts.OLD_QUARTERLY)
+    staged, company = companyfacts.STAGING["facts"], companyfacts.STAGING["company"]
     con.execute(f"""
         INSERT INTO fundamental_fact
+        WITH moved AS (          -- the pairs whose two companies report under different standards
+            SELECT m.* FROM _predecessor m JOIN {company} p ON p.cik = m.predecessor_cik JOIN {company} n ON n.cik = m.cik
+            WHERE p.us_gaap <> n.us_gaap AND m.cik IN (SELECT cik FROM {staged}))
         SELECT m.cik, {cols}
-        FROM (SELECT * FROM {companyfacts.STAGING['facts']}
-              QUALIFY row_number() OVER (PARTITION BY cik, field, period_type, period_end
-                                         ORDER BY filed DESC, accn DESC) = 1) f
+        FROM (SELECT f.* REPLACE (f.period_type || CASE WHEN moved.cik IS NULL THEN '' ELSE '{facts.OLD_STANDARD}' END
+                                  AS period_type)
+              FROM {staged} f LEFT JOIN moved ON moved.predecessor_cik = f.cik
+              WHERE f.period_type <> '{facts.YTD}' AND (moved.cik IS NULL OR f.period_type NOT IN {old})
+              QUALIFY row_number() OVER (PARTITION BY f.cik, f.field, f.period_type, f.period_end
+                                         ORDER BY f.filed DESC, f.accn DESC) = 1) f
         JOIN _predecessor m ON m.predecessor_cik = f.cik
         LEFT JOIN (SELECT cik, field, period_type, min(period_end) AS earliest FROM fundamental_fact
                    GROUP BY cik, field, period_type) s
                ON s.cik = m.cik AND s.field = f.field AND s.period_type = f.period_type
-        LEFT JOIN (SELECT cik, min(coalesce(first_filed, filed)) AS first_filed FROM {companyfacts.STAGING['facts']}
+        LEFT JOIN (SELECT cik, min(coalesce(first_filed, filed)) AS first_filed FROM {staged}
                    GROUP BY cik) w ON w.cik = m.cik
-        WHERE f.period_type <> '{facts.YTD}'
-          AND (s.earliest IS NULL OR f.period_end < s.earliest OR f.filed < w.first_filed)
+        WHERE (s.earliest IS NULL OR f.period_end < s.earliest OR f.filed < w.first_filed)
           AND NOT EXISTS (SELECT 1 FROM fundamental_fact o
                           WHERE o.cik = m.cik AND o.field = f.field AND o.period_type = f.period_type
-                            AND abs(date_diff('day', o.period_end, f.period_end)) <= {wrds_fund.PERIOD_DAYS})""")
+                            AND abs(date_diff('day', o.period_end, f.period_end)) <= {wrds_fund.PERIOD_DAYS})
+          AND NOT (f.period_type IN {old} AND EXISTS (
+                   SELECT 1 FROM fundamental_fact o
+                   WHERE o.cik = m.cik AND o.field IN {tuple(sorted(facts.STATEMENT_LINES))} AND o.period_type NOT IN {old}
+                     AND date_diff('day', o.period_end, f.period_end) >= -{wrds_fund.PERIOD_DAYS}))
+          AND NOT ((f.field IN {partial_cost.COST_FIELDS} OR f.field = 'gross_profit' AND f.derived) AND EXISTS (
+                   SELECT 1 FROM fundamental_fact o
+                   WHERE o.cik = m.cik AND o.field = 'revenue' AND o.period_type = f.period_type
+                     AND abs(date_diff('day', o.period_end, f.period_end)) <= {wrds_fund.PERIOD_DAYS}
+                     AND NOT (f.field IN {partial_cost.COST_FIELDS} AND EXISTS (
+                         SELECT 1 FROM fundamental_fact g
+                         WHERE g.cik = m.cik AND g.field = 'gross_profit' AND g.period_type = o.period_type
+                           AND g.period_end = o.period_end
+                           AND abs(o.value - f.value - g.value) <= 0.001 * abs(o.value)))))""")
     con.execute("DROP TABLE _predecessor")
     return common.count(con, "fundamental_fact") - before
 
@@ -406,17 +436,23 @@ def _filing_items(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
 def _predecessor_filings(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     """A predecessor's filings, listed under its successor's CIK too (#749); how many rows.
 
-    As ``_predecessor_facts``: only a filing dated before the successor's earliest filing of its own, so the two
-    lists never overlap, and the predecessor's rows stay under its own CIK as well. A dirty build reaches here only
+    A filing up to the day the successor took over (``common.moved_on``); where that day is not known, one older than
+    the successor's first filing of its own. A known day is the only limit (#3135): a new holding company files for
+    months before it takes over, and the old one's reports of those months were on nobody's list (27 Dec 2026, #3099:
+    SYY's of August and November, 22 reports of 12 companies). What the old company files after that day is a
+    subsidiary's, also where the successor's own first filing is later still. A filing both numbers, or two old ones,
+    are on is listed once, and the predecessor's rows stay under its own CIK as well. A dirty build reaches here only
     for a dirty successor (``common.dirty_ciks``), whose rows were just cleared.
     """
     pairs = common.predecessor_ciks()
     if ciks is not None:
         pairs = {c: p for c, p in pairs.items() if c in ciks}
-    rows = [{"predecessor_cik": pre, "cik": cik} for cik, pres in pairs.items() for pre in pres]
+    days = common.moved_on() if pairs else {}
+    rows = [{"predecessor_cik": pre, "cik": cik, "moved_on": days.get(pre)}
+            for cik, pres in pairs.items() for pre in pres]
     if not rows:
         return 0
-    base.rows_table(con, "_predecessor", [("predecessor_cik", "TEXT"), ("cik", "TEXT")], rows)
+    base.rows_table(con, "_predecessor", [("predecessor_cik", "TEXT"), ("cik", "TEXT"), ("moved_on", "DATE")], rows)
     cols = ", ".join(f'f."{c}"' for c, _ in SCHEMAS["filing_item"] if c != "cik")
     before = common.count(con, "filing_item")
     con.execute(f"""
@@ -425,7 +461,10 @@ def _predecessor_filings(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
         FROM (SELECT * FROM filing_item WHERE cik IN (SELECT predecessor_cik FROM _predecessor)) f
         JOIN _predecessor m ON m.predecessor_cik = f.cik
         LEFT JOIN (SELECT cik, min(filing_date) AS earliest FROM filing_item GROUP BY cik) s ON s.cik = m.cik
-        WHERE s.earliest IS NULL OR f.filing_date < s.earliest""")
+        WHERE CASE WHEN m.moved_on IS NULL THEN s.earliest IS NULL OR f.filing_date < s.earliest
+                   ELSE f.filing_date <= m.moved_on END
+          AND NOT EXISTS (SELECT 1 FROM filing_item o WHERE o.cik = m.cik AND o.accession = f.accession)
+        QUALIFY dense_rank() OVER (PARTITION BY m.cik, f.accession ORDER BY m.predecessor_cik) = 1""")
     con.execute("DROP TABLE _predecessor")
     return common.count(con, "filing_item") - before
 
@@ -515,6 +554,28 @@ def _earnings_reported(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
 #: a release more than 120 days late is missed. The same bound marks a Compustat ``rdq`` as not a release day: an
 #: ``rdq`` past it is the 10-K's filing day (#1414 G-7, measured 4 Dec 2026: 839 such pairs, 62 % of them Q4).
 SEC_REPORT_DAYS = 120
+#: With no usable ``rdq``, a first release within ``EARLY_DAYS`` after the quarter's end is an announcement ahead of the
+#: report when another stands within ``REPORT_FILING_DAYS`` before the quarter's own 10-Q or 10-K (#3080: CTVA 1 Oct
+#: 2025, reported 4 Nov; RICK 13 Jan 2026, reported 7 May). A later first release is the report, whatever follows it.
+EARLY_DAYS, REPORT_FILING_DAYS = 15, 10
+#: What shows that an Alpha Vantage quarter without a reported EPS is out (#3308): results in an 8-K or any 6-K this many
+#: days from its report day, or a periodic report of a quarter that ends this many days from its own end.
+SHOWN_DAYS, SHOWN_END_DAYS = 5, 15
+PERIODIC = "('10-Q', '10-K', '10-QT', '10-KT', '20-F', '40-F')"
+
+
+def _shown(quarters: str) -> str:
+    """SQL: the ``(cik, period_end)`` of ``quarters`` (``cik, period_end, report_date``) whose report a stored filing shows.
+
+    Alpha Vantage keeps the day it expected a report on when that day passes without one (YCBD, 18 Dec 2026). On 29 Dec
+    2026 46 served days had no reported EPS; for 28 a filing showed the report."""
+    return f"""SELECT DISTINCT x.cik, x.period_end FROM ({quarters}) x JOIN filing_item f ON f.cik = x.cik
+        AND f.filing_date > x.period_end AND (
+            f.item = '{EARNINGS_8K_ITEM}' AND f.form LIKE '8-K%'
+              AND abs(date_diff('day', coalesce(f.report_date, f.filing_date), x.report_date)) <= {SHOWN_DAYS}
+            OR f.form LIKE '6-K%' AND abs(date_diff('day', f.filing_date, x.report_date)) <= {SHOWN_DAYS}
+            OR f.form IN {PERIODIC}
+              AND abs(date_diff('day', f.report_date, x.period_end)) <= {SHOWN_END_DAYS})"""
 
 
 def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
@@ -522,15 +583,22 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
 
     **The 8-K item 2.02 release day is the truth for a past quarter**: its event day (``filing_item.report_date``),
     not its filing day, which lags it in 18 % of the 155k item 2.02 rows. Per Compustat quarter (``wrds/fundq``):
-    the 2.02 release within ``SEC_REPORT_DAYS`` after the quarter's end that lies nearest Compustat's ``rdq`` (the
-    first one when there is no ``rdq``) is served as ``sec/filings``; with no such release, ``rdq`` is served as
-    ``wrds/fundq``, unless it is more than ``SEC_REPORT_DAYS`` after the quarter's end (then it is the 10-K's day,
-    not the release's, and the quarter is left to the fills below). Where the release and ``rdq`` name the same day
+    the 2.02 release within ``SEC_REPORT_DAYS`` after the quarter's end that lies nearest Compustat's ``rdq`` is served
+    as ``sec/filings``. With no usable ``rdq`` it is the first release; but one within ``EARLY_DAYS`` after the
+    quarter's end gives way to the first within ``REPORT_FILING_DAYS`` before the quarter's own 10-Q or 10-K, however
+    late that was filed, unless Compustat dates another quarter there (a day off counts; #3080), or the next quarter
+    has ended by then and no later release came by its own report: the release is then that quarter's (PIII, 14 Oct
+    2022). That later release may be the one of the quarter after next: asking for one more changed 1 of 307,838 days,
+    and wrongly (Barnes & Noble Education filed two late 10-Qs with one release on 20 Jan 2026). A release so given to a
+    late quarter dates no other, the earlier quarter first (#3210). With no such release, ``rdq`` is served as
+    ``wrds/fundq``, unless it is more than ``SEC_REPORT_DAYS`` after the quarter's end (then it is the 10-K's day, not
+    the release's, and the quarter is left to the fills below). Where the release and ``rdq`` name the same day
     the row stays Compustat's (94 % of pairs).
 
     Two Compustat companies of one CIK that hold the same quarter: the earlier usable ``rdq`` is kept (the day the
     results were first public), then the lower gvkey. An Alpha Vantage quarter (``alphavantage/earnings``) is a
-    fill only when no Compustat-dated row ends within ``wrds_fund.PERIOD_DAYS`` of it (#1649), and a frozen UW
+    fill only when no Compustat-dated row ends within ``wrds_fund.PERIOD_DAYS`` of it (#1649) and, without a
+    reported EPS, only when a filing shows the report (:func:`_shown`), and a frozen UW
     quarter (``uw_frozen``) only when none of those does, and **never with a day on or before its own quarter's
     end** (10,112 of UW's 276,517 rows: a placeholder, not a report day), because the sources write a 52/53-week
     year's end differently. Every source is reloaded whole by every build, so the table is too."""
@@ -551,14 +619,35 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
             WHERE s.datadate IS NOT NULL
             QUALIFY row_number() OVER (PARTITION BY c.cik, s.datadate ORDER BY rdq NULLS LAST, s.gvkey) = 1),
         qn AS (SELECT *, lead(period_end) OVER (PARTITION BY cik ORDER BY period_end) AS next_end FROM q),
-        r AS (
-            SELECT q.*, k.day, k.source_as_of AS k_as_of, k.fetched_at AS k_fetched, k.run_id AS k_run
-            FROM qn q LEFT JOIN k ON k.cik = q.cik AND k.day > q.period_end
-                               AND k.day <= q.period_end + INTERVAL {SEC_REPORT_DAYS} DAY
-                               AND (q.next_end IS NULL OR k.day <= q.next_end)   -- else a later quarter owns it
+        own AS (    -- the days its own report and the next quarter's were filed, where Compustat has no usable day
+            SELECT q.cik, q.period_end, q.next_end,
+                   min(i.filing_date) FILTER (WHERE abs(date_diff('day', i.report_date, q.period_end))
+                                                    <= {wrds_fund.PERIOD_DAYS}) AS filed,
+                   min(i.filing_date) FILTER (WHERE abs(date_diff('day', i.report_date, q.next_end))
+                                                    <= {wrds_fund.PERIOD_DAYS}) AS next_filed
+            FROM qn q JOIN filing_item i ON i.cik = q.cik AND i.form IN ('10-Q', '10-K') AND i.filing_date > q.period_end
+            WHERE q.rdq IS NULL GROUP BY q.cik, q.period_end, q.next_end),
+        beside AS (
+            SELECT o.cik, o.period_end, k.day FROM own o JOIN k ON k.cik = o.cik AND k.day > o.period_end
+                   AND k.day BETWEEN o.filed - INTERVAL {REPORT_FILING_DAYS} DAY AND o.filed
+            WHERE NOT EXISTS (SELECT 1 FROM q x WHERE x.cik = o.cik AND abs(date_diff('day', x.rdq, k.day)) <= 1)
+              AND EXISTS (SELECT 1 FROM k e WHERE e.cik = o.cik AND e.day > o.period_end
+                          AND e.day <= o.period_end + INTERVAL {EARLY_DAYS} DAY)
+              AND (o.next_end IS NULL OR k.day <= o.next_end    -- past it, only when the next quarter has its own
+                   OR EXISTS (SELECT 1 FROM k n WHERE n.cik = o.cik AND n.day > k.day AND n.day <= o.next_filed))),
+        near AS (   -- an inner join: DuckDB hashes no left join that carries an OR, and compares every pair of rows
+            SELECT q.cik, q.period_end, k.day, k.source_as_of AS k_as_of, k.fetched_at AS k_fetched, k.run_id AS k_run
+            FROM qn q JOIN (SELECT k.*, b.period_end AS reports FROM k LEFT JOIN
+                           (SELECT cik, day, min(period_end) AS period_end FROM beside GROUP BY ALL) b USING (cik, day)) k
+                 ON k.cik = q.cik AND k.day > q.period_end
+                    AND (k.reports = q.period_end     -- a release that dates another late quarter is not this one's (#3210)
+                         OR k.reports IS NULL AND k.day <= q.period_end + INTERVAL {SEC_REPORT_DAYS} DAY
+                            AND (q.next_end IS NULL OR k.day <= q.next_end))     -- else a later quarter owns it
             QUALIFY row_number() OVER (PARTITION BY q.cik, q.period_end
-                                       ORDER BY abs(date_diff('day', coalesce(q.rdq, q.period_end::DATE), k.day))
-                                                NULLS LAST, k.day) = 1),
+                                       ORDER BY coalesce(k.reports = q.period_end, false) DESC,
+                                                abs(date_diff('day', coalesce(q.rdq, q.period_end::DATE), k.day)),
+                                                k.day) = 1),
+        r AS (SELECT * FROM q LEFT JOIN near USING (cik, period_end)),
         we AS (
             SELECT cik, period_end, coalesce(day, rdq) AS report_date,
                    CASE WHEN day IS NULL OR day = rdq THEN gvkey END AS gvkey,
@@ -573,6 +662,7 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
             WHERE x.rdq IS NOT NULL OR x.source = '{filings.NAME}' AND NOT EXISTS (
                 SELECT 1 FROM we y WHERE y.cik = x.cik AND y.rdq IS NOT NULL AND y.period_end <> x.period_end
                 AND abs(date_diff('day', y.period_end, x.period_end)) <= {wrds_fund.PERIOD_DAYS})),
+        shown AS ({_shown(f"SELECT * FROM {av_earnings.STAGING} WHERE eps_reported IS NULL")}),
         a AS (
             SELECT x.cik, x.period_end, x.report_date, NULL AS gvkey, '{av_earnings.NAME}' AS source,
                    x.source_as_of, x.fetched_at, x.run_id, NULL::INTEGER AS fiscal_year,
@@ -580,6 +670,7 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
             FROM {av_earnings.STAGING} x
             WHERE x.cik IN (SELECT cik FROM fundamental_company) AND x.report_date IS NOT NULL
               AND x.period_end IS NOT NULL AND x.report_date > x.period_end
+              AND (x.eps_reported IS NOT NULL OR (x.cik, x.period_end) IN (SELECT (cik, period_end) FROM shown))
               AND NOT EXISTS (SELECT 1 FROM w k WHERE k.cik = x.cik
                               AND (abs(date_diff('day', k.period_end, x.period_end)) <= {wrds_fund.PERIOD_DAYS}
                                    OR k.report_date = x.report_date))),
@@ -624,7 +715,12 @@ def _transcripts(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
 def _fiscal_calendar(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     """``fiscal_calendar``: one row per company, from its newest ``EARNINGS`` answer (#1870). Keyed by ticker, so
     it is made again whole from the staging, as ``earnings_transcript`` is. An answer stored under a predecessor's CIK
-    is served under its successor's; not under whatever CIK the ticker has now, which may be another company's."""
+    is served under its successor's; not under whatever CIK the ticker has now, which may be another company's.
+
+    The answer's newest quarter can be one whose expected day passed without a report (#3308): it has no EPS, no filing
+    that shows it (:func:`_shown`) and no day in ``earnings_report_history``, which is built before this table. The
+    company's newest reported quarter stands then, whatever its source: that table, an Alpha Vantage quarter with an EPS,
+    a periodic filing. A company without one has no row."""
     _clear(con, "fiscal_calendar", ciks, "true")
     base.rows_table(con, "_heir", [("old", "TEXT"), ("new", "TEXT")],
                     [{"old": pre, "new": cik} for cik, pres in common.predecessor_ciks().items() for pre in pres])
@@ -635,7 +731,41 @@ def _fiscal_calendar(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
         FROM {av_earnings.FISCAL_STAGING} a
         WHERE ticker IS NOT NULL
         QUALIFY row_number() OVER (PARTITION BY ticker ORDER BY source_as_of DESC, fetched_at DESC) = 1""")
+    con.execute(f"""
+        CREATE OR REPLACE TEMP TABLE _quarter AS
+        SELECT c.ticker, c.cik, c.fiscal_year_end_month AS month, s.period_end, max(s.eps_reported) AS eps,
+               first(s.report_date ORDER BY s.eps_reported IS NULL) AS report_date
+        FROM {av_earnings.STAGING} s LEFT JOIN _heir h ON h.old = s.cik
+        JOIN fiscal_calendar c ON c.cik = coalesce(h.new, s.cik)
+        WHERE s.report_date IS NOT NULL GROUP BY ALL""")
     con.execute("DROP TABLE _heir")
+    con.execute("""
+        CREATE OR REPLACE TEMP TABLE _doubt AS SELECT q.* FROM _quarter q JOIN fiscal_calendar c USING (ticker)
+        WHERE q.period_end = c.latest_period_end AND q.eps IS NULL""")
+    late = con.execute(f"""
+        SELECT ticker, cik, month FROM _doubt d ANTI JOIN ({_shown("SELECT * FROM _doubt")}) USING (cik, period_end)
+        WHERE NOT EXISTS (SELECT 1 FROM earnings_report_history h WHERE h.cik = d.cik
+              AND abs(date_diff('day', h.period_end, d.period_end)) <= {wrds_fund.PERIOD_DAYS})
+        """).fetchall() if common.count(con, "_doubt") else []
+    for ticker, cik, month in late:
+        quarters: dict[str, tuple] = {}          # by label, from the best source: two of them can name another day as its end
+        for end, day in con.execute(f"""
+                SELECT period_end, report_date FROM (
+                    SELECT 1 AS source, period_end, report_date FROM earnings_report_history WHERE cik = $cik
+                    UNION ALL SELECT 2, period_end, report_date FROM _quarter WHERE ticker = $ticker AND eps IS NOT NULL
+                    UNION ALL SELECT 3, report_date, min(filing_date) FROM filing_item
+                              WHERE cik = $cik AND form IN {PERIODIC} GROUP BY report_date)
+                WHERE report_date > period_end ORDER BY source, period_end DESC""", {"cik": cik, "ticker": ticker}).fetchall():
+            if label := av_earnings.label_of(end, month):
+                quarters.setdefault(label, (end, day))
+        if not quarters:
+            con.execute("DELETE FROM fiscal_calendar WHERE ticker = ?", [ticker])
+            continue
+        label, previous, *_ = *sorted(quarters, reverse=True), None                                 # YYYYQn sorts by time
+        con.execute("UPDATE fiscal_calendar SET latest_period_end = ?, latest_report_date = ?, latest_label = ?, "
+                    "previous_label = ? WHERE ticker = ?", [*quarters[label], label, previous, ticker])
+    con.execute("DROP TABLE _doubt")
+    con.execute("DROP TABLE _quarter")
     return common.count(con, "fiscal_calendar")
 
 
@@ -795,14 +925,18 @@ def _drop_former_ciks(con: duckdb.DuckDBPyConnection, table: str) -> None:
                                              JOIN fundamental_company c ON c.cik = n.cik)""")
 
 
-def _estimates(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
+def _estimates(con: duckdb.DuckDBPyConnection, ciks=None, on: date | None = None) -> int:
     """``estimate_latest``: each company and period's newest estimates, named by :func:`_company_ticker`'s ticker.
+
+    Alpha Vantage's where they are usable on day ``on`` (default today), else Yahoo's, never both in one company:
+    ``av_estimates.serve`` holds the rule, ``source`` says which on every row (#3271).
 
     One row per company and period, not per symbol the provider wrote (#1545): a two-class company's two symbols
     carry the same company's estimates, and a board that reads the company's period got both."""
     _clear(con, "estimate_latest", ciks, "true")
     _company_ticker(con)
-    # #2160: Yahoo's avg outside its own [low, high], or low > high, is not served; NULLs leave the value as is.
+    av_estimates.serve(con, "_av_estimate", on or calendar.today_ny())
+    # #2160: an avg outside its own [low, high], or low > high, is not served; NULLs leave the value as is.
     def _col(c: str) -> str:
         if c == "ticker":
             return "coalesce(t.ticker, e.ticker)"
@@ -812,10 +946,15 @@ def _estimates(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
                         f'OR e."{p}_avg" > e."{p}_high" THEN NULL ELSE e."{c}" END')
         return f'e."{c}"'
     names = ", ".join(_col(c) for c, _ in estimates.schema())
+    cols = ", ".join(f'"{c}"' for c, _ in estimates.schema())
     con.execute(f"""
         INSERT INTO estimate_latest
-        SELECT {names}, '{estimates.NAME}'
-        FROM {estimates.STAGING} e LEFT JOIN {COMPANY_TICKER} t ON t.cik = e.cik
+        SELECT {names}, e.source
+        FROM (SELECT {cols}, '{estimates.NAME}' AS source FROM {estimates.STAGING}
+              WHERE cik NOT IN (SELECT cik FROM _av_estimate)      -- nor what was asked under its old SEC number (#3117)
+              AND NOT (cik NOT IN (SELECT cik FROM fundamental_company WHERE cik IS NOT NULL)
+                       AND ticker IN (SELECT ticker FROM fundamental_company WHERE cik IN (SELECT cik FROM _av_estimate)))
+              UNION ALL SELECT {cols}, '{av_estimates.FOLDER}' FROM _av_estimate) e LEFT JOIN {COMPANY_TICKER} t ON t.cik = e.cik
         WHERE e.cik IS NOT NULL AND e.ticker IS NOT NULL AND e.period IS NOT NULL
         QUALIFY row_number() OVER (PARTITION BY e.cik, e.period
                                    ORDER BY e.source_as_of DESC, e.fetched_at DESC) = 1""")
@@ -847,7 +986,7 @@ def _estimate_view(con: duckdb.DuckDBPyConnection) -> None:
     con.execute(f"""
         CREATE OR REPLACE VIEW estimate_snapshots AS
         SELECT ticker, source_as_of AS session_date, period, {values}, CAST(payload AS JSON) AS payload,
-               'yfinance' AS source, fetched_at, run_id, NULL::DOUBLE AS run_at
+               split_part(source, '/', 1) AS source, fetched_at, run_id, NULL::DOUBLE AS run_at
         FROM estimate_latest""")
 
 

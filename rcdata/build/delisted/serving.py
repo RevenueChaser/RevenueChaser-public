@@ -262,29 +262,6 @@ def _spine_link(con: duckdb.DuckDBPyConnection) -> int:
     return prices_stage.count(con, "_delisted_spine")
 
 
-def compare_live(con: duckdb.DuckDBPyConnection, table: str, columns: list[str]) -> tuple[int, int]:
-    """``(added, removed)``: rows of the build's ``table`` against the live ``delisted.duckdb`` on ``columns``. No
-    live file or no such table in it: every row is added. ``prices/stage.compare_live`` cannot stand in for this --
-    it names the live **prices** file in its own code -- and a check of this kind must never read that one."""
-    cols = ", ".join(f'"{c}"' for c in columns)
-    new_rows = int(con.execute(f'SELECT count(*) FROM "{table}"').fetchone()[0])
-    live = _serving.live_path(KIND)
-    if not live.exists():
-        return new_rows, 0
-    con.execute(f"ATTACH {base.sql_path(live)} AS live_delisted (READ_ONLY)")
-    try:
-        known = {r[0] for r in con.execute(
-            "SELECT table_name FROM duckdb_tables() WHERE database_name = 'live_delisted'").fetchall()}
-        if table not in known:
-            return new_rows, 0
-        fresh, old = f'SELECT {cols} FROM "{table}"', f'SELECT {cols} FROM live_delisted."{table}"'
-        added = con.execute(f"SELECT count(*) FROM ({fresh} EXCEPT ALL {old})").fetchone()[0]
-        removed = con.execute(f"SELECT count(*) FROM ({old} EXCEPT ALL {fresh})").fetchone()[0]
-        return int(added), int(removed)
-    finally:
-        con.execute("DETACH live_delisted")
-
-
 def _create(con: duckdb.DuckDBPyConnection, table: str, select: str) -> int:
     """``table`` with its own schema, loaded from ``select`` by column name; its row count."""
     schema = SCHEMAS[table]
@@ -371,7 +348,7 @@ class DelistedServing:
 
     def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:
         cols = ["security_id", "session_date", "open", "high", "low", "close", "volume"]
-        added, removed = compare_live(con, BAR, cols)
+        added, removed = base.compare_with_live(con, KIND, BAR, cols)
         newest = con.execute(f"SELECT max(delisting_date) FROM {SECURITY}").fetchone()[0]
         return {"dataset": NAME, "result": "changed" if added or removed else "unchanged",
                 "source_as_of": (newest or ctx.as_of or self.default_as_of()).isoformat(),

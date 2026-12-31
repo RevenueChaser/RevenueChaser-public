@@ -25,7 +25,7 @@ import { runRefresh } from '../screener/refresh';
 import { panelName, useWatchLists, WatchSheet } from '../screener/watch';
 import { searchWithSort, sortFromSearch, type Sort } from '../state/url';
 import {
-  boardOrder, canSort, cellOf, columnsOf, emptiesText, linesOf, moreText, newestSettled, olderPeriod, ordered, PAGE, sameSort, staleText, tableRow, type Line,
+  boardOrder, canSort, cellOf, columnsOf, emptiesText, isFixed, linesOf, moreText, newestSettled, olderPeriod, ordered, PAGE, sameSort, staleText, tableRow, type Line,
 } from './data';
 import { Breaks, BREAKS_NOTE, NotReady, TickerRail } from './Detail';
 import { Congress } from './Congress';
@@ -236,7 +236,7 @@ export default function Sec13fScreen() {
         column.subSort !== undefined ? cellOf(line, column.subSort.key) : older !== null ? { text: head.quarters[older].label, tone: 'zero' } : change !== undefined ? { text: change, tone: 'zero' } : null;
       return (
         <span className="rc-13f-cell" data-old={older !== null || undefined}>
-          <span data-tone={older === null ? figure.tone : 'zero'}>{older === null ? main : figure.text}</span>
+          <span data-tone={older === null ? figure.tone : 'zero'} data-fixed={isFixed(line, column.key) || undefined}>{older === null ? main : figure.text}</span>
           {under !== null && <small data-tone={under.tone}>{under.text}</small>}
         </span>
       );
@@ -291,7 +291,7 @@ export default function Sec13fScreen() {
           listCount={watch.count}
           onOpenWatchLists={tiles.onOpen}
           onRowClick={toggle}
-          caption={`Total ownership (shares) per quarter, Δ% against the quarter before under it.${period === null ? '' : ` Value, % Out, Net flow and Streak are of ${period}, or of the quarter named under them.`} A row opens its detail.`}
+          caption={`Total ownership (shares) per quarter, Δ% against the quarter before under it.${period === null ? '' : ` Value, % Out, Net flow and Streak are of ${period}, or of the quarter named under them.`} Dotted line: 5% or more of the number rests on lines the build corrected. A row opens its detail.`}
           renderCell={cell}
           drawnText={text}
         />

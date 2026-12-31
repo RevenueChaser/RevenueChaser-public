@@ -35,6 +35,8 @@ def test_the_seed_holds_the_hand_reviewed_pairs_as_predecessor_to_successor():
     assert pairs[XOM_OLD] == XOM_NEW
     assert pairs["96021"] == "2134688"            # Sysco Corp -> Sysco Holdings Corp, 16 Dec 2026
     assert len(pairs) == 25 and all(p.isdigit() and s.isdigit() for p, s in pairs.items())
+    days = cik_history.moved_on()                 # #3099: a pair without its day loses the reports before the takeover
+    assert days.keys() == pairs.keys() and days["96021"] == date(2026, 12, 16)
 
 
 def test_a_pair_marked_no_is_never_joined_and_moves_the_state(tmp_path, monkeypatch):
@@ -44,14 +46,15 @@ def test_a_pair_marked_no_is_never_joined_and_moves_the_state(tmp_path, monkeypa
     monkeypatch.setattr(cik_history, "SEED_FILE", seed)
     states = []
     try:
-        for row in ("2,1,", "2,1,no"):
-            seed.write_text(f"successor_cik,predecessor_cik,join\n{row}\n", encoding="utf-8")
+        for row in ("2,1,,", "2,1,no,", "2,1,,2026-12-16"):
+            seed.write_text(f"successor_cik,predecessor_cik,join,effective_date\n{row}\n", encoding="utf-8")
             cik_history.seed.cache_clear(), cik_history.denied.cache_clear()
             states.append((cik_history.seed(), cik_history.denied(), cik_history.seed_state()))
     finally:
         cik_history.seed.cache_clear(), cik_history.denied.cache_clear()
-    assert [s[:2] for s in states] == [({"1": "2"}, frozenset()), ({}, frozenset({("1", "2")}))]
-    assert states[0][2] != states[1][2]
+    assert [s[:2] for s in states] == [({"1": "2"}, frozenset()), ({}, frozenset({("1", "2")})),
+                                       ({"1": "2"}, frozenset())]
+    assert len({s[2] for s in states}) == 3, "a pair, a refused pair and a pair's day each restate the tables"
 
 
 def test_a_company_that_moved_twice_lists_every_cik_upstream_of_it():
@@ -170,13 +173,17 @@ def test_a_pair_added_later_brings_the_years_back_with_no_file_changed(sec, monk
 
 # ── The guard, on its own ─────────────────────────────────────────────────────────────────────────────────────
 
-def _con(served: list[dict], staged: list[dict]) -> duckdb.DuckDBPyConnection:
-    """A connection holding a served ``fundamental_fact`` and the companyfacts staging, both typed."""
+def _con(served: list[dict], staged: list[dict], us_gaap: dict[str, bool] | None = None) -> duckdb.DuckDBPyConnection:
+    """A connection holding a served ``fundamental_fact`` and the companyfacts staging, both typed. ``us_gaap``: by CIK,
+    whether the company's statements are read from us-gaap."""
     from revenuechaser.rcdata.build import base
     blank = {c: None for c, _ in facts.FACT}
     con = duckdb.connect()
     tables.load(con, "fundamental_fact", [{**blank, **r} for r in served])
     base.rows_table(con, companyfacts.STAGING["facts"], facts.FACT, [{**blank, **r} for r in staged])
+    company = {c: None for c, _ in facts.COMPANY}
+    base.rows_table(con, companyfacts.STAGING["company"], facts.COMPANY,
+                    [{**company, "cik": c, "us_gaap": read} for c, read in (us_gaap or {}).items()])
     return con
 
 
@@ -235,6 +242,104 @@ def test_a_hole_between_the_successors_own_quarters_is_filled(monkeypatch):
         con.close()
 
 
+def test_a_cost_the_rule_took_off_is_no_hole_to_fill(monkeypatch):
+    """#3186 (Summit Midstream, 2024): the successor's cost line is one part of the cost, so its margin is not served; the
+    predecessor's report of the same quarter must not bring it back. A quarter the successor has nothing of is filled."""
+    monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {XOM_NEW: [XOM_OLD]})
+    march, june, q = date(2024, 3, 31), date(2024, 6, 30), "quarterly"
+    own = [{**_row(XOM_NEW, "revenue", d, 101.0, q), "filed": date(2025, 8, 11)} for d in (date(2023, 9, 30), june)]
+    old = [{**_row(XOM_OLD, f, d, v, q), "filed": date(2024, 8, 9)} for d in (march, june)
+           for f, v in (("revenue", 119.0), ("cost_of_revenue", 30.0), ("gross_profit", 89.0), ("net_income", 5.0))]
+    next(r for r in old if r["period_end"] == june and r["field"] == "gross_profit")["derived"] = True
+    con = _con(served=own, staged=own + old)
+    try:
+        tables._predecessor_facts(con)
+        got = con.execute("SELECT period_end, field FROM fundamental_fact WHERE cik = ? AND field <> 'revenue' "
+                          "ORDER BY ALL", [XOM_NEW]).fetchall()
+        assert got == [(march, "cost_of_revenue"), (march, "gross_profit"), (march, "net_income"), (june, "net_income")]
+    finally:
+        con.close()
+
+
+def test_a_cost_that_makes_the_successors_own_gross_profit_fills_a_hole(monkeypatch):
+    """#3388 (Bunge, 2022): the successor's first 10-K gives the revenue and the gross profit of each quarter, the cost
+    stands in the predecessor's reports alone. A cost that does not make that gross profit still stays out."""
+    monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {XOM_NEW: [XOM_OLD]})
+    march, june, q = date(2022, 3, 31), date(2022, 6, 30), "quarterly"
+    own = [{**_row(XOM_NEW, f, d, v, q), "filed": date(2024, 2, 22)} for f, d, v in (
+        ("revenue", march, 15_880.0), ("gross_profit", march, 1_204.0),
+        ("revenue", june, 17_933.0), ("gross_profit", june, 772.0))]
+    old = [{**_row(XOM_OLD, "cost_of_revenue", d, v, q), "filed": date(2023, 8, 2)}
+           for d, v in ((march, 14_676.0), (june, 9_000.0))]
+    con = _con(served=own, staged=own + old)
+    try:
+        tables._predecessor_facts(con)
+        assert con.execute("SELECT period_end, value FROM fundamental_fact WHERE cik = ? AND field = 'cost_of_revenue'",
+                           [XOM_NEW]).fetchall() == [(march, 14_676.0)]
+    finally:
+        con.close()
+
+
+def test_a_gross_profit_the_predecessor_reported_itself_still_fills_a_hole(monkeypatch):
+    """#3186: only a gross profit worked out from the cost is refused; a reported one says nothing of the cost line."""
+    monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {XOM_NEW: [XOM_OLD]})
+    june, q = date(2024, 6, 30), "quarterly"
+    own = [{**_row(XOM_NEW, "revenue", d, 101.0, q), "filed": date(2025, 8, 11)} for d in (date(2023, 9, 30), june)]
+    con = _con(served=own, staged=own + [{**_row(XOM_OLD, "gross_profit", june, 40.0, q), "filed": date(2024, 8, 9)}])
+    try:
+        assert tables._predecessor_facts(con) == 1
+    finally:
+        con.close()
+
+
+def test_a_year_of_the_standard_the_predecessor_left_is_no_second_row_of_a_served_year_3141(monkeypatch):
+    """The successor tells 2023 under its own standard; the predecessor's 2023 under the one it left stays out, its
+    quarters and the lines the successor does not name too, and so does a year that ended a day or two before it (52/53
+    weeks). A year before every one the successor serves comes over with its mark."""
+    monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {XOM_NEW: [XOM_OLD]})
+    old, quarter = "annual_old_standard", "quarterly_old_standard"
+    con = _con(served=[_row(XOM_NEW, "revenue", date(y, 12, 31), 400.0) for y in (2023, 2025)],
+               staged=[*(_row(XOM_OLD, "revenue", date(y, 12, 31), 300.0, old) for y in (2022, 2023, 2024)),
+                       _row(XOM_OLD, "net_income", date(2023, 12, 29), 30.0, old),
+                       _row(XOM_OLD, "rd_expense", date(2023, 12, 31), 3.0, old),
+                       _row(XOM_OLD, "revenue", date(2023, 12, 31), 80.0, quarter)])
+    try:
+        assert tables._predecessor_facts(con) == 1
+        assert con.execute("SELECT period_type, period_end FROM fundamental_fact WHERE cik = ? AND period_type <> 'annual'",
+                           [XOM_NEW]).fetchall() == [(old, date(2022, 12, 31))]
+    finally:
+        con.close()
+
+
+@pytest.mark.parametrize("read, kinds", [
+    ({XOM_OLD: True, XOM_NEW: False}, ["annual_old_standard", "quarterly_old_standard"]),
+    ({XOM_OLD: True, XOM_NEW: True}, ["annual", "annual", "quarterly", "quarterly"])])
+def test_a_standard_that_changed_with_the_cik_marks_the_predecessors_periods_3141(monkeypatch, read, kinds):
+    """US GAAP under the old CIK, IFRS under the new one: 2022 is marked, and 2023, which the new one tells, stays out."""
+    monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {XOM_NEW: [XOM_OLD]})
+    own = [_row(XOM_NEW, "total_assets", date(2023, 12, 31), 400.0)]
+    con = _con(served=own, us_gaap=read, staged=own + [
+        _row(XOM_OLD, "revenue", date(y, 12, 31), 300.0, kind) for y in (2022, 2023) for kind in ("annual", "quarterly")])
+    try:
+        tables._predecessor_facts(con)
+        assert [k for k, in con.execute("SELECT period_type FROM fundamental_fact WHERE cik = ? AND field = 'revenue' "
+                                        "ORDER BY 1", [XOM_NEW]).fetchall()] == kinds
+    finally:
+        con.close()
+
+
+def test_a_new_cik_without_a_statement_of_its_own_has_changed_no_standard_3141(monkeypatch):
+    """A new holding company's first answer has no us-gaap fact yet, so it reads as none: its history keeps its kind."""
+    monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {XOM_NEW: [XOM_OLD]})
+    con = _con(served=[], staged=[_row(XOM_OLD, "revenue", date(2025, 12, 31), 300.0)],
+               us_gaap={XOM_OLD: True, XOM_NEW: False})
+    try:
+        assert tables._predecessor_facts(con) == 1
+        assert con.execute("SELECT period_type FROM fundamental_fact").fetchall() == [("annual",)]
+    finally:
+        con.close()
+
+
 def test_a_company_with_no_pair_is_left_exactly_as_it_was(monkeypatch):
     monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {})
     con = _con(served=[_row("789019", "revenue", date(2025, 6, 30), 281_000.0)], staged=[])
@@ -255,15 +360,41 @@ def _items(rows: list[tuple[str, str, date]]) -> duckdb.DuckDBPyConnection:
     return con
 
 
-def test_the_predecessors_older_filings_are_listed_under_the_companys_own_cik(monkeypatch):
+def test_the_predecessors_filings_are_the_companys_own_up_to_the_day_it_took_over(monkeypatch):
+    """#3099. A new holding company files for months before it takes over: SYY's first filing under the new number is of
+    2 July, the takeover of 16 December, and the old number's reports of August and November were on nobody's list."""
     monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {XOM_NEW: [XOM_OLD]})
-    con = _items([(XOM_NEW, S1, date(2026, 7, 1)), (XOM_OLD, P1, date(2026, 2, 18)),
-                  (XOM_OLD, "0000034088-26-000009", date(2026, 8, 1))])
+    took_over = date(2026, 7, 1)
+
+    def listed(days: dict) -> list[str]:
+        monkeypatch.setattr(common, "moved_on", lambda *a, **k: days)
+        con = _items([(XOM_NEW, "own-first", date(2026, 3, 2)), (XOM_NEW, "both", date(2026, 6, 1)),
+                      (XOM_OLD, "both", date(2026, 6, 1)), (XOM_OLD, "older", date(2026, 2, 18)),
+                      (XOM_OLD, "between", date(2026, 5, 1)), (XOM_OLD, "that-day", took_over),
+                      (XOM_OLD, "subsidiary", date(2026, 8, 1))])
+        try:
+            tables._predecessor_filings(con)
+            assert con.execute("SELECT count(*) FROM filing_item WHERE cik = ?", [XOM_OLD]).fetchone()[0] == 5
+            return [a for a, in con.execute("SELECT accession FROM filing_item WHERE cik = ? ORDER BY filing_date",
+                                            [XOM_NEW]).fetchall()]
+        finally:
+            con.close()
+
+    assert listed({XOM_OLD: took_over}) == ["older", "own-first", "between", "both", "that-day"]
+    assert listed({}) == ["older", "own-first", "both"], "no day known: only what is older than its own first filing"
+
+
+def test_a_filing_after_the_takeover_or_of_two_old_numbers_is_not_listed_twice_over(monkeypatch):
+    """#3135. The new company's first own filing comes after the takeover; two old numbers hold one filing (two items)."""
+    other_old = "99999"
+    monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {XOM_NEW: [XOM_OLD, other_old]})
+    monkeypatch.setattr(common, "moved_on", lambda *a, **k: {XOM_OLD: date(2026, 7, 1), other_old: date(2026, 7, 1)})
+    con = _items([(XOM_NEW, "own-first", date(2026, 9, 1)), (XOM_OLD, "subsidiary", date(2026, 8, 1)),
+                  *((old, "shared", date(2026, 5, 1)) for old in (XOM_OLD, other_old) for _item in range(2))])
     try:
-        assert tables._predecessor_filings(con) == 1, "only the filing before the successor's own first one"
-        assert con.execute("SELECT accession FROM filing_item WHERE cik = ? ORDER BY filing_date",
-                           [XOM_NEW]).fetchall() == [(P1,), (S1,)]
-        assert con.execute("SELECT count(*) FROM filing_item WHERE cik = ?", [XOM_OLD]).fetchone()[0] == 2
+        tables._predecessor_filings(con)
+        assert con.execute("SELECT accession, count(*) FROM filing_item WHERE cik = ? GROUP BY 1 ORDER BY 1",
+                           [XOM_NEW]).fetchall() == [("own-first", 1), ("shared", 2)]
     finally:
         con.close()
 

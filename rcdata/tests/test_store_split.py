@@ -351,3 +351,43 @@ def test_a_kind_with_no_row_takes_only_the_45_tick(stager, monkeypatch):  # noqa
     assert due.fetch_hours("market") == (None, "every hour")
     assert due.next_fetch("market", datetime(2026, 12, 7, 9, 46, tzinfo=due.AMS)) == \
         datetime(2026, 12, 7, 10, 45, tzinfo=due.AMS)
+
+
+def _pass(run_id, at):
+    """A storage fetch pass that started at ``at``."""
+    from revenuechaser.rcdata import ops
+    ops.start_run(run_id, None, "schedule", job=due.FETCH_JOB)
+    ops.put_rows("job_runs2", [{**next(r for r in ops.rows("job_runs2") if r["run_id"] == run_id),
+                                "started_at": at.timestamp()}])
+
+
+def test_a_slot_that_a_long_pass_ran_over_is_taken_once_by_the_next_pass_3182(stager, monkeypatch):  # noqa: F811
+    """28 Dec 2026: the 06:45 pass ran until 08:15, no pass started at 07:45, and market waited for 22:45."""
+    from datetime import datetime
+    from revenuechaser.core import automations, calendar
+    from revenuechaser.rcdata import ops
+    automations.entry(due.FETCH_JOB)                         # raises when the job has another name
+    monkeypatch.setattr(ops, "dataset_mode", lambda name, kind: "full")
+    ops.fetch_hours_set("market", "7,22")
+
+    def at(hour, minute, run_id=None):
+        now = datetime(2026, 12, 28, hour, minute, 47, tzinfo=due.AMS)
+        monkeypatch.setattr(calendar, "_now", lambda: now)
+        if run_id:
+            _pass(run_id, now)
+            monkeypatch.setenv(ops.CHAIN_ID_ENV, run_id)
+        return due._pass_mode(stager, "full", "fetch")[1]
+    mine = {stager.name: stager}
+    assert at(6, 45, "p1") == "market is fetched at 07:45 and 22:45 (kind_fetch_hours)"
+    at(7, 45)
+    assert due.missed_slots(mine) == []                      # the slot's own quarter hour is not over
+    at(8, 0)
+    assert due.missed_slots(mine) == [{"kind": "market", "slot": "2026-12-28T07:45:00+01:00"}]
+    ops.switch_set("fetch", False, by="test")
+    assert due.missed_slots(mine) == []                      # a fetch a person holds misses nothing
+    ops.switch_set("fetch", True, by="test")
+    assert at(8, 15, "p2") is None and due.missed_slots(mine) == []
+    ((_, why, rid, _),) = due.enqueue_due(mine, stage="fetch")
+    assert rid and "; its 07:45 slot had no pass, taken now)" in why
+    assert at(8, 30, "p3") is not None                       # once
+    assert at(22, 45, "p4") is None and at(23, 0, "p5") is not None

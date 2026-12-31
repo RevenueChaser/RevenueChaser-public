@@ -139,11 +139,6 @@ HALF_CENT = 0.005
 # unfiltered ``max(session_date)`` reported the store one day fresher than it is (plan v2 step 1, #1413).
 NEWEST_STOCK_SQL = "SELECT max(session_date) FROM price_bar_daily WHERE security_id NOT LIKE 'index:%'"
 FLOAT_OVER = 1.05
-FLOAT_DISAGREE = 0.25
-# A cover count behind a market cap and Yahoo's sharesOutstanding further apart than this, on the newest session up to
-# Yahoo's answer whose cap is cover-sourced, is an issue (AEHL in the server's sample: a count from before its
-# dilution, 400 times too small).
-SHARES_DISAGREE = 0.25
 # A CRSP split (``wrds_history.CRSP_SPLITS``, the cross-check) is the same split as another source's this many days
 # from it, either way.
 SPLIT_SAME_DAYS = 3
@@ -197,18 +192,25 @@ ISSUER_WITHIN_DAYS = 14
 # -- a late cover, a corrected session -- costs a bar or two there; a name whose history is genuinely cut is far
 # worse than that. Within the tolerance the shortfall is named in the build note instead of refused.
 PER_ID_SHRINK_BARS = 5
+# A cash dividend Alpaca withdrew (#3236): this many later answers cover its process date and lack its id (one can be a
+# short answer), and an amount agrees with Compustat's total of the day within this share.
+WITHDRAWN_ANSWERS = 2
+WITHDRAWN_TOLERANCE = 0.01
+#: ``corporate_action.not_applied_why`` of the row held back (``_withdrawn_dividends``).
+WITHDRAWN_WHY = "Alpaca replaced or withdrew this dividend, and this is not the amount that counts (#3236)"
 APPLIED = ("split", "stock_dividend", "cash_dividend")
 NOT_APPLIED = ("spin_off", "unit_split", "rights_distribution")
 # The actions the factors did not apply (an action announced for a later day aside), and whether each is only
 # counted: a cash dividend that went ex on or before its security's first served bar (on that bar too: the factors
 # move the bars before the ex-date, and there are none). A security with no served bar at all, and any other kind of
-# action, is named (review D6 and D7 of #420).
-UNAPPLIED_SQL = """
+# action, is named (review D6 and D7 of #420). A replaced dividend is settled, not a defect: the build note counts it.
+UNAPPLIED_SQL = f"""
     SELECT c.source_id, c.action, c.security_id, c.not_applied_why,
            coalesce(c.action = 'cash_dividend' AND c.ex_date <= f.first_day, false) AS before_history
     FROM corporate_action c
     LEFT JOIN (SELECT security_id, min(session_date) AS first_day FROM price_bar_daily GROUP BY 1) f USING (security_id)
-    WHERE c.applied = false AND NOT starts_with(c.not_applied_why, 'not yet ex')"""
+    WHERE c.applied = false AND NOT starts_with(c.not_applied_why, 'not yet ex')
+      AND c.not_applied_why <> '{WITHDRAWN_WHY}'"""
 
 ISSUE_KINDS = {
     "source_never_run": "a source this build needs has no data yet (key: the dataset)",
@@ -293,12 +295,12 @@ ISSUE_KINDS = {
     "cover_class_unmapped": "a cover class whose trading symbol is no spine ticker of its CIK (key: CIK:symbol)",
     "cover_adr_ordinary": ("an ADR's issuer's cover count: ordinary shares, not ADSs, so kept under class: and no "
                            "market cap from it (key: the ADR's security id)"),
-    "float_above_outstanding": "the newest float is above FLOAT_OVER times the shares outstanding (key: the security id)",
-    "float_sources_disagree": ("TradingView's and Yahoo's newest float differ by more than FLOAT_DISAGREE (key: the "
-                               "security id)"),
-    "shares_disagree_yahoo": ("the cover shares behind a market cap and Yahoo's newest sharesOutstanding differ by more "
-                              "than SHARES_DISAGREE, on the newest cover-sourced cap up to Yahoo's answer (key: the "
-                              "security id)"),
+    "float_above_outstanding": ("TradingView's newest float is above FLOAT_OVER times the shares outstanding (key: the "
+                                "security id)"),
+    # No build finds these two since 28 Dec 2026, when Yahoo's float stopped (``due.SOURCE_ENDS``): they stay kinds so
+    # the sync resolves the ones still open.
+    "float_sources_disagree": "TradingView's and Yahoo's newest float differed (ended 28 Dec 2026)",
+    "shares_disagree_yahoo": "the cover shares and Yahoo's sharesOutstanding differed (ended 28 Dec 2026)",
 }
 
 PRICE_BAR = [("security_id", "TEXT"), ("session_date", "DATE"), ("symbol", "TEXT"), ("cik", "TEXT"),
@@ -656,6 +658,63 @@ def _has(con: duckdb.DuckDBPyConnection, *names: str) -> bool:
                        "(SELECT unnest(?))", [list(names)]).fetchone()[0] == len(set(names))
 
 
+def _withdrawn_dividends(con: duckdb.DuckDBPyConnection) -> None:
+    """``_div_held``: the Alpaca cash dividends of ``_act`` held back because Alpaca replaced or withdrew one (#3236).
+
+    Alpaca gives a changed dividend a new id and drops the old one, whose row stays in the Parquet; applied beside the
+    new one it takes the payment out of every adjusted close twice (MWH ex 18 Dec 2026: 1.03, then 0.9867). A row is
+    withdrawn when ``WITHDRAWN_ANSWERS`` later answers cover its process date and lack it: ``source_as_of`` is the last
+    answer that had it. An answer for a past day can be fetched late and sets the row back to that day, so only an
+    answer fetched after the row counts. Only a security's ex-day with such a row is judged, against Compustat's total:
+
+    - Compustat has none: the withdrawn rows are held back (AES and CGAU, where Alpaca has no other row either, so
+      nothing is applied that day);
+    - all rows together are the total, as are the withdrawn ones where no other is left: nothing is held back;
+    - the rows still listed are the total: the withdrawn ones are held back;
+    - the withdrawn rows are the total: the listed ones are (CHA's 1.95 became 1.90, the payment less a fee);
+    - no other row is left and the total is another one: the withdrawn rows are, and Compustat's row comes in;
+    - else (GRFS ex 3 Dec 2026) nothing changes: which amount is right is not known.
+
+    shortcut: two withdrawn versions of one dividend are added up, so the third point can match and the fourth cannot;
+    judge them one by one when such a day shows. And a backfill's answer is taken to reach ``actions.LOOKBACK`` back like
+    a daily one: two of them with a later ``--from`` and no daily run between would withdraw a row they never asked for."""
+    from . import actions
+    cash = (f"SELECT * FROM _act WHERE source = '{ALPACA_ACTIONS}' AND {ACTION_KIND.format(a='_act')} = 'cash_dividend' "
+            "AND rate > 0 AND ex_date IS NOT NULL AND coalesce(upper(currency), 'USD') = 'USD'")
+    con.execute(f"""CREATE OR REPLACE TEMP TABLE _div_day AS
+        WITH gone AS (SELECT a.action_id FROM ({cash}) a JOIN (SELECT source_as_of AS day, max(fetched_at) AS fetched
+                                                               FROM stg_alpaca_actions GROUP BY 1) f
+                          ON f.day > a.source_as_of AND f.fetched > a.fetched_at
+                             AND a.process_date BETWEEN f.day - INTERVAL {actions.LOOKBACK.days} DAY
+                                                    AND f.day + INTERVAL {actions.AHEAD.days} DAY
+                      GROUP BY 1 HAVING count(*) >= {WITHDRAWN_ANSWERS})
+        SELECT a.security_id, a.ex_date, a.action_id, a.rate, a.action_id IN (SELECT action_id FROM gone) AS withdrawn
+        FROM ({cash}) a WHERE (a.security_id, a.ex_date) IN
+            (SELECT (x.security_id, x.ex_date) FROM _act x JOIN gone USING (action_id))""")
+    # The days as literals, so the reader skips the years without one.
+    lo, hi = con.execute("SELECT coalesce(min(ex_date), DATE '9999-12-31'), coalesce(max(ex_date), DATE '9999-12-31') "
+                         "FROM _div_day").fetchone()
+    con.execute(f"""CREATE OR REPLACE TEMP TABLE _div_held AS
+        WITH comp AS (
+            SELECT coalesce(a.security_id, w.gvkey || ':' || w.iid) AS security_id, w.datadate AS ex_date,
+                   max({wrds_history.DIV_TOTAL.format(t="w.")}) AS total
+            FROM stg_wrds_secd w LEFT JOIN _gvkey_alias a ON a.gid = w.gvkey || ':' || w.iid
+            WHERE w.datadate BETWEEN DATE '{lo}' AND DATE '{hi}' AND coalesce(upper(w.curcddv), 'USD') = 'USD'
+            GROUP BY ALL HAVING total > 0),
+        day AS (SELECT security_id, ex_date, sum(rate) AS both_, sum(rate) FILTER (WHERE withdrawn) AS gone,
+                       sum(rate) FILTER (WHERE NOT withdrawn) AS listed FROM _div_day GROUP BY ALL),
+        verdict AS (
+            SELECT security_id, ex_date,
+                   CASE WHEN total IS NULL THEN true
+                        WHEN abs(both_ / total - 1) < {WITHDRAWN_TOLERANCE} THEN NULL
+                        WHEN abs(listed / total - 1) < {WITHDRAWN_TOLERANCE} THEN true
+                        WHEN abs(gone / total - 1) < {WITHDRAWN_TOLERANCE} THEN false
+                        WHEN listed IS NULL THEN true END AS hold_withdrawn
+            FROM day LEFT JOIN comp USING (security_id, ex_date))
+        SELECT d.action_id, d.security_id, d.ex_date FROM _div_day d JOIN verdict v USING (security_id, ex_date)
+        WHERE d.withdrawn = v.hold_withdrawn""")
+
+
 def _move_rekeyed(ctx: base.RunContext, con: duckdb.DuckDBPyConnection, live: dict[str, int]) -> set[str]:
     """C3 option (a), #1413: a re-keyed id (``cik:``, and ``figi:`` since #1601) is **moved**, not lost and not
     served twice. The new id takes the old
@@ -841,6 +900,8 @@ ACTION_RATIO = ("CASE WHEN {a}.action_type IN ('forward_split', 'reverse_split')
 # between 1 and 1.5 (SCCO 1.0106 = Compustat's ajexdi step), so ``1 + rate`` doubled every factor (#1413).
 # shortcut: a rate at or below 1 is still read as a fraction (no live example of one), revisit when Alpaca shows one.
 ACTION_AMOUNT = "CASE WHEN {a}.action_type IN ('cash_dividend', 'capital_gains_distribution') THEN {a}.rate END"
+# An action that ``_withdrawn_dividends`` did not hold back.
+NOT_HELD = "{a}.action_id NOT IN (SELECT action_id FROM _div_held)"
 # Compustat's split that Alpaca has a day or few off is the same split (#268): Compustat's ``datadate`` is the first
 # session on the new basis and Alpaca's ``ex_date`` is not always that day, so the same-day rule in
 # ``_wrds_actions`` let both rows in and the share basis stepped twice -- a doubled split factor over every bar
@@ -924,6 +985,7 @@ class PricesServing:
                                      bars=ALPACA_BARS, actions=ALPACA_ACTIONS, link=wrds_history.PERMNO_LINK,
                                      alias=wrds_history.GVKEY_ALIAS, tick=universe.norm("a.symbol"),
                                      pred=wrds_history.PREDECESSOR))
+        _withdrawn_dividends(con)
         con.execute(f"CREATE OR REPLACE TEMP TABLE _common_class AS {COMMON_CLASS_SQL}")
         self._link_note(ctx, con, found)
         counts = {}
@@ -1061,19 +1123,21 @@ class PricesServing:
         splits into ``_crsp_split_near``. A chunk (``Chunked``) adds the rows of its own securities to both."""
         mine = " AND w.security_id IN (SELECT security_id FROM _bucket)" if chunk else ""
         # Compustat's actions of the securities with bars, unless Alpaca has one of that kind that day (an Alpaca stock
-        # dividend does not count: Compustat's step is the one applied, ``ALPACA_STOCK_DIV_BESIDE``).
+        # dividend does not count: Compustat's step is the one applied, ``ALPACA_STOCK_DIV_BESIDE``; nor does a held
+        # back dividend, ``_withdrawn_dividends``).
         con.execute(f"""INSERT INTO _act BY NAME SELECT w.* FROM ({wrds_history.ACTIONS_SQL}) w
             WHERE w.security_id IN (SELECT DISTINCT security_id FROM price_bar_daily){mine}
               AND NOT EXISTS (SELECT 1 FROM _act p WHERE p.security_id = w.security_id AND p.ex_date = w.ex_date
                               AND {ACTION_KIND.format(a='p')} = {ACTION_KIND.format(a='w')}
-                              AND p.action_type <> 'stock_dividend')""")
+                              AND p.action_type <> 'stock_dividend' AND {NOT_HELD.format(a='p')})""")
         # Yahoo's splits and dividends (D2, 24 Nov 2026), only on a day whose served bar is Yahoo's and that holds no
         # Alpaca or Compustat action of the kind: a Yahoo-only name had no total return at all (review of #1490, 1).
         con.execute(f"""INSERT INTO _act BY NAME SELECT y.* FROM ({yahoo_bars.ACTIONS_SQL}) y
             WHERE EXISTS (SELECT 1 FROM price_bar_daily b WHERE b.security_id = y.security_id
                           AND b.session_date = y.ex_date AND b.source = '{yahoo_bars.NAME}'){mine.replace('w.', 'y.')}
               AND NOT EXISTS (SELECT 1 FROM _act p WHERE p.security_id = y.security_id AND p.ex_date = y.ex_date
-                              AND {ACTION_KIND.format(a='p')} = {ACTION_KIND.format(a='y')})""")
+                              AND {ACTION_KIND.format(a='p')} = {ACTION_KIND.format(a='y')}
+                              AND {NOT_HELD.format(a='p')})""")
         # The split Alpaca and Compustat both know, its day a session or two apart (``SPLIT_TWIN_SQL``, #268); the
         # dropped ones are counted for the build note.
         splits = con.execute(SPLIT_TWIN_SQL.format(mine=mine)).fetchone()[0]
@@ -1088,7 +1152,7 @@ class PricesServing:
         twins = con.execute(f"""DELETE FROM _act w WHERE w.source = '{wrds_history.NAME}'
             AND {ACTION_KIND.format(a='w')} = 'cash_dividend'{mine}
             AND EXISTS (SELECT 1 FROM _act p WHERE p.security_id = w.security_id AND p.source = '{ALPACA_ACTIONS}'
-                        AND {ACTION_KIND.format(a='p')} = 'cash_dividend'
+                        AND {ACTION_KIND.format(a='p')} = 'cash_dividend' AND {NOT_HELD.format(a='p')}
                         AND abs(date_diff('day', p.ex_date, w.ex_date)) <= {SPLIT_SAME_DAYS}
                         AND abs(p.rate - w.rate) < 1e-9 AND p.special IS NOT DISTINCT FROM w.special
                         AND coalesce(upper(p.currency), 'USD') = 'USD')""").fetchone()[0]
@@ -1134,6 +1198,11 @@ class PricesServing:
         if same_day:
             ctx.notes.append(f"{same_day} Alpaca cash dividend(s) left out: the same dividend fetched again under a "
                              "new action id (#2164)")
+        held = con.execute(f"SELECT count(*), count(DISTINCT (security_id, ex_date)) FROM _act a "
+                           f"WHERE NOT ({NOT_HELD.format(a='a')})").fetchone()
+        if held[0]:
+            ctx.notes.append(f"{held[0]} Alpaca cash dividend(s) on {held[1]} ex-day(s) held back: replaced or withdrawn "
+                             "by Alpaca (#3236)")
         # Alpaca's own repeats (041545:03 on 22 and 23 Oct 2026) are counted, not dropped: avo decides (prices plan P5).
         alpaca_twins = con.execute(f"""SELECT count(*) FROM _act a JOIN _act b ON b.security_id = a.security_id
             AND a.source = '{ALPACA_ACTIONS}' AND b.source = '{ALPACA_ACTIONS}' AND a.ex_date < b.ex_date
@@ -1287,10 +1356,15 @@ class PricesServing:
         # The splits the closes never show (``_split_days`` fills it, over the reasons below).
         con.execute("CREATE OR REPLACE TEMP TABLE _split_unshown (source TEXT, action_id TEXT)")
         # Alpaca's second row of one split, same day and ratio: applied too, the factor is the ratio squared (#2648).
+        # A ratio written rounded is the same ratio. A split and a stock dividend of one ratio on one day are taken as
+        # one event under two names, by choice: two real ones of the same size that day are the rarer case (#2717).
         con.execute(f"""CREATE OR REPLACE TEMP TABLE _split_twice AS
-            SELECT source, action_id FROM _act_close
-            WHERE source = '{ALPACA_ACTIONS}' AND action IN ('split', 'stock_dividend') AND ratio > 0
-            QUALIFY row_number() OVER (PARTITION BY security_id, ex_date, ratio ORDER BY action_id) > 1""")
+            SELECT b.source, b.action_id FROM _act_close b
+            WHERE b.source = '{ALPACA_ACTIONS}' AND b.action IN ('split', 'stock_dividend') AND b.ratio > 0
+              AND EXISTS (SELECT 1 FROM _act_close a WHERE a.source = b.source AND a.security_id = b.security_id
+                          AND a.ex_date = b.ex_date AND a.action IN ('split', 'stock_dividend') AND a.ratio > 0
+                          AND a.action_id < b.action_id
+                          AND abs(ln(a.ratio / b.ratio)) <= ln({1 + SPLIT_RATIO_TOLERANCE}))""")
         restated_by = ("(SELECT max(r.crsp_ex_date) FROM _split_restated_by_crsp r "
                        "WHERE r.security_id = a.security_id AND r.dup_ex_date = a.ex_date)")
         why = f"""CASE
@@ -1309,6 +1383,7 @@ class PricesServing:
             WHEN action = 'cash_dividend' AND ex_date IS NULL THEN 'no ex-date'
             WHEN action = 'cash_dividend' AND coalesce(upper(currency), 'USD') <> 'USD' THEN 'paid in ' || currency
             WHEN action = 'cash_dividend' AND NOT (amount > 0) THEN 'no amount'
+            WHEN NOT ({NOT_HELD.format(a='a')}) THEN '{WITHDRAWN_WHY}'
             WHEN ex_date > {newest} THEN 'not yet ex: the ex-date is after the newest session'
             WHEN action = 'cash_dividend' AND (close_before IS NULL
                  OR date_diff('day', close_day, ex_date) > {CLOSE_BEFORE_DAYS}) THEN 'no close before the ex-date'
@@ -1659,7 +1734,7 @@ class PricesServing:
         newest_of = ("SELECT security_id, value FROM shares_class WHERE measure = '{m}' AND source = '{s}' "
                      "QUALIFY row_number() OVER (PARTITION BY security_id ORDER BY as_of DESC, fetched_at DESC) = 1")
         for sid, fl, out in con.execute(f"""
-                WITH f AS ({newest_of.format(m='float', s=YAHOO)} UNION ALL {newest_of.format(m='float', s=TV)}),
+                WITH f AS ({newest_of.format(m='float', s=TV)}),
                      o AS (SELECT o.security_id, o.value * coalesce(a2.split_factor, 1)
                                   / coalesce(a1.split_factor, 1) AS value
                            FROM (SELECT * FROM shares_class WHERE measure = 'outstanding'
@@ -1668,31 +1743,9 @@ class PricesServing:
                            -- No period has a NULL ``valid_to`` (``ADJ_SQL``), so a2 is always empty: factor 1, the
                            -- newest basis being the stored one.
                            LEFT JOIN adj_factor a2 ON {period('a2', 'o.security_id', "DATE '9999-12-31'")})
-                SELECT f.security_id, max(f.value), any_value(o.value) FROM f JOIN o USING (security_id)
-                GROUP BY f.security_id HAVING max(f.value) > {FLOAT_OVER} * any_value(o.value) ORDER BY 1""").fetchall():
+                SELECT f.security_id, f.value, o.value FROM f JOIN o USING (security_id)
+                WHERE f.value > {FLOAT_OVER} * o.value ORDER BY 1""").fetchall():
             found.append(("float_above_outstanding", sid, f"float {fl:,.0f} over outstanding {out:,.0f}"))
-        for sid, y, u in con.execute(f"""
-                SELECT y.security_id, y.value, t.value FROM ({newest_of.format(m='float', s=YAHOO)}) y
-                JOIN ({newest_of.format(m='float', s=TV)}) t USING (security_id)
-                WHERE abs(y.value - t.value) > {FLOAT_DISAGREE} * greatest(y.value, t.value) ORDER BY 1""").fetchall():
-            found.append(("float_sources_disagree", sid, f"yahoo {y:,.0f}, tradingview {u:,.0f}"))
-        # shortcut: flagged only, the cap stays; if avo wants it, withhold a cover cap beyond a factor of two from
-        # Yahoo (the universe then falls back as for a name with no shares).
-        for sid, cover, as_of, yahoo, day in con.execute(f"""
-                WITH y AS (SELECT coalesce(s.security_id, y.security_id) AS security_id,
-                                  y.shares_outstanding AS yahoo, y.source_as_of
-                           FROM stg_yahoo_float y
-                           LEFT JOIN stg_spine s ON s.ticker = y.ticker AND s.cik IS NOT DISTINCT FROM y.cik
-                           WHERE y.shares_outstanding > 0
-                           QUALIFY row_number() OVER (PARTITION BY coalesce(s.security_id, y.security_id)
-                                                      ORDER BY y.source_as_of DESC, y.fetched_at DESC) = 1)
-                SELECT y.security_id, m.shares, m.shares_as_of, y.yahoo, m.session_date
-                FROM y ASOF JOIN (SELECT * FROM market_cap_daily WHERE shares_source IN ('{COVER}', '{DEI}')) m
-                    ON m.security_id = y.security_id AND y.source_as_of >= m.session_date
-                WHERE abs(m.shares - y.yahoo) > {SHARES_DISAGREE} * greatest(m.shares, y.yahoo)
-                ORDER BY 1""").fetchall():
-            found.append(("shares_disagree_yahoo", sid, f"cover {cover:,.0f} (as of {as_of}, moved over the splits "
-                                                        f"since), yahoo {yahoo:,.0f} on {day}"))
         return found
 
     def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:
@@ -1727,7 +1780,7 @@ class PricesServing:
 DIVIDEND_REDATED_SQL = f"""
     WITH flat AS (
         SELECT a.source, a.security_id, a.action_id, a.ex_date, a.amount
-        FROM _act_close a
+        FROM (SELECT * FROM _act_close a WHERE {NOT_HELD.format(a='a')}) a
         ASOF LEFT JOIN price_bar_daily n
             ON n.security_id = a.security_id AND a.ex_date <= n.session_date
         WHERE a.source = '{ALPACA_ACTIONS}' AND a.action = 'cash_dividend'
@@ -1743,7 +1796,7 @@ DIVIDEND_REDATED_SQL = f"""
     SELECT f.source, f.action_id
     FROM flat f
     WHERE EXISTS (SELECT 1 FROM _act_close b WHERE b.source = f.source AND b.security_id = f.security_id
-                  AND b.action = 'cash_dividend' AND b.action_id <> f.action_id
+                  AND b.action = 'cash_dividend' AND b.action_id <> f.action_id AND {NOT_HELD.format(a='b')}
                   AND abs(b.amount - f.amount) < 1e-9 AND b.ex_date <> f.ex_date
                   AND abs(date_diff('day', f.ex_date, b.ex_date)) <= {DIVIDEND_REDATED_DAYS}
                   AND b.close_before IS NOT NULL AND b.amount < b.close_before

@@ -14,9 +14,9 @@ requests are spaced ``SEC_INTERVAL_S`` apart, this process's share (``sec_thrott
 from __future__ import annotations
 
 import os
-import re
+from datetime import date
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Iterable
 
 import duckdb
 import httpx
@@ -28,8 +28,6 @@ from . import KIND
 SEC = "sec"
 SEC_UA_ENV = "RC_SEC_USER_AGENT"
 SEC_INTERVAL_S = 1 / sec_throttle.FALLBACK_RATE   # this process's share of the SEC's 10/s if the bucket falls back
-META_SUFFIX = ".meta.json"
-_DIGITS = re.compile(r"^\d{1,10}$")
 
 
 def sec_headers() -> dict[str, str]:
@@ -54,41 +52,20 @@ def cik10(cik) -> str:
     return f"{int(cik):010d}"
 
 
-def norm_cik(value) -> str | None:
-    """A CIK as the spine writes it (``789019``), from ``0000789019``, ``789019`` or an int; None otherwise."""
-    text = str(value if value is not None else "").strip()
-    return str(int(text)) if _DIGITS.match(text) else None
+norm_cik = base.norm_cik
 
 
-class Spacing:
-    """One token of ``shared`` (the box-wide SEC bucket) before each call when it is given and can be used; otherwise
-    at least ``interval`` seconds between two calls."""
-
-    def __init__(self, interval: float, clock: Callable[[], float], sleep: Callable[[float], Any],
-                 shared: Callable[[], Any] | None = None):
-        self.interval, self._clock, self._sleep, self._shared = interval, clock, sleep, shared
-        self._last: float | None = None
-
-    def wait(self) -> None:
-        on_bucket = self._shared is not None and self._shared()
-        if not on_bucket and self._last is not None:
-            gap = self.interval - (self._clock() - self._last)
-            if gap > 0:
-                self._sleep(gap)
-        self._last = self._clock()
-
-
-def sec_spacing(ctx: base.RunContext) -> Spacing:
+def sec_spacing(ctx: base.RunContext) -> base.Spacing:
     """One spacing per run, shared by every SEC dataset of the run (``ctx.pending``)."""
     spacing = ctx.pending.get("_sec_spacing")
     if spacing is None:
-        spacing = ctx.pending["_sec_spacing"] = Spacing(SEC_INTERVAL_S, ctx.clock, ctx.sleep,
-                                                         shared=lambda: sec_throttle.pace())
+        spacing = ctx.pending["_sec_spacing"] = base.Spacing(
+            SEC_INTERVAL_S, ctx.clock, ctx.sleep, shared=lambda: sec_throttle.pace())
     return spacing
 
 
 def get(ctx: base.RunContext, provider: str, url: str, *, params: dict | None = None, headers: dict | None = None,
-        spacing: Spacing | None = None, missing: Iterable[int] = (), missing_object: bool = False,
+        spacing: base.Spacing | None = None, missing: Iterable[int] = (), missing_object: bool = False,
         keyed: bool = False, http: httpx.Client | None = None,
         attempts: int | None = None) -> httpx.Response | None:
     """GET with ``base.http_get``'s retry ladder and counting; a status in ``missing`` returns None (nothing there:
@@ -132,7 +109,8 @@ def get(ctx: base.RunContext, provider: str, url: str, *, params: dict | None = 
             if not (r.status_code == 429 or r.status_code >= 500):
                 break
         if attempt < tries:
-            ctx.sleep(base.HTTP_BACKOFF_S * 2 ** (attempt - 1))
+            asked = base.server_wait(r) if status == 429 else None
+            ctx.sleep(max(base.HTTP_BACKOFF_S * 2 ** (attempt - 1), asked or 0.0))
     if base.counts_as_failure(status):
         ctx.count(provider, failures=1)
     raise base.SourceError(f"{provider} {url}: {last}", status=status, transport=transport)
@@ -198,6 +176,15 @@ def predecessor_ciks(rows: Iterable[dict] | None = None) -> dict[str, list[str]]
     return cik_history.predecessors(ciks(rows), {**cik_moves.pairs(rows), **cik_history.seed()})
 
 
+def moved_on(rows: Iterable[dict] | None = None) -> dict[str, date]:
+    """``{old CIK: the day its successor took over}`` for the pairs of :func:`predecessor_ciks`: the hand list's day,
+    else the day of the 8-K12B that proved the pair."""
+    from . import cik_moves
+    rows = universe() if rows is None else list(rows)
+    return {**{m.old: m.day for m in cik_moves.review(rows) if m.status == cik_moves.JOINED},
+            **cik_history.moved_on()}
+
+
 def pairs_state() -> str:
     """The pairs in force as one text, for the ``rules_state()`` of a dataset whose rows a new pair restates although no
     file of its own changed (``sec/forms``, #2950)."""
@@ -243,8 +230,7 @@ def parquet_dir(dataset: str) -> Path:
     return base.parquet_root().joinpath(*dataset.split("/", 1))
 
 
-def meta_path(raw: Path) -> Path:
-    return raw.with_name(raw.name + META_SUFFIX)
+meta_path = base.meta_path
 
 
 def stage_glob(con: duckdb.DuckDBPyConnection, name: str, schema: list[tuple[str, str]], folder: Path,
@@ -296,25 +282,7 @@ def compare_live(con: duckdb.DuckDBPyConnection, select_new: str, table: str, co
         only = f"cik IN (SELECT cik FROM {DIRTY_TABLE})"
         select_new = f"SELECT * FROM ({select_new}) WHERE {only}"
         where = f"({where}) AND {only}" if where else only
-    from ... import serving
-    cols = ", ".join(f'"{c}"' for c in columns)
-    new_rows = int(con.execute(f"SELECT count(*) FROM ({select_new})").fetchone()[0])
-    live = serving.live_path(KIND)
-    if not live.exists():
-        return new_rows, 0
-    con.execute(f"ATTACH {base.sql_path(live)} AS live_fund (READ_ONLY)")
-    try:
-        known = {r[0] for r in con.execute(
-            "SELECT table_name FROM duckdb_tables() WHERE database_name = 'live_fund'").fetchall()}
-        if table not in known:
-            return new_rows, 0
-        old = f'SELECT {cols} FROM live_fund."{table}"' + (f" WHERE {where}" if where else "")
-        new = f"SELECT {cols} FROM ({select_new})"
-        added = con.execute(f"SELECT count(*) FROM ({new} EXCEPT ALL {old})").fetchone()[0]
-        removed = con.execute(f"SELECT count(*) FROM ({old} EXCEPT ALL {new})").fetchone()[0]
-        return int(added), int(removed)
-    finally:
-        con.execute("DETACH live_fund")
+    return base.compare_with_live(con, KIND, table, columns, select_new, where)
 
 
 # ── #446: the build on the live copy ─────────────────────────────────────────────────────────────────────────

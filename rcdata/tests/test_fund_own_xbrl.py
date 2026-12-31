@@ -140,11 +140,12 @@ def test_a_report_that_arrives_after_the_typing_makes_the_company_untyped_once()
     assert companyfacts._untyped(CIK) is None
 
 
-def test_a_report_in_a_hyperinflation_currency_is_left_out():
+def test_a_report_in_a_hyperinflation_currency_is_read_2974():
     _on_disk(_report(REVENUE, currency="ARS"))
-    assert ("revenue", YEAR[1]) not in _typed()
-    _on_disk(_report(REVENUE))
-    assert ("revenue", YEAR[1]) in _typed()
+    body = fx.tm_facts()
+    units = body["facts"]["ifrs-full"]["Revenue"]["units"]
+    units["ARS"] = units.pop("JPY")             # the older years are in pesos too
+    assert _values(_typed(body))[("revenue", YEAR[1])] == 500_000_000_000
 
 
 def _with_debt() -> dict:
@@ -281,15 +282,15 @@ def test_a_us_gaap_minority_part_lost_or_unread_costs_the_report():
     assert _values(_typed(_us_gaap(minority)))[("net_income", YEAR[1])] == 8_800_000_000
 
 
-@pytest.mark.parametrize("waits", ["1769484", "1697818"])
-def test_a_company_whose_report_would_harm_older_figures_waits(monkeypatch, waits):
-    # Bioceres: a year restated after its quarters (#2973). Amber International: its years to 2024 would go (#3141).
+def test_a_company_whose_report_would_harm_older_figures_waits(monkeypatch):
+    # Akanda: its net income of 2019 to 2023 would go (#2981). Bioceres waited for #2973 and is read again.
     _on_disk(_report(REVENUE))
     assert ("revenue", YEAR[1]) in _typed()
-    monkeypatch.setitem(globals(), "CIK", waits)
-    _on_disk(_report(REVENUE))
-    rows = _typed()
-    assert ("revenue", BEFORE[1]) in rows and ("revenue", YEAR[1]) not in rows
+    for cik, waits in (("1888014", True), ("1769484", False)):
+        monkeypatch.setitem(globals(), "CIK", cik)
+        _on_disk(_report(REVENUE))
+        rows = _typed()
+        assert ("revenue", BEFORE[1]) in rows and (("revenue", YEAR[1]) not in rows) is waits
 
 
 def test_a_figure_with_the_sign_lost_leaves_the_secs_own_and_the_new_year_open():
@@ -325,6 +326,74 @@ def test_only_a_20f_is_read():
         assert ("revenue", YEAR[1]) not in _typed(), form
     _on_disk(_report(REVENUE))
     assert ("revenue", YEAR[1]) in _typed()
+
+
+def _instance(*facts: str) -> str:
+    """The SEC's extracted XBRL file: plain XML, the contexts and units of ``_report`` under their real names."""
+    head = _report().split("<ix:resources>")[1].split("</ix:resources>")[0]
+    return ('<?xml version="1.0"?><xbrli:xbrl xmlns:xbrli="http://www.xbrl.org/2003/instance" xmlns:x="urn:x" '
+            'xmlns:xbrldi="http://xbrl.org/2006/xbrldi" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" '
+            'xmlns:ifrs-full="https://xbrl.ifrs.org/taxonomy/2025-03-27/ifrs-full">' + head + "".join(facts)
+            + "</xbrli:xbrl>")
+
+
+def _fact(concept: str, text: str, ctx: str = "y", unit: str = "cur", more: str = "") -> str:
+    return f'<ifrs-full:{concept} contextRef="{ctx}" unitRef="{unit}" decimals="-6" {more}>{text}</ifrs-full:{concept}>'
+
+
+def test_a_40f_is_read_from_the_file_the_sec_extracts_from_its_exhibits(monkeypatch, http_mock):
+    # #2975: RY, TD, BMO: the main document holds the cover only, the statements are in an exhibit under any name.
+    monkeypatch.setattr(sec_edgar, "SEC_WWW_BASE", "https://sec.test")
+    monkeypatch.setattr(sec_edgar, "SEC_DATA_BASE", "https://data.sec.test")
+    monkeypatch.setattr(companyfacts.fx_rates, "held_rates", _flat)
+    fx.spine()
+    fx.sec_routes(http_mock, {"789019": fx.msft_facts(), "46619": fx.hei_facts(), CIK: fx.tm_facts()})
+    fx.run(companyfacts.NAME, mode="backfill", to="2026-10-05")
+    _on_disk("<html><body>cover</body></html>", form="40-F")
+    base.write_raw_json(filings._exhibit_path(CIK, NEW, "index.json"), {"directory": {"item": [
+        {"name": "report.htm"}, {"name": "d1_htm.xml"}, {"name": "FilingSummary.xml"}]}})
+    # A list from before 14 Dec 2026 names the filing for its cover facts alone: that does not count as held.
+    meta = companyfacts.common.meta_path(companyfacts._raws(CIK)[-1])
+    old = base.read_raw_json(meta)
+    base.write_raw_json(meta, {**old, "accessions": [*old["accessions"], NEW]})
+    # Refused, cut off, an error page: nothing is stored, the run goes on and the next one asks again.
+    answers = [(200, b"<html><body>try later</body></html>", {}), (200, b"<xbrl><a>", {}), (400, b"", {})]
+    good = _instance(
+        _fact("Revenue", "50000000000000"), _fact("Revenue", "7", "part"),
+        _fact("ProfitLossAttributableToOwnersOfParent", "-2000000000"),
+        _fact("ProfitLossFromOperatingActivities", "", more='xsi:nil="true"'),
+        _fact("BasicEarningsLossPerShare", "250.5", unit="per").replace('"-6"', '"1"')).encode()
+    http_mock.add("d1_htm.xml", lambda _r: answers.pop() if answers else (200, good, {}))
+    for day in ("2026-10-06", "2026-10-07", "2026-10-08"):
+        check = fx.run(companyfacts.NAME, day)
+        assert f"1 not served (asked again): {CIK}" in check["note"], check["note"]
+    check = fx.run(companyfacts.NAME, "2026-10-09")
+    assert "1 XBRL files of 40-Fs the SEC lacks fetched" in check["note"], check["note"]
+    rows = {f: (v, form, accn) for f, v, form, accn in fx.q(
+        "SELECT field, value, form, accn FROM fundamental_fact WHERE cik = ? AND period_end = DATE '2026-03-31'", CIK)}
+    assert {f: v for f, (v, _, _) in rows.items()} == pytest.approx({
+        "revenue": 500_000_000_000, "net_income": -20_000_000, "eps_basic": 2.505})
+    assert {r[1:] for r in rows.values()} == {("40-F", NEW)}
+    fx.run(companyfacts.NAME, "2026-10-12")
+    assert len(http_mock.calls("d1_htm.xml")) == 4                      # served once: the stored file is the marker
+
+
+def test_no_file_is_asked_for_a_40f_the_sec_holds():
+    _on_disk("<html><body>cover</body></html>", form="40-F")
+    listing = {"directory": {"item": [{"name": "d1_htm.xml"}]}}
+    base.write_raw_json(filings._exhibit_path(CIK, NEW, "index.json"), listing)
+    asked = []
+
+    class Ctx:                                                           # any request would need more than this
+        run_id = "r"
+
+        def __getattr__(self, name):
+            asked.append(name)
+            raise RuntimeError(name)
+    assert companyfacts.own_xbrl.read_instances(Ctx(), CIK, lambda: {NEW}, date(2026, 10, 6)) == 0 and not asked
+    with pytest.raises(Exception):
+        companyfacts.own_xbrl.read_instances(Ctx(), CIK, set, date(2026, 10, 6))
+    assert asked
 
 
 def test_the_reader_takes_nested_scaled_signed_and_per_share_facts_and_no_part():
@@ -366,4 +435,4 @@ def test_the_sec_is_asked_again_after_thirty_days(monkeypatch, http_mock):
     assert len(http_mock.calls(f"CIK{int(CIK):010d}")) == before          # 29 days after the last answer
     check = fx.run(companyfacts.NAME, "2026-11-04")
     assert len(http_mock.calls(f"CIK{int(CIK):010d}")) == before + 1
-    assert "1 asked again for a 20-F the SEC lacks" in check["note"], check["note"]
+    assert "1 asked again for a 20-F or 40-F the SEC lacks" in check["note"], check["note"]
