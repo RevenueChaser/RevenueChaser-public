@@ -42,6 +42,16 @@ def test_revenues_stay_where_the_other_tag_is_smaller_or_nothing_proves_it():
         "2015-12-31": (90.0, False)}
 
 
+def test_the_line_the_statement_proves_wins_where_two_could_be_the_revenue():
+    contract, year = "RevenueFromContractWithCustomerExcludingAssessedTax", ("2023-01-01", "2023-12-31", "2024-02-20")
+    # Invented: the gross profit and the cost add up to the figure without the tax, not to the one with it.
+    three = {"Revenues": 100.0, contract: 900.0, WITH_TAX: 1000.0, GROSS: 150.0, COST: 750.0}
+    assert _served("revenue", (*year, three)) == {"2023-12-31": (900.0, False)}
+    # Invented: all costs prove the smaller one, whatever stands under the gross profit's tag.
+    costs = {"Revenues": 400.0, contract: 1000.0, GROSS: 500.0, EBIT: -100.0, COSTS: 500.0}
+    assert _served("revenue", (*year, costs)) == {"2023-12-31": (400.0, False)}
+
+
 def test_a_table_of_quarters_a_year_off_leaves_the_quarters_alone_3248():
     """Chesapeake Utilities' 10-K for 2021 gives 2020 the quarters of 2019, and 2021 those of 2020.
     Invented: the gross profit, three times the net income, stands in these tables alone, as Jazz's of 2010. So does

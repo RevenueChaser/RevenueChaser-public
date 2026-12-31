@@ -97,3 +97,44 @@ def test_a_funds_signs_and_a_profit_as_large_as_the_expenses_are_left_alone():
     # Fidus, September 2024: a profit of 16.477 beside expenses of 16.467, by chance.
     assert _served("net_income_incl_minority", (*year, {GROUP: 16.477, "OperatingExpenses": 16.467})) == {
         "2024-12-31": (16.477, False)}
+
+
+def test_income_of_associates_and_sold_businesses_defends_a_sign_and_turns_none():
+    associates, sold = "IncomeLossFromEquityMethodInvestments", "IncomeLossFromDiscontinuedOperationsNetOfTax"
+    quarter = "2025-07-01", "2025-09-30", "2025-11-05"
+    # Green Plains, September 2025: 11.043 before tax and associates, 0.814 of associates, a tax of 0.883.
+    before = BEFORE_TAX.replace("ExtraordinaryItemsNoncontrollingInterest",
+                                "MinorityInterestAndIncomeLossFromEquityMethodInvestments")
+    plains = {before: 11.043, associates: 0.814, TAX: 0.883, GROUP: 10.974, OWN: 11.926}
+    assert _served("income_tax_expense", (*quarter, plains)) == {"2025-09-30": (0.883, False)}
+    # Invented: with the associates' loss the tax would be -5, but nothing says that it is not in the profit before tax.
+    other = {BEFORE_TAX: 190.0, associates: -7.0, TAX: 5.0, OWN: 188.0}
+    assert _served("income_tax_expense", (*quarter, other)) == {"2025-09-30": (5.0, False)}
+    # Invented: a profit before tax, and a net loss from the business sold, under two tags.
+    seller = {EBIT: 150.0, BEFORE_TAX: 100.0, TAX: 20.0, sold: -200.0, OWN: -120.0, GROUP: -120.0}
+    assert _served("pretax_income", (*quarter, seller)) == {"2025-09-30": (100.0, False)}
+
+
+def test_income_of_associates_decides_between_two_reports():
+    # IMAX's September quarter of 2016: the next year's 10-Q gives the tax of 2.551 as one it got back.
+    lines = {BEFORE_TAX: 7.625, "IncomeLossFromEquityMethodInvestments": -0.69, OWN: 2.525, GROUP: 4.384}
+    quarter = "2016-07-01", "2016-09-30"
+    assert _served("income_tax_expense", (*quarter, "2016-10-20", {**lines, TAX: 2.551}),
+                   (*quarter, "2017-10-26", {**lines, TAX: -2.551})) == {"2016-09-30": (2.551, False)}
+
+
+def test_a_small_difference_of_large_figures_proves_no_sign():
+    # APi Group, March 2023: the exchange rates stand under a third tag. Pfizer, June 2023: 4 is left of 24,403.
+    rate = RATE + "IncludingDisposalGroupAndDiscontinuedOperations"
+    api = ("2023-01-01", "2023-03-31", "2023-05-04",
+           {CASH: -1.0, INVESTING: -27.0, FINANCING: -216.0, CHANGE: -242.0, rate: 2.0})
+    assert _served("operating_cash_flow", api) == {"2023-03-31": (-1.0, False)}
+    larger = (*api[:3], {CASH: -10.0, INVESTING: -27.0, FINANCING: -216.0, CHANGE: -231.0, rate: 2.0})
+    assert _served("operating_cash_flow", larger) == {"2023-03-31": (10.0, True)}
+    pfizer = ("2023-01-01", "2023-03-31", "2023-05-09",
+              {CASH: 4.0, INVESTING: -22170.0, FINANCING: 24403.0, CHANGE: 2229.0, RATE: -7.0})
+    assert _served("operating_cash_flow", pfizer) == {"2023-03-31": (4.0, False)}
+    # Transocean, March 2024: a loss on disposals stands between the costs and the operating loss.
+    transocean = ("2024-01-01", "2024-03-31", "2024-04-30",
+                  {"RevenueFromContractWithCustomerExcludingAssessedTax": 763.0, "CostsAndExpenses": 760.0, EBIT: -3.0})
+    assert _served("ebit", transocean) == {"2024-03-31": (-3.0, False)}
