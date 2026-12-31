@@ -57,7 +57,8 @@ def later_figures(facts: dict, annual: list[dict], quarterly: list[dict]) -> lis
             if not whole or len(row) != 4 or abs(rest) <= APART * abs(whole):
                 continue
             if not spans:
-                for tag in (*tags, *(sec_edgar._EPS_LINES if field == "net_income" else ())):
+                also = (*sec_edgar._EPS_LINES, sec_edgar._MINORITY_PART) if field == "net_income" else ()
+                for tag in (*tags, *also):
                     for f in ((gaap.get(tag) or {}).get("units") or {}).get("USD") or []:
                         if f.get("start") and f.get("val") is not None and _months(f) == 3 and (
                                 "14A" not in (f.get("form") or "")):
@@ -67,16 +68,20 @@ def later_figures(facts: dict, annual: list[dict], quarterly: list[dict]) -> lis
                 if sum(0 <= (e - day).days < 290 for e in ends) > 1:
                     continue        # two companies' years hold it (Riley and Tengasco, December 2019)
                 given = spans.get(day.isoformat()) or []
+                minority = [f["val"] for tag, f in given if tag == sec_edgar._MINORITY_PART]
+                given = [(tag, f) for tag, f in given if tag != sec_edgar._MINORITY_PART]
                 as_served = [(tag, f) for tag, f in given if f["val"] == served]
-                right = [(tag, f) for tag, f in given if abs(f["val"] - served - rest) <= SAME * abs(served + rest)]
+                right = [f for _, f in given if abs(f["val"] - served - rest) <= SAME * abs(served + rest)]
                 last_served = max((f.get("filed") or "" for _, f in as_served), default=None)
-                if not right or last_served is None:
+                newest = max(right, key=lambda f: f.get("filed") or "", default=None)
+                if newest is None or last_served is None or (newest.get("filed") or "") <= last_served:
                     continue
-                source, newest = max(right, key=lambda given: given[1].get("filed") or "")
-                tag = next((t for t, _ in as_served if t in tags), tags[0])
-                # The shareholders' profit is not the group's.
-                if (newest.get("filed") or "") > last_served and not (
-                        tag == "ProfitLoss" and source in sec_edgar._EPS_LINES):
+                # Apart by the minority owners' part, it is the group's profit (Permian, June 2019). A thousand times
+                # smaller, it lost its unit, and the last quarter was counted from it (American Realty, March 2012).
+                apart = [abs(newest["val"] - served - part) for part in minority]
+                apart += [abs(newest["val"] * unit - served) for unit in (1e3, 1e6)]
+                if min(apart) > SAME * abs(served):
+                    tag = next((t for t, _ in as_served if t in tags), tags[0])
                     fits.append(Later(field, tag, newest, end, whole))
             if len(fits) == 1:
                 found += fits
