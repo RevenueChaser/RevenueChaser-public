@@ -138,8 +138,10 @@ def right_signs(facts: dict) -> dict:
                 if line in said and _small(line, said[line], sure):
                     small.add((line, start, end, said[line]))
     wrong: dict[str, dict[tuple, bool]] = defaultdict(dict)     # tag -> figure -> whether no report has it right
-    for (line, start, end), proofs in said_of.items():
-        values, shares = given[line, start, end], per_share.get((start, end))
+    for (line, start, end), values in given.items():
+        if line not in LINES:
+            continue
+        proofs, shares = said_of[line, start, end], per_share.get((start, end))
         for v in values:
             if line in (OWN, *PRETAX) and shares == {v > 0}:
                 continue        # the figure per share has the same sign
@@ -148,13 +150,17 @@ def right_signs(facts: dict) -> dict:
             if line == GROUP and v < 0 and (shares == {False} or shares != {True} and not any(
                     value > 0 for tag, value in proofs if tag != OWN)):
                 against -= {OWN}      # the owners' profit is the turned one (Alterity's 20-Fs)
+            # A profit on a loss per share, filed with both signs: no other profit line defends it (Fury Gold, 2022).
+            lost = line in (OWN, GROUP) and v > 0 and shares == {False} and any(_turned(v, other) for other in values)
+            if lost:
+                against.add(EPS[0])
             if line in (OWN, GROUP, *PRETAX):
                 # The operating result turns no profit, and one line alone does not outvote it (Newegg's own profit is
                 # the turned one).
                 against -= set(OPERATING)
                 defended = any(abs(v - value) <= (NEAR if tag else SAME) * abs(v)
                                or len(against - {""}) < 2 and tag in OPERATING and v * value > 0
-                               for tag, value in proofs)
+                               for tag, value in proofs if not (lost and tag in PROFIT))
             else:
                 defended = any(abs(v - value) <= SAME * abs(v) for _, value in proofs)
             if against and not defended:
@@ -163,6 +169,16 @@ def right_signs(facts: dict) -> dict:
                 sure = len(against - {""}) >= enough and (line, start, end, v) not in small
                 if not alone or sure:
                     wrong[line][start, end, v] = alone
+    # The quarters are the differences of a year's spans. Where one span's loss was filed as a profit, the others with a
+    # loss per share are losses too, unless the profit before tax says otherwise (Tenax, September 2017).
+    turned_years = {(line, start) for line in (OWN, GROUP) for start, end, v in wrong.get(line, ())
+                    if v > 0 and per_share.get((start, end)) == {False}}
+    for (line, start, end), values in given.items():
+        if (line, start) in turned_years and per_share.get((start, end)) == {False} and not any(
+                tag in PRETAX and value > 0 for tag, value in said_of[line, start, end]):
+            for v in values:
+                if v > 0:
+                    wrong[line].setdefault((start, end, v), not any(_turned(v, other) for other in values))
     if not wrong:
         return facts
     fixed, computed = {}, set()
