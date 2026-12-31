@@ -719,8 +719,9 @@ def test_a_waiting_news_job_gets_evren_between_two_requests_of_one_company(http_
 FULL = (503, json.dumps({"error": {"code": "model_capacity_exhausted", "evren": {"resets_at": "2020-01-01T00:00:00Z"}}}), {})
 
 
-def test_a_full_evren_is_waited_out_without_the_turn(http_mock, monkeypatch):
-    replies, free = iter([FULL, (200, json.dumps(chat('{"products": ["x"]}')), {})]), []
+@pytest.mark.parametrize("first", [FULL, (429, "slow down", {})], ids=["full", "plain 429"])
+def test_a_full_evren_is_waited_out_without_the_turn(http_mock, monkeypatch, first):
+    replies, free = iter([first, (200, json.dumps(chat('{"products": ["x"]}')), {})]), []
     http_mock.add("/chat/completions", lambda request: next(replies))
 
     def wait(seconds):
@@ -737,10 +738,45 @@ def test_a_pause_ends_the_wait_for_a_full_evren_and_the_refused_request_is_logge
     monkeypatch.setattr(asker.ops, "log_call", lambda provider, what=None, **kw: logged.append(kw["result"]))
     http_mock.add("/chat/completions", lambda request: FULL)
     monkeypatch.setattr(base, "PAUSE_READ_EVERY_S", 0.0)
-    monkeypatch.setattr(evren, "_sleep", lambda s: base.ops.schedule_pause(reads.NAME, by="test"))
+    monkeypatch.setattr(asker, "TURN_LOOK_S", 0.1)              # the wait of five seconds and more is many looks long
+    looks = []
+
+    def look(seconds):
+        looks.append(seconds)
+        base.ops.schedule_pause(reads.NAME, by="test")
+    monkeypatch.setattr(evren, "_sleep", look)
     question()
     run()
     assert len(http_mock.requests) == 1 and len(logged) == 1 and "Paused" in logged[0]
+    assert len(looks) == 1                                      # the next look sees the pause, not the end of the wait
+
+
+def test_a_pause_during_a_request_stops_the_next_one_at_once(http_mock, builder, monkeypatch):
+    """The schedule was read seconds ago, and the next request may run for ten minutes (#3390)."""
+    monkeypatch.setattr(base, "PAUSE_READ_EVERY_S", 10**9)
+
+    def answer(request):
+        base.ops.schedule_pause(reads.NAME, by="test")
+        return 200, json.dumps(chat('{"products": ["x"]}')), {}
+    http_mock.routes.clear()
+    http_mock.add("/chat/completions", answer)
+    question(ciks=("789019",), chunk_chars=30)
+    run()
+    assert len(http_mock.requests) == 1
+
+
+def test_a_pause_during_the_wait_for_the_turn_costs_no_request(http_mock, builder, monkeypatch):
+    monkeypatch.setattr(base, "PAUSE_READ_EVERY_S", 10**9)
+    real = builder.acquire
+
+    def acquire(name, wait=0.0):
+        if name == evren.TURN_LOCK:
+            base.ops.schedule_pause(reads.NAME, by="test")
+        return real(name, wait=wait)
+    monkeypatch.setattr(builder, "acquire", acquire)
+    question(ciks=("789019",))
+    run()
+    assert http_mock.requests == []
 
 
 class _Builder:
@@ -862,6 +898,17 @@ def test_a_company_that_loses_the_turn_keeps_what_it_has_and_no_attempt_is_count
     question(ciks=("789019",), chunk_chars=30)
     check = run()
     assert len(http_mock.requests) == 1 and rows() == [("789019", "partial", 0)] and check["result"] != "failed"
+
+
+def test_a_lost_turn_is_not_waited_for_to_the_end_of_the_slice(http_mock, news_hangs, monkeypatch):
+    """The answers so far wait in memory, and a slice can be hours long (#3390)."""
+    monkeypatch.setattr(asker, "SLICE_S", 30.0)
+    monkeypatch.setattr(asker, "AGAIN_S", 0.5)
+    news_hangs(chat('{"products": ["x"]}'))
+    question(ciks=("789019",), chunk_chars=30)
+    began = time.monotonic()
+    run()
+    assert rows() == [("789019", "partial", 0)] and 0.5 <= time.monotonic() - began < 20
 
 
 def test_a_cut_reply_whose_second_try_loses_the_turn_is_no_attempt(http_mock, news_hangs):

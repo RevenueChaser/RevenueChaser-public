@@ -133,12 +133,12 @@ def _wait_idle(deadline: float, wait_for: tuple[str, ...] = (), look_once: bool 
 
     A lost connection, or a page that is not JSON, is a dashboard being restarted, most often by a deploy, so it is waited
     out like a busy store: on 22 Dec 2026 it ended all five daily Fetches. Only a dashboard still away at ``deadline``
-    raises. ``wait_for``: see ``jobs.in_the_way``. ``look_once``: a busy store is answered at once, only a lost dashboard waited out."""
+    raises. ``wait_for``: see ``jobs.in_the_way``. ``look_once``: neither a busy store nor a lost dashboard is waited out."""
     while True:
         try:
             body = httpx.get(f"{DASHBOARD}/api/idle", timeout=30).json()
         except (httpx.TransportError, ValueError):       # ValueError: an HTML page where JSON was asked (#2127)
-            if time.monotonic() > deadline:
+            if look_once or time.monotonic() > deadline:
                 raise
         else:
             reasons = body.get("reasons") or ([] if body.get("idle") else ["not idle"])
@@ -167,11 +167,11 @@ def _wait_ready(board: str, deadline: float) -> tuple[date, str | None]:
 
 def _ask_in_turn(board: str, deadline: float) -> dict:
     """:func:`_ask`, for a board of :data:`TAKES_A_TURN` while it holds EVREN's turn. The wait for the turn can outlast an idle
-    store, so the store is looked at again with the turn in hand; a busy one is waited for without it, because a reader inside
-    that build may need the turn. ``not_ready``: no turn, or no idle store, before ``deadline``. A job whose backup writer is ready
+    store, so the store is looked at again with the turn in hand; a busy one, or a dashboard that is away, is waited for without
+    it, because a reader inside that build may need the turn. A job that will not ask EVREN takes no turn. ``not_ready``: no turn, or no idle store, before ``deadline``. A job whose backup writer is ready
     (``core.llm_backup``) waits :data:`BACKUP_WAIT_S` for the turn and then runs on the backup without it. The job holds a lock
     of its own while it runs (``evren.NEWS_LOCK``), so one that outlasts this run is still alone at EVREN."""
-    if board not in TAKES_A_TURN:
+    if board not in TAKES_A_TURN or not llm_backup.may_ask_evren(LLM_JOB[board]):
         return _ask(board, deadline)
     while True:
         backup = llm_backup.instead_of_evren(LLM_JOB[board])
@@ -182,11 +182,13 @@ def _ask_in_turn(board: str, deadline: float) -> dict:
             try:
                 busy = _wait_idle(deadline, look_once=True)
             except (httpx.HTTPError, ValueError) as exc:
-                return {"status": "dashboard_down", "error": str(exc)}
-            if not busy:
+                busy, away = [], str(exc) or type(exc).__name__
+            else:
+                away = ""
+            if not busy and not away:
                 return _ask(board, deadline, {} if got else {"evren_busy": "1"})
         if time.monotonic() > deadline:
-            return {"status": "not_ready", "reason": "store busy: " + "; ".join(busy)}
+            return {"status": "dashboard_down", "error": away} if away else {"status": "not_ready", "reason": "store busy: " + "; ".join(busy)}
         time.sleep(_POLL_S)
 
 

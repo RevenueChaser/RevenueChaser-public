@@ -10,6 +10,7 @@ import time
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
 from revenuechaser.core import automations
@@ -160,6 +161,35 @@ def test_a_build_that_started_while_news_waited_for_its_turn_is_waited_for_witho
     assert cli.main(["news-reading"]) == 0 and len(seams["posts"]) == 1
     assert asleep == [[]]                                  # the build may hold a reader that needs the turn
     assert held == [("idle", False), ("idle", True), ("idle", True), ("b/j1", True)]
+
+
+def test_a_dashboard_that_is_away_is_waited_for_without_the_turn(seams, monkeypatch, capsys):
+    """A deploy restarts it for minutes, and the SEC reader stood still beside it (#3390)."""
+    from revenuechaser.core import job_lock
+    real, lost, asleep = cli.httpx.get, [2], []
+
+    def get(url, timeout=None):
+        if job_lock.holders() and lost[0]:
+            lost[0] -= 1
+            raise httpx.ConnectError("refused")
+        return real(url, timeout=timeout)
+    monkeypatch.setattr(cli.httpx, "get", get)
+    monkeypatch.setattr(cli, "time", SimpleNamespace(monotonic=time.monotonic, sleep=lambda s: asleep.append(job_lock.holders())))
+    assert cli.main(["news-reading"]) == 0 and len(seams["posts"]) == 1 and asleep == [[], []]
+    lost[0] = 10**9
+    monkeypatch.setitem(cli._BOARD_WAIT_S, "news-reading", 0.2)
+    capsys.readouterr()
+    assert cli.main(["news-reading"]) != 0 and _line(capsys)["status"] == "dashboard_down" and len(seams["posts"]) == 1
+
+
+def test_a_news_job_whose_writers_are_both_elsewhere_takes_no_turn(seams, monkeypatch):
+    from revenuechaser.core import job_lock, llm_jobs
+    monkeypatch.setattr(llm_jobs, "pair", lambda job: ("deepseek", "m"))
+    monkeypatch.setattr(llm_jobs, "backup", lambda job: None)
+    monkeypatch.setitem(cli._BOARD_WAIT_S, "news-reading", 0.5)
+    with job_lock.acquire("evren_turn") as got:
+        assert got and cli.main(["news-reading"]) == 0
+    assert seams["form"] == {"mode": "fetch"}
 
 
 def test_a_news_job_holds_evrens_turn_while_it_runs_and_waits_for_it(seams, monkeypatch, capsys):

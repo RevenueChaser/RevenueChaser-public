@@ -67,8 +67,7 @@ RELATEDNESS_LOCK = "relatedness"
 TURN_GAP_S = 1.0
 #: How often a reader that waits for its turn, or for a store build, looks at the pause and at its slice.
 TURN_LOOK_S = 10.0
-#: How long a company that has begun waits for the turn between two requests once the slice is over: longer than a News job's own
-#: 8 minutes. After that it keeps what it has, so a News job that hangs cannot hold a run, or the builder's lock, for good.
+#: How long a company that has begun waits for the turn between two requests: longer than a News job's own 8 minutes. After that it keeps what it has, so a News job that hangs cannot hold a run, or the builder's lock, for good.
 AGAIN_S = 10 * 60.0
 OK, PARTIAL, EMPTY, NO_TEXT = "ok", "partial", "empty", "no_text"
 #: The errors that stop the whole run: the next call cannot do better.
@@ -182,8 +181,8 @@ class _Turn:
     """EVREN's turn (``evren.TURN_LOCK``) for one company. It is given away between two requests and while a full EVREN is
     waited out, so one slow company keeps an hourly News job waiting for one request at most, not for its whole read."""
 
-    def __init__(self, ctx: base.RunContext, run: dict, slice_end: float):
-        self._ctx, self._run, self._slice_end, self._held = ctx, run, slice_end, None
+    def __init__(self, ctx: base.RunContext, run: dict):
+        self._ctx, self._run, self._held = ctx, run, None
 
     def take(self) -> bool:
         """One try of :data:`TURN_LOOK_S`. A News job that runs holds its own lock, so the turn is left alone also when
@@ -209,14 +208,17 @@ class _Turn:
             self._run["turn_free_at"] = time.monotonic()
 
     def again(self) -> None:
-        """Between two requests of one company: the turn is given away and taken back. Raises ``Paused`` or :class:`_TurnLost`."""
+        """Between two requests of one company: the turn is given away and taken back. Raises ``Paused`` or :class:`_TurnLost`,
+        the second after :data:`AGAIN_S` whatever is left of the slice, because the answers so far wait in memory. The pause is
+        read anew with the turn in hand: a request may run for ten minutes."""
         self.give()
         self._ctx.check_pause()
-        until = max(self._slice_end, self._ctx.clock() + AGAIN_S)
+        until = self._ctx.clock() + AGAIN_S
         while not self.take():
             self._ctx.check_pause()
             if self._ctx.clock() > until:
                 raise _TurnLost("EVREN's turn did not come back")
+        self._ctx.check_pause(force=True)
 
     def wait(self, seconds: float) -> None:
         """A full EVREN is waited out without the turn, and a pause ends the wait (``evren.complete``'s ``wait``)."""
@@ -240,7 +242,7 @@ def _in_turn(ctx: base.RunContext, job: Job, started: float, lock: threading.Loc
         with lock:
             return run["halt"] or ctx.clock() - started > run["slice_s"]
 
-    turn = _Turn(ctx, run, started + run["slice_s"]) if job.question.provider == "evren" else None
+    turn = _Turn(ctx, run) if job.question.provider == "evren" else None
     while not over():
         ctx.check_pause()
         if _store_is_written(ctx):
@@ -251,7 +253,7 @@ def _in_turn(ctx: base.RunContext, job: Job, started: float, lock: threading.Loc
         try:
             if not turn.take():
                 continue
-            ctx.check_pause()
+            ctx.check_pause(force=True)
             if not _store_is_written(ctx):
                 return _ask_one(ctx, job, started, lock, run, turn)
         finally:

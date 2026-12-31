@@ -212,7 +212,7 @@ def complete(system: str, user: str, *, thinking: bool = False,
                 r = client.post(url, json=body, headers=headers)
             except _PRE_SEND_ERRORS as exc:
                 if attempt - capacity < MAX_ATTEMPTS:
-                    _sleep(deepseek._retry_delay(None, attempt))
+                    (wait or _sleep)(deepseek._retry_delay(None, attempt))
                     continue
                 _failed()
                 raise EvrenTransientError(f"EVREN request failed: {_scrub(str(exc), api_key)}") from exc
@@ -230,7 +230,7 @@ def complete(system: str, user: str, *, thinking: bool = False,
                 continue
             if r.status_code == 429:
                 if attempt - capacity < MAX_ATTEMPTS:
-                    _sleep(deepseek._retry_delay(r, attempt))
+                    (wait or _sleep)(deepseek._retry_delay(r, attempt))
                     continue
                 _failed()
                 raise EvrenTransientError(f"EVREN HTTP 429: {text}")
