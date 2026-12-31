@@ -2193,7 +2193,9 @@ where the filer's figures show it is only a side line of it (#2992; before 2018 
 #3392), and `Revenues` in place of the revenue from
 contracts with customers from the first fiscal year in which it stands beside every one of those, a bank's gross interest income
 excepted (#3213). A quarter that a later report gives anew under another tag is served from there where that figure alone
-makes the four quarters the year (#3300). A bank's revenue is its net interest income plus its noninterest income, both from one report, and its own
+makes the four quarters the year (#3300). A 10-Q that the SEC's figures stamp as a year gives its quarter, a balance of
+a day after an annual report's year is not served, and a whole balance sheet with such a day gets the year's end (#3398).
+A bank's revenue is its net interest income plus its noninterest income, both from one report, and its own
 total where that says the same; a small tag or a total that still holds the interest it pays is not served, and a bank
 has no gross profit (`bank_revenue.py`, #3222; it reverses option B of #54). A bank is a company with an SIC code of
 6000 to 6199, or with deposits of at least a tenth of its balance sheet (Goldman Sachs). The tags of

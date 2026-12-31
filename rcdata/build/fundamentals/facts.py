@@ -545,6 +545,73 @@ def _drop_projections(facts: dict, counts: dict) -> dict:
     return {**facts, "facts": branches}
 
 
+def _date_the_sheet(facts: dict) -> dict:
+    """``facts`` whose balances say a year's end only where their report's own year ends (#3398).
+
+    A 10-Q stamped ``FY`` gets its quarter: BXP's of June 2026 made June a year's end, and the quarter had no balance.
+    Such a quarter is only added (``restamped``): it does not choose the tag a field is read from.
+
+    A balance an annual report gives for a day after its year goes out: Arrive AI's cash of 10 April 2026. Where the
+    report has no balance sheet of its year's end but a later one, the day is wrong and not the sheet: HeartSciences
+    dates those of 30 April 2026 and 2025 as of 30 June and 31 December. Such a sheet gets its day unless another annual
+    report has one for it."""
+    gaap = (facts.get("facts") or {}).get("us-gaap") or {}
+    last: dict[str, str] = {}               # report -> the last day of its flows
+    years: dict[str, set[str]] = {}         # annual report -> the last days of its twelve-month flows
+    quarter: dict[str, int] = {}            # 10-Q stamped as a year -> the months of its longest flow
+    sheets: dict[str, set[str]] = {}        # annual report -> the days of its total assets
+    for tag, body in gaap.items():
+        for items in ((body or {}).get("units") or {}).values():
+            for f in items or []:
+                accn, end, annual = f.get("accn"), f.get("end"), f.get("form") in _ANNUAL_FORMS
+                stamped = f.get("fp") == "FY" and (f.get("form") or "").startswith("10-Q")
+                if not end or not (annual or stamped):
+                    continue
+                if f.get("start"):
+                    months = sec_edgar._months_of(sec_edgar._span_days(f["start"], end) or 0) or 0
+                    last[accn] = max(end, last.get(accn, ""))
+                    if stamped:
+                        quarter[accn] = max(quarter.get(accn, 3), min(months, 9))
+                    elif months == 12:
+                        years.setdefault(accn, set()).add(end)
+                elif tag == "Assets" and annual:
+                    sheets.setdefault(accn, set()).add(end)
+    right: dict[str, dict[str, str]] = {}   # annual report -> the wrong days of its balance sheets, with the right ones
+    for accn, days in sheets.items():
+        ends = sorted(years.get(accn) or (), reverse=True)
+        if ends and max(days) > ends[0] == last[accn] and all(_off(ends[0], day) for day in days):
+            right[accn] = {day: end for day, end in zip(sorted(days, reverse=True), ends) if day != end}
+    year_ends = set().union(*years.values())
+    held = {day for accn, days in sheets.items() for day in days if day not in right.get(accn, ())}
+
+    def put_right(unit: str, items: list[dict]) -> list[dict]:
+        out = []
+        twice = {(f.get("accn"), right[f["accn"]][f["end"]]) for f in items
+                 if not f.get("start") and f.get("end") in right.get(f.get("accn"), ())}
+        for f in items:
+            accn, end = f.get("accn"), f.get("end") or ""
+            if accn in quarter:
+                # A flow in money is read by its days. A year's end keeps the figure that no 10-K gives (Disney's debt
+                # with leases of 2021).
+                if f.get("start") and unit == "USD":
+                    out.append(f)
+                    continue
+                if not f.get("start") and end in year_ends:
+                    out.append(f)
+                out.append({**f, "fp": f"Q{quarter[accn] // 3}", "restamped": True})
+            elif f.get("start") or accn not in last or not end:
+                out.append(f)
+            elif end in right.get(accn, ()):
+                if right[accn][end] not in held:
+                    out.append({**f, "end": right[accn][end]})
+            elif (accn, end) not in twice and (end <= last[accn] or not _off(last[accn], end)):
+                out.append(f)
+        return out
+    gaap = {tag: {**body, "units": {u: put_right(u, items or []) for u, items in (body.get("units") or {}).items()}}
+            for tag, body in gaap.items() if body}
+    return {**facts, "facts": {**facts["facts"], "us-gaap": gaap}}
+
+
 def _date_the_year(facts: dict) -> dict:
     """``facts`` with a year's figures that an annual report dates as its last quarter put right (#2731).
 
@@ -2092,7 +2159,7 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None, sic: str | None = N
     # #105 (21 Nov 2026): a 20-F/40-F filer that reports in CAD or JPY under us-gaap is not an IFRS filer, so
     # ``as_gaap`` leaves it alone and the extraction's ``USD`` unit found nothing. Its reporting currency is
     # converted here, after ``as_gaap``, whose output is already in USD (``reporting_currency`` then says None).
-    facts = gaap_in_usd(facts, fx)
+    facts = _date_the_sheet(gaap_in_usd(facts, fx))
     facts = turned_lines.right_signs(_right_misdated_quarters(_date_the_year(wrong_unit.right_units(facts))))
     facts = turned_eps.right_signs(facts, as_filed)
     facts = bank_revenue.with_revenue(facts, sec_edgar.CONCEPTS["revenue"][0], sic)

@@ -62,6 +62,32 @@ def test_a_whole_balance_sheet_dated_after_the_year_is_the_years():
     assert served["cash", "annual", "2025-04-30"] == 1098098.0
 
 
+def test_a_years_end_only_such_a_report_gives_stays_and_a_quarters_end_does_not():
+    """Disney: the debt with leases of 2 October 2021 stands only in the 10-Q of the quarter after, stamped ``FY``. The
+    end of a quarter in such a report (BXP's of March 2026) is no year. The other figures are invented."""
+    served = _served(
+        ("10-K", "FY", "2021-11-24", [(SALES, "2020-10-04", "2021-10-02", 67418000000.0)]),
+        ("10-Q", "FY", "2022-05-11", [(SALES, "2021-10-03", "2022-04-02", 41068000000.0),
+                                      (ASSETS, None, "2021-10-02", 203609000000.0),
+                                      (ASSETS, None, "2022-01-01", 203311000000.0),
+                                      (ASSETS, None, "2022-04-02", 204074000000.0)]))
+    assert [day for f, kind, day in served if (f, kind) == ("total_assets", "annual")] == ["2021-10-02"]
+    assert served["total_assets", "quarterly", "2022-04-02"] == 204074000000.0
+
+
+def test_the_quarters_of_such_a_report_do_not_choose_the_tag():
+    """Interactive Brokers: the shareholders' equity, with more quarters once those of a stamped 10-Q count, must not
+    take the place of the group's. The figures are invented."""
+    own, group = "StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"
+    served = _served(
+        ("10-Q", "Q3", "2024-11-08", [(SALES, "2024-01-01", "2024-09-30", 300.0), (group, None, "2024-09-30", 80.0)]),
+        ("10-Q", "Q1", "2025-05-08", [(SALES, "2025-01-01", "2025-03-31", 100.0), (group, None, "2025-03-31", 90.0),
+                                      (own, None, "2025-03-31", 30.0)]),
+        ("10-Q", "FY", "2025-08-08", [(SALES, "2025-01-01", "2025-06-30", 200.0), (own, None, "2025-06-30", 31.0)]))
+    assert served["total_equity", "quarterly", "2024-09-30"] == 80.0
+    assert served["total_equity", "quarterly", "2025-03-31"] == 90.0
+
+
 def test_the_balance_sheet_of_a_short_year_stays():
     """AnaptysBio moved its year end: the 10-KT has the six months to 30 June 2026 and the balance sheet of that day."""
     served = _served(

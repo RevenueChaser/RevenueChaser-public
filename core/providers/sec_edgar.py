@@ -627,7 +627,9 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 #    September 2025).
 # 27: a quarter that a later report gives anew under another tag, where that figure makes the four quarters the year
 #    (#3300; Kinetik March 2024: 11.55 m, not 233.559 m).
-EXTRACT_VERSION = 27
+# 28: a balance is a year's only where its report's own year ends (#3398; BXP's June 2026 was a year, and its quarter
+#    had no balance), and a balance sheet with a wrong day gets the right one (HeartSciences, 30 April 2026).
+EXTRACT_VERSION = 28
 
 
 _CIK_MAP_CACHE: list[dict] = []          # one slot; get_fundamentals asks per ticker, on a thread pool
@@ -1602,7 +1604,7 @@ def _quarterly_facts(facts: dict, concepts: list[str], unit: str,
         if non_usd is not None and unit == "USD" and not units:
             non_usd.update(set(tagged) - {unit})      # #46: the same rule as the annual path
         by_end: dict[str, tuple[str, float, str, str]] = {}
-        flow = []
+        flow, stamped = [], set()
         for f in units:
             if unit == "USD" and f.get("start"):
                 flow.append(f)
@@ -1621,18 +1623,22 @@ def _quarterly_facts(facts: dict, concepts: list[str], unit: str,
                         continue
                 except ValueError:
                     pass
+            if not f.get("restamped"):
+                stamped.add(end)
             filed = f.get("filed") or ""
             cur = by_end.get(end)
             if cur is None or filed > cur[0]:
                 by_end[end] = (filed, val, f.get("accn") or "", start)
-        out = {e: _Fact(v, e, {"filed": fl, "accn": ac, "start": st or None, "derived": False, "ytd": None})
+        out = {e: _Fact(v, e, {"filed": fl, "accn": ac, "start": st or None, "derived": False, "ytd": None,
+                               **({} if e in stamped else {"v1": False})})
                for e, (fl, v, ac, st) in by_end.items()}
         out.update(_flow_quarters(flow, facts.get("moved_reports", ()),
                                   never_negative=any(concept in CONCEPTS[f][0] for f in _NON_NEGATIVE_FLOWS)))
         return out
 
     # The series is picked on the periods the pre-#158 extraction counted (``v1``: a reported fp Q1-Q4
-    # quarter), never on derived ones, so a filer with two tags keeps the tag it had and v2 only ADDS
+    # quarter), never on derived ones or on those of a 10-Q stamped as a year (``restamped``, #3398), so a filer with
+    # two tags keeps the tag it had and v2 only ADDS
     # quarters. A field with no reported quarter at all (a cash flow filed as YTD only) is ranked on
     # everything it has.
     def _core(series, only_reported):
