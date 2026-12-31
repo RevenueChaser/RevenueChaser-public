@@ -261,6 +261,25 @@ def test_a_cost_the_rule_took_off_is_no_hole_to_fill(monkeypatch):
         con.close()
 
 
+def test_a_cost_that_makes_the_successors_own_gross_profit_fills_a_hole(monkeypatch):
+    """#3388 (Bunge, 2022): the successor's first 10-K gives the revenue and the gross profit of each quarter, the cost
+    stands in the predecessor's reports alone. A cost that does not make that gross profit still stays out."""
+    monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {XOM_NEW: [XOM_OLD]})
+    march, june, q = date(2022, 3, 31), date(2022, 6, 30), "quarterly"
+    own = [{**_row(XOM_NEW, f, d, v, q), "filed": date(2024, 2, 22)} for f, d, v in (
+        ("revenue", march, 15_880.0), ("gross_profit", march, 1_204.0),
+        ("revenue", june, 17_933.0), ("gross_profit", june, 772.0))]
+    old = [{**_row(XOM_OLD, "cost_of_revenue", d, v, q), "filed": date(2023, 8, 2)}
+           for d, v in ((march, 14_676.0), (june, 9_000.0))]
+    con = _con(served=own, staged=own + old)
+    try:
+        tables._predecessor_facts(con)
+        assert con.execute("SELECT period_end, value FROM fundamental_fact WHERE cik = ? AND field = 'cost_of_revenue'",
+                           [XOM_NEW]).fetchall() == [(march, 14_676.0)]
+    finally:
+        con.close()
+
+
 def test_a_gross_profit_the_predecessor_reported_itself_still_fills_a_hole(monkeypatch):
     """#3186: only a gross profit worked out from the cost is refused; a reported one says nothing of the cost line."""
     monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {XOM_NEW: [XOM_OLD]})

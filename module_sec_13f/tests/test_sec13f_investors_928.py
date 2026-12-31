@@ -63,6 +63,17 @@ def test_the_holdings_are_the_newest_settled_quarters_with_the_change_against_th
     assert report.filer_holdings_view(_rows(), still_arriving={Q1, Q2, Q3}) == (None, [])
 
 
+def test_a_holding_the_build_corrected_says_what_was_filed():
+    """#3167: only the column that was corrected, and as the whole holding: its other lines count as they are."""
+    now = next(r for r in _rows() if r["ticker"] == "A" and r["period"] == Q2)
+    line = {"ticker": "A", "period": Q2, "cik": "7", "shares": 1.0, "value": now["value"]}
+    fixed = [{**line, "filed_shares": 1001.0, "filed_value": now["value"]},
+             {**line, "ticker": "B", "period": Q1, "filed_shares": 9.0, "filed_value": 9.0}]
+    holdings = report.filer_holdings_view(_rows(), {Q3}, corrected=fixed)[1]
+    assert {r["ticker"]: {k: v for k, v in r.items() if k.startswith("filed_")} for r in holdings} == {
+        "A": {"filed_shares": now["shares"] + 1000.0}, "B": {}, "C": {}, "D": {}, "E": {}, "G": {}}
+
+
 def _client(monkeypatch, data: dict):
     from revenuechaser.app import dashboard
     asked = []
@@ -163,9 +174,9 @@ def test_the_readers_give_an_empty_view_when_the_store_cannot_be_read(monkeypatc
 
     def broken(*a, **kw):
         raise OSError("no ownership store")
-    for name in ("filer_holdings_13f", "filer_style_13f", "institution_tags"):
+    for name in ("filer_holdings_13f", "filer_style_13f", "institution_tags", "corrected_13f"):
         monkeypatch.setattr(rcread, name, broken)
-    assert ownership.sec13f_filer("1067983") == {"holdings": [], "style": None, "tags": []}
+    assert ownership.sec13f_filer("1067983") == {"holdings": [], "style": None, "tags": [], "corrected": []}
     assert ownership.sec13f_filer_search("berk") == []
 
 

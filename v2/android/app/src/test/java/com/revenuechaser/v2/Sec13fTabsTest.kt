@@ -147,6 +147,11 @@ class Sec13fTabsTest {
         assertEquals("—" to "zero", said["KELP"])
     }
 
+    @Test fun aHoldingTheBuildCorrectedSaysWhatWasFiled() {
+        val filed = filer.rows.associate { r -> r.title to r.figures.mapNotNull { it.filed } }.filterValues { it.isNotEmpty() }
+        assertEquals(mapOf("ECHO" to listOf("filed $140.0B"), "JUNO" to listOf("7.6M sh, filed 76.0M sh")), filed)
+    }
+
     @Test fun aSortRanksTheWholeListAndAMissingValueIsLastEitherWay() {
         assertEquals("KELP", f13Ranked(filer.rows, Sort("change", true)).last().title)
         assertEquals("KELP", f13Ranked(filer.rows, Sort("change", false)).last().title)
