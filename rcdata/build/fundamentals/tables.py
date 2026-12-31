@@ -586,14 +586,15 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     the 2.02 release within ``SEC_REPORT_DAYS`` after the quarter's end that lies nearest Compustat's ``rdq`` is served
     as ``sec/filings``; one on the ``rdq`` of another quarter (a day off counts) is that quarter's and dates no other
     (#3418: a year's results in April, then a 10-Q without a release).
-    With no usable ``rdq`` it is the first release; but one within ``EARLY_DAYS`` after the quarter's end gives way to the first within ``REPORT_FILING_DAYS`` before the quarter's own 10-Q or 10-K, however
-    late that was filed, unless Compustat dates another quarter there (a day off counts; #3080), or the next quarter
-    has ended by then and no later release came by its own report: the release is then that quarter's (PIII, 14 Oct
-    2022). That later release may be the one of the quarter after next: asking for one more changed 1 of 307,838 days,
-    and wrongly (Barnes & Noble Education filed two late 10-Qs with one release on 20 Jan 2026). A release so given to a
-    late quarter dates no other, the earlier quarter first (#3210). With no such release, ``rdq`` is served as
-    ``wrds/fundq``, unless it is more than ``SEC_REPORT_DAYS`` after the quarter's end (then it is the 10-K's day, not
-    the release's, and the quarter is left to the fills below). Where the release and ``rdq`` name the same day
+    With no usable ``rdq`` it is the first release; but one within ``EARLY_DAYS`` after the quarter's end gives way to
+    the first within ``REPORT_FILING_DAYS`` before the quarter's own 10-Q or 10-K, however late that was filed, unless
+    Compustat dates another quarter there (a day off counts; #3080), or the next quarter has ended by then and no
+    later release came by its own report: the release is then that quarter's (PIII, 14 Oct 2022). That later release
+    may be the one of the quarter after next: asking for one more changed 1 of 307,838 days, and wrongly (Barnes &
+    Noble Education filed two late 10-Qs with one release on 20 Jan 2026). A release so given to a late quarter dates
+    no other, the earlier quarter first (#3210). With no such release, ``rdq`` is served as ``wrds/fundq``, unless it
+    is more than ``SEC_REPORT_DAYS`` after the quarter's end (then it is the 10-K's day, not the release's, and the
+    quarter is left to the fills below). Where the release and ``rdq`` name the same day
     the row stays Compustat's (94 % of pairs).
 
     Two Compustat companies of one CIK that hold the same quarter: the earlier usable ``rdq`` is kept (the day the
