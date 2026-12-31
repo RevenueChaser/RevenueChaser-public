@@ -10,12 +10,18 @@ import type { AutoscaleInfo, IChartApi, ISeriesApi, UTCTimestamp } from 'lightwe
 
 import { amsterdamTime, num, price } from '../format/format';
 import { lastIsForming, type Bars, type Indicator } from '../live/bars';
+import { DAY } from '../live/indicators';
 import { Legend } from './panel';
 import { Notice } from './primitives';
 
-const DAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', day: 'numeric', month: 'short' });
+const CLOCK_DAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', day: 'numeric', month: 'short' });
 const BAR_PX = 4; // a candle's body and wick are apart from here on; the minutes before it are a drag away
-const when = (t: number) => `${DAY.format(t * 1000)} ${amsterdamTime(t * 1000)}`;
+/** A daily candle's `t` is midnight UTC of its session: a date, never a clock time. */
+const SESSION = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
+/** A mark on the daily axis: the first day of a year names the year, of a month the month (the library's types 0 and 1). */
+const SESSION_MARKS = [{ year: 'numeric' }, { month: 'short' }, { day: 'numeric', month: 'short' }].map(
+  (part) => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', ...(part as Intl.DateTimeFormatOptions) }));
+const when = (t: number, tf?: number) => (tf === DAY ? SESSION.format(t * 1000) : `${CLOCK_DAY.format(t * 1000)} ${amsterdamTime(t * 1000)}`);
 
 /** An indicator's own pane adds this to the chart, so the candles keep their height. */
 const OWN_PX = 72;
@@ -80,7 +86,8 @@ function paintLines(drawn: Drawn, bars: Bars, height: number, token: (name: stri
 const figure = (v: number) => (Math.abs(v) >= 1 ? num(v, 2) : short(v));
 
 /** An indicator's last numbers, each with its line's name where it has more than one. */
-function lastValue({ series, from }: Indicator, i: number): string {
+function lastValue({ series, from, note }: Indicator, i: number): string {
+  if (note !== undefined) return note;
   const said = series.map((s) => `${s.name ? `${s.name} ` : ''}${s.v[i] === null || s.v[i] === undefined ? '—' : figure(s.v[i])}`).join(' · ');
   return i < from ? `${said} (not settled yet)` : said;
 }
@@ -164,7 +171,7 @@ export function CandleChart({ bars, label, nowMs, height = 320, rules = {} }: Ca
       const chart = createChart(element, {
         autoSize: true,
         layout: { attributionLogo: false }, // here already: switching it off later has the style element written first
-        localization: { timeFormatter: (t: unknown) => when(Number(t)) },
+        localization: { timeFormatter: (t: unknown) => when(Number(t), latest.current.bars.tf) },
         timeScale: {
           timeVisible: true,
           secondsVisible: false,
@@ -172,7 +179,8 @@ export function CandleChart({ bars, label, nowMs, height = 320, rules = {} }: Ca
           rightOffset: 4,
           // A mark on a day's first bar (type 0-2) names the day, any other its Amsterdam time.
           tickMarkFormatter: (t: unknown, type: number) =>
-            type < 3 ? DAY.format(Number(t) * 1000) : amsterdamTime(Number(t) * 1000),
+            latest.current.bars.tf === DAY ? SESSION_MARKS[Math.min(type, 2)].format(Number(t) * 1000)
+              : type < 3 ? CLOCK_DAY.format(Number(t) * 1000) : amsterdamTime(Number(t) * 1000),
         },
       });
       const candles = chart.addSeries(CandlestickSeries, { priceLineVisible: false });
@@ -203,7 +211,9 @@ export function CandleChart({ bars, label, nowMs, height = 320, rules = {} }: Ca
 
   const i = bars.t.length - 1;
   const own = ind.filter((x) => x.pane === 'own').length;
-  const candle = tf === 1 ? 'minute' : `${tf}-minute candle`;
+  const byDay = tf === DAY;
+  const one = tf === 1 ? 'minute' : byDay ? 'day' : 'candle';
+  const candle = tf === 1 || byDay ? one : `${tf}-minute candle`;
   return (
     <div className="rc-chart" data-rc="candle-chart" aria-label={label}>
       {failed ? (
@@ -213,8 +223,8 @@ export function CandleChart({ bars, label, nowMs, height = 320, rules = {} }: Ca
           <div className="rc-chart-canvas" ref={host} style={{ height: height + own * OWN_PX }} />
           <Legend
             entries={[
-              { name: `Up ${tf === 1 ? 'minute' : 'candle'}`, token: '--pos' },
-              { name: `Down ${tf === 1 ? 'minute' : 'candle'}`, token: '--neg' },
+              { name: `Up ${one}`, token: '--pos' },
+              { name: `Down ${one}`, token: '--neg' },
               ...(forming ? [{ name: `${tf === 1 ? 'Minute' : 'Candle'} still running`, token: '--muted' }] : []),
               ...ind.map((x, at) => ({ name: x.label, token: color(at), value: lastValue(x, i) })),
             ]}
@@ -223,13 +233,13 @@ export function CandleChart({ bars, label, nowMs, height = 320, rules = {} }: Ca
       )}
       {i >= 0 && (
         <p className="rc-candle-last" data-rc="candle-last">
-          {`${forming ? 'Running' : 'Last'} ${candle} ${when(bars.t[i])}: open ${price(bars.o[i])}, high ${price(bars.h[i])}, low ${price(bars.l[i])}, close ${price(bars.c[i])}, volume ${num(bars.v[i])}.`}
+          {`${forming ? 'Running' : 'Last'} ${candle} ${when(bars.t[i], tf)}: open ${price(bars.o[i])}, high ${price(bars.h[i])}, low ${price(bars.l[i])}, close ${price(bars.c[i])}, volume ${num(bars.v[i])}.`}
         </p>
       )}
       <p className="rc-chart-method" data-rc="chart-method">
-        {tf === 1 ? 'One-minute trades' : `${tf}-minute candles, made here from one-minute trades,`} in regular hours, {tf === 1 ? 'the last 800 minutes' : 'ten days'} (drag for the earlier ones), Amsterdam time; volume below. A finished minute can still differ
-        from IBKR&apos;s settled figure until the chart is opened again.
-        {ind.length > 0 && ` ${[...new Set(ind.map((x) => rules[x.key.split(':')[0]]))].join(' ')} Grey: not settled yet, or the candle still running.`}
+        {byDay ? 'Daily candles from the stored prices, adjusted for splits and not for dividends, at most the last 800 sessions (drag for the earlier ones); volume below. The session of today is not in it.'
+          : `${tf === 1 ? 'One-minute trades' : `${tf}-minute candles, made here from one-minute trades,`} in regular hours, ${tf === 1 ? 'the last 800 minutes' : 'ten days'} (drag for the earlier ones), Amsterdam time; volume below. A finished minute can still differ from IBKR's settled figure until the chart is opened again.`}
+        {ind.length > 0 && ` ${[...new Set(ind.map((x) => rules[x.key.split(':')[0]]))].join(' ')} Grey: not settled yet${byDay ? '' : ', or the candle still running'}.`}
       </p>
       <p className="rc-chart-method" data-rc="chart-notice">
         Charting by <a href="https://www.tradingview.com/">TradingView Lightweight Charts™</a> · Copyright (c) 2025
