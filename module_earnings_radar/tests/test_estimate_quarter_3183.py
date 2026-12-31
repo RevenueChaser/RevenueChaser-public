@@ -124,6 +124,14 @@ def test_of_two_labels_of_one_quarter_a_report_under_the_calendars_counts_too(st
     assert _is(day, date(2026, 8, 31), SEP) == OUT
 
 
+@pytest.mark.parametrize("period, said", [(date(2026, 11, 30), OUT), (DEC, RIGHT)])
+def test_a_results_ten_days_count_from_the_end_it_matches(store, period, said):
+    """PKE: the estimate ends on 30 November, the calendar names 31 December. A result of 7 January is 38 days after the one and
+    seven after the other."""
+    store(results=[_result(date(2027, 1, 7), period=period)])
+    assert _is(date(2027, 1, 14), date(2026, 11, 30), DEC) == said
+
+
 def test_a_company_whose_last_report_is_old_is_unknown_beside_an_older_card_too(store):
     store(filed=[("10-Q", date(2025, 6, 30), date(2025, 8, 11))])
     asked = {"ZQAA": ("1", MON, date(2026, 10, 31), SEP), "ZQBB": ("1", date(2025, 11, 3), None, date(2025, 9, 30))}

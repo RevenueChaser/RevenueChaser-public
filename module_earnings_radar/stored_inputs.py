@@ -335,12 +335,12 @@ def _quarters_out(asked: dict) -> dict[str, bool | None]:
         first = min(ends) - timedelta(days=KNOWN_DAYS)          # each card's own, so that no answer hangs on the cards beside it
         own = [(day, _as_date(r.get("period_end"))) for r in results.get(cik, ()) if (day := _as_date(r["report_date"])) >= first]
         filed = [paper for paper in papers.get(cik, ()) if paper[1] and paper[1] >= first]
-        reported = [period for day, period in own if (day - max(ends)).days >= OWN_REPORT_DAYS]
-        reported += [period for form, _, period in filed if form in PERIODIC_FORMS]
+        reported = [(period, day) for day, period in own] + [(period, None) for form, _, period in filed if form in PERIODIC_FORMS]
         periodic = {form for form, _, _ in filed} - {"6-K"}
-        if any(period is not None and abs((period - end).days) <= SAME_QUARTER_DAYS for period in reported for end in ends):
+        if any(period is not None and abs((period - end).days) <= SAME_QUARTER_DAYS and (day is None or (day - end).days >= OWN_REPORT_DAYS)
+               for period, day in reported for end in ends):          # each against the end it matches
             out[ticker] = True
-        elif not own and not periodic or periodic.isdisjoint(US_FORMS) and any(form == "6-K" and day > max(ends) for form, day, _ in filed):
+        elif not own and not periodic or periodic.isdisjoint(US_FORMS) and any(form == "6-K" and day > min(ends) for form, day, _ in filed):
             out[ticker] = None
         else:
             out[ticker] = False
