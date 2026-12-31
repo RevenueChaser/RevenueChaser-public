@@ -442,10 +442,10 @@
         "badge": true
        },
        "action": {
-        "t": "OPTIONS_BULL",
+        "t": "TRADE_BULL",
         "tone": "pos",
-        "tip": "R4 vol-edge 55 ≥ 50 AND |dir| ≥ 25 -> options vehicle.",
-        "sub": "dir +34 ≥25 · R4 55 ≥50",
+        "tip": "|dir| ≥ 18 and coverage ≥ 50%. Options or shares is not said: no test showed a way to choose.",
+        "sub": "dir +34 ≥18",
         "badge": true
        },
        "expMove": {
@@ -454,7 +454,7 @@
        "edge": {
         "t": "1.27x",
         "tone": "pos",
-        "tip": "1.27x — display only, NOT the R4 vol-edge. Median historical 1-day move (8.1%) is 1.27× the current implied move (6.4%). >1.0x means realized typically exceeds implied.",
+        "tip": "1.27x — display only. Median historical 1-day move (8.1%) is 1.27× the current implied move (6.4%). >1.0x means realized typically exceeds implied.",
         "sub": "real 8.1% / imp 6.4%"
        },
        "surprises": {
@@ -687,9 +687,9 @@
        "tiles": [
         {
          "label": "Action",
-         "value": "OPTIONS_BULL",
+         "value": "TRADE_BULL",
          "tone": "pos",
-         "note": "Direction +34 with an options edge"
+         "note": "Direction +34 on 62% coverage"
         },
         {
          "label": "Direction",
@@ -719,8 +719,8 @@
         },
         {
          "rule": "R4",
-         "role": "vehicle 0%",
-         "tone": "pos",
+         "role": "option figures, no score",
+         "tone": "",
          "why": "Implied move 6.4% vs median realized 8.1%"
         },
         {
@@ -756,10 +756,6 @@
         {
          "label": "R3 +12",
          "v": 0.12
-        },
-        {
-         "label": "R4 +55",
-         "v": 0.55
         },
         {
          "label": "R5 tag",
@@ -1148,7 +1144,7 @@
        "action": {
         "t": "DIRECTIONAL_WATCH",
         "tone": "amber",
-        "tip": "Directional but |dir| is 12–18 — not yet the options/shares tier.",
+        "tip": "Directional but |dir| is 12–18 — not yet a trade call.",
         "sub": "|dir| 14 12–18",
         "badge": true
        },
@@ -1158,7 +1154,7 @@
        "edge": {
         "t": "1.00x",
         "tone": "muted",
-        "tip": "1.00x — display only, NOT the R4 vol-edge. Median historical 1-day move (6.4%) is 1.00× the current implied move (6.4%). >1.0x means realized typically exceeds implied.",
+        "tip": "1.00x — display only. Median historical 1-day move (6.4%) is 1.00× the current implied move (6.4%). >1.0x means realized typically exceeds implied.",
         "sub": "real 6.4% / imp 6.4%"
        },
        "surprises": {
@@ -2552,10 +2548,10 @@
         "badge": true
        },
        "action": {
-        "t": "SHARES_BEAR",
+        "t": "TRADE_BEAR",
         "tone": "neg",
-        "tip": "|dir| ≥ 18 but R4 vol-edge 31 < 50 (small EM / long gamma / no edge) -> shares or defined risk.",
-        "sub": "dir -21 ≥18 · R4 31 <50",
+        "tip": "|dir| ≥ 18 and coverage ≥ 50%. Options or shares is not said: no test showed a way to choose.",
+        "sub": "dir -21 ≥18",
         "badge": true
        },
        "expMove": {
@@ -2564,7 +2560,7 @@
        "edge": {
         "t": "0.74x",
         "tone": "neg",
-        "tip": "0.74x — display only, NOT the R4 vol-edge. Median historical 1-day move (4.7%) is 0.74× the current implied move (6.4%). >1.0x means realized typically exceeds implied.",
+        "tip": "0.74x — display only. Median historical 1-day move (4.7%) is 0.74× the current implied move (6.4%). >1.0x means realized typically exceeds implied.",
         "sub": "real 4.7% / imp 6.4%"
        },
        "surprises": {
@@ -2772,7 +2768,7 @@
        "tiles": [
         {
          "label": "Action",
-         "value": "SHARES_BEAR",
+         "value": "TRADE_BEAR",
          "tone": "neg",
          "note": "Defined risk only"
         },
@@ -3121,8 +3117,8 @@
        ],
        [
         "R4 · Volatility",
-        "vehicle 0%",
-        "Expected-move box, volume-book GEX regime, last-4 straddle",
+        "option figures, no score",
+        "Expected-move box, volume-book GEX regime, last-4 straddle; no score and no choice of options or shares, because no test showed that they help",
         "The stored evening options set (GEX levels, strikes, term structure) and stored IV history; a name the nightly option chain does not hold has none"
        ],
        [
@@ -3134,7 +3130,7 @@
        [
         "R6 · Macro",
         "warning 0%",
-        "Warning on extreme 10Y rate beta; names an FOMC/CPI day beside the report, never blocks",
+        "Warns when the share moved with the 10-year yield in the last 60 sessions; names an FOMC/CPI day beside the report, never blocks",
         "FRED DGS10 (stored)"
        ],
        [
@@ -3154,7 +3150,7 @@
      {
       "kind": "note",
       "lines": [
-       "No rule votes now, so no card has a direction: R2, R3, R7 and R8 have no vote (0%), R5 is a tag (never a vote), R4 picks the vehicle and R6 only warns. Once a rule votes again, unavailable rules drop out of the direction score (no 0 fill), but they still count against Coverage %."
+       "No rule votes now, so no card has a direction: R2, R3, R7 and R8 have no vote (0%), R5 is a tag (never a vote), R4 shows option figures and R6 only warns. Once a rule votes again, unavailable rules drop out of the direction score (no 0 fill), but they still count against Coverage %."
       ]
      },
      {
@@ -3641,8 +3637,8 @@
        ],
        [
         "R4 · Volatility",
-        "vehicle 0%",
-        "Expected-move box, volume-book GEX regime, last-4 straddle",
+        "option figures, no score",
+        "Expected-move box, volume-book GEX regime, last-4 straddle; no score and no choice of options or shares, because no test showed that they help",
         "The stored evening options set (GEX levels, strikes, term structure) and stored IV history; a name the nightly option chain does not hold has none"
        ],
        [
@@ -3654,7 +3650,7 @@
        [
         "R6 · Macro",
         "warning 0%",
-        "Warning on extreme 10Y rate beta; names an FOMC/CPI day beside the report, never blocks",
+        "Warns when the share moved with the 10-year yield in the last 60 sessions; names an FOMC/CPI day beside the report, never blocks",
         "FRED DGS10 (stored)"
        ],
        [
@@ -3674,7 +3670,7 @@
      {
       "kind": "note",
       "lines": [
-       "No rule votes now, so no card has a direction: R2, R3, R7 and R8 have no vote (0%), R5 is a tag (never a vote), R4 picks the vehicle and R6 only warns. Once a rule votes again, unavailable rules drop out of the direction score (no 0 fill), but they still count against Coverage %."
+       "No rule votes now, so no card has a direction: R2, R3, R7 and R8 have no vote (0%), R5 is a tag (never a vote), R4 shows option figures and R6 only warns. Once a rule votes again, unavailable rules drop out of the direction score (no 0 fill), but they still count against Coverage %."
       ]
      },
      {

@@ -24,8 +24,8 @@ it.each<[string, Cell, Partial<Cell>]>([
   ['datetime', { t: '12/24 AM' }, { t: '24 Dec, before open' }],
   ['datetime', { t: '12/24 PM unconfirmed' }, { t: '24 Dec, after close, unconfirmed' }],
   ['datetime', { t: '12/09 —' }, { t: '9 Dec, time unknown' }],
-  ['action', { t: 'OPTIONS_BULL', tone: 'pos', badge: true, sub: 'dir +34 ≥25 · R4 55 ≥50' }, { t: 'Options, bullish', call: 'pos', sub: 'Direction +34, needs ±25\nVol edge 55, needs 50' }],
-  ['action', { t: 'SHARES_BEAR', sub: 'dir -20 ≥18 · R4 60 <50' }, { t: 'Shares, bearish', call: 'neg', sub: 'Direction -20, needs ±18\nVol edge 60' }],
+  ['action', { t: 'TRADE_BULL', tone: 'pos', badge: true, sub: 'dir +34 ≥18' }, { t: 'Trade, bullish', call: 'pos', sub: 'Direction +34, needs ±18' }],
+  ['action', { t: 'TRADE_BEAR', sub: 'dir -20 ≥18' }, { t: 'Trade, bearish', call: 'neg', sub: 'Direction -20, needs ±18' }],
   ['action', { t: 'WATCH_LOW_COVERAGE', sub: 'coverage 22 <50' }, { t: 'Watch, thin evidence', sub: 'Coverage 22, needs 50' }],
   ['bias', { t: 'BEARISH_LEAN' }, { t: '▼ Bearish', tone: 'neg' }],
   ['edge', { t: '1.27x', sub: 'real 8.1% / imp 6.4%' }, { sub: 'Realized 8.1%\nImplied 6.4%' }],
@@ -78,7 +78,7 @@ it.each([
   ['2026-09-30: 1.2 vs 1.1 (alphavantage/earnings)', '30 Sep 2026: 1.2 vs 1.1'],
   ['Once this report has passed, -1E is this report', 'Once this report has passed, the last bar is this report'],
   ['live slots only (growth · accel · event), weights renormalized. No 50-fills.', 'only the parts with data count (growth, acceleration, past beats). A missing part is left out, never filled with a middle value.'],
-  ['R4 vol-edge 60 ≥ 50 AND |dir| ≥ 25 (R8) -> options vehicle.', 'Volatility edge 60 ≥ 50 and direction strength ≥ 25 (Sentiment): options.'],
+  ['|dir| ≥ 18 AND R8', 'Direction strength ≥ 18 and Sentiment'],
 ])('%s is told as %s', (text, want) => expect(told(text)).toBe(want));
 
 it("no code name is left in the open name, the folds, the help and the gates box (#3266)", () => {
@@ -104,10 +104,10 @@ it('a gate that v1 cuts in parts is read as one, a role stands in one form, and 
   const left = [[{ t: 'Not scored:', strong: true }, { t: ' OI (OptVol, OI), OM (cap)' }]];
   expect(plainPage({ ...raw, gates: left }).gates?.[0][1].t).toBe(' OI (option volume, open interest), OM (cap)');
   const roles = (plain.folds ?? []).flatMap((f) => f.blocks).flatMap((b) => (b.kind === 'table' ? b.rows : [])).filter((r) => ['EPS surprise history', 'Volatility', 'Positioning', 'Sentiment'].includes(r[0])).map((r) => r[1]);
-  expect(roles).toEqual(['not counted', 'picks options or shares', 'not counted', 'not counted']);
+  expect(roles).toEqual(['not counted', 'option figures, no score', 'not counted', 'not counted']);
   const n = rowsOf(raw)[0];
-  const rules = [{ rule: 'R4', role: 'vehicle 0%', tone: 'pos' as const, why: 'IV/RV not read: report already out' }];
+  const rules = [{ rule: 'R4', role: 'option figures, no score', tone: 'pos' as const, why: 'IV/RV not read: report already out' }];
   const page = { ...raw, sections: [{ title: 'Tier B', count: '1', rows: [{ ...n, card: { ...n.card, rules, radar: [{ label: 'R5 tag', v: 0 }] } }] }] } as Page;
   expect(rowsOf(plainPage({ ...raw, kit: { ...raw.kit, rows: [{ ticker: n.ticker, name: 'A Company With A Long Name Inc' }] } } as Page))[0].cells.name.t).toBe('A Company With A Long Name Inc');
-  expect(rowsOf(plainPage(page))[0].card).toMatchObject({ rules: [{ rule: 'Volatility', role: 'picks options or shares', tone: '' }], radar: [{ label: 'Positioning' }] });
+  expect(rowsOf(plainPage(page))[0].card).toMatchObject({ rules: [{ rule: 'Volatility', role: 'option figures, no score', tone: '' }], radar: [{ label: 'Positioning' }] });
 });

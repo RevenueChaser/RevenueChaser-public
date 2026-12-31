@@ -37,7 +37,7 @@ Calendar → Ticker → Per-Rule Scoring → Composite → Direction + Confidenc
 | Rule | Role | Why |
 |------|------|-----|
 | R1 Drivers | Revenue growth drivers | Requires 3rd-party supplier data |
-| R4 Volatility | Direction-free options edge | Separate volatility_edge_score |
+| R4 Volatility | Direction-free option figures | Separate volatility_edge_score, in the daily record only; the page shows the figures without it |
 | R6 Macro | Warning-only layer | Warns on the card, never blocks or creates a trade |
 | R0 NRC | Pre-filter | Categorizes into Tier A/B/C/Ignore |
 
