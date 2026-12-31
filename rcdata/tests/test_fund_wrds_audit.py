@@ -125,6 +125,14 @@ def test_a_current_snapshot_is_not_asked_again(fake):
     assert len(fake.queries) == 4 and "snapshot of 2026-10-27 is current" in check["note"]
 
 
+def test_a_pull_that_stops_at_the_opinions_leaves_no_snapshot(fake, monkeypatch):
+    """The three older feeds alone would read as a snapshot from before #3457: current for a month, and with no opinions."""
+    monkeypatch.setitem(fx.AUDIT_ROWS, OPINIONS, [])
+    check = fx.run(AUDIT.name, mode="backfill", to="2026-10-27")
+    assert check["result"] == "failed" and f"{OPINIONS}: the snapshot came back empty" in check["note"]
+    assert AUDIT.snapshots() == []
+
+
 def test_a_snapshot_taken_before_the_opinions_were_asked_stays_the_current_one(fake):
     """#3457: the live store holds a snapshot of the three older feeds. It keeps serving them, with no opinions, and is
     not asked again before its month is over."""

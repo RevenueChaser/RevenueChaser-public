@@ -58,7 +58,8 @@ SERVED_SESSIONS = 504
 #: The calendar years the served window is read from. Four, because three can hold fewer sessions than the window in the
 #: first days of a year (250 + 251 + 1), and a window shorter than the live one is refused (``serving``).
 WINDOW_YEARS = 4
-#: A new answer for a year with fewer rows than this share of the ones held is a cut answer: the old partition stays.
+#: A new answer for a year or a small table with fewer rows than this share of the ones held is a cut answer: the old one
+#: stays.
 MIN_ROWS_KEPT = 0.95
 
 DAY = [("trans_dt", "DATE"), ("cusip_id", "TEXT"), ("wis_fl", "TEXT"), ("action", "TEXT"),
@@ -84,7 +85,7 @@ SNAPSHOTS: dict[str, dict] = {
            "schema": [("cusip", "TEXT"), ("permno", "INTEGER"), ("trace_startdt", "DATE"), ("trace_enddt", "DATE"),
                       ("crsp_startdt", "DATE"), ("crsp_enddt", "DATE"), ("link_startdt", "DATE"),
                       ("link_enddt", "DATE")],
-           "where": None, "key": ["cusip", "permno", "link_startdt"], "newest": "link_enddt DESC NULLS LAST"},
+           "where": None, "key": ["cusip", "permno", "link_startdt"], "newest": "link_enddt DESC NULLS FIRST"},
     SHARES: {"library": "crsp_a_stock",
              "schema": [("permno", "INTEGER"), ("namedt", "DATE"), ("nameenddt", "DATE"), ("cusip", "TEXT"),
                         ("hdrcusip", "TEXT")],
@@ -214,13 +215,14 @@ def name_bonds(con: duckdb.DuckDBPyConnection, company_ticker: str) -> None:
             FROM {STAGING[SHARES]} s LEFT JOIN share now ON now.cusip8 = upper(left(trim(s.hdrcusip), 8))
                                      LEFT JOIN share was ON was.cusip8 = upper(left(trim(s.cusip), 8))
             GROUP BY permno),
-        -- A bond's newest link; more than one where they tie (two share classes, or two companies).
+        -- A bond's newest link (one with no end is still open); more than one where they tie (two share classes, or two
+        -- companies).
         newest AS (
             SELECT upper(trim(cusip)) AS cusip, permno,
                    coalesce(crsp_enddt = (SELECT max(crsp_enddt) FROM {STAGING[LINK]}), false) AS listed
             FROM {STAGING[LINK]} WHERE cusip IS NOT NULL
             QUALIFY rank() OVER (PARTITION BY upper(trim(cusip))
-                                 ORDER BY link_enddt DESC NULLS LAST, link_startdt DESC NULLS LAST) = 1),
+                                 ORDER BY link_enddt DESC NULLS FIRST, link_startdt DESC NULLS LAST) = 1),
         -- The company of the listed ones, where all of them are named and the name is one.
         link AS (
             SELECT l.cusip, CASE WHEN count(DISTINCT p.cik) = 1 AND count(p.cik) = count(*) FILTER (WHERE l.listed)
@@ -267,13 +269,16 @@ def _day_source(files: list[Path]) -> str:
 
 
 def window(con: duckdb.DuckDBPyConnection, files: list[Path]) -> tuple[date, date, float] | None:
-    """``(first day, last day, newest fetch)`` of the newest :data:`SERVED_SESSIONS` days with a price in ``files``."""
+    """``(first day, last day, newest fetch)`` of the newest :data:`SERVED_SESSIONS` days in ``files`` on which a bond of
+    the served ``bond`` has a price. Days of other companies' bonds alone do not count: the served table would hold fewer
+    days than the live one, and the swap of the whole kind is refused then (``serving``)."""
     if not files:
         return None
     first, last, fetched = con.execute(f"""
         SELECT min(day), max(day), max(fetched) FROM (
-            SELECT trans_dt AS day, max(fetched_at) AS fetched FROM {_day_source(files)}
-            WHERE close_pr > 0 AND trans_dt IS NOT NULL GROUP BY 1 ORDER BY 1 DESC LIMIT {SERVED_SESSIONS})""").fetchone()
+            SELECT d.trans_dt AS day, max(d.fetched_at) AS fetched
+            FROM {_day_source(files)} d JOIN bond b ON b.cusip = upper(trim(d.cusip_id))
+            WHERE d.close_pr > 0 AND d.trans_dt IS NOT NULL GROUP BY 1 ORDER BY 1 DESC LIMIT {SERVED_SESSIONS})""").fetchone()
     return None if first is None else (first, last, fetched)
 
 
@@ -341,12 +346,17 @@ class WrdsBonds:
                 return raw
         return wrds_session._ask(ctx, raw_path(as_of, table, year), sql(table, year), as_of)
 
+    def _small_held(self, day: date, table: str) -> int:
+        """The rows of ``table``'s answer in the newest whole snapshot before ``day`` (0: there is none)."""
+        before = [d for d in snapshots() if d < day.isoformat()]
+        return self._rows(raw_path(date.fromisoformat(before[-1]), table)) if before else 0
+
     def _ask_small(self, ctx: base.RunContext, as_of: date) -> list[Path]:
         """The three small tables, always of one day (a snapshot is whole or it does not count): the set a stopped pull
         left untyped, else all three from WRDS."""
         typed = max((date.fromisoformat(d) for d in snapshots()), default=None)
         for day in self._answers(as_of, typed):
-            if all(self._rows(raw_path(day, t)) for t in SNAPSHOTS):
+            if all((n := self._rows(raw_path(day, t))) and n >= self._small_held(day, t) * MIN_ROWS_KEPT for t in SNAPSHOTS):
                 return [raw_path(day, t) for t in SNAPSHOTS]
         return [wrds_session._ask(ctx, raw_path(as_of, t), sql(t), as_of) for t in SNAPSHOTS]
 
@@ -437,10 +447,15 @@ class WrdsBonds:
         finally:
             con.close()
 
-    def _type_snapshot(self, ctx: base.RunContext, raw: Path, meta: dict, table: str) -> Path:
-        spec = SNAPSHOTS[table]
-        if not int(meta["rows"] or 0):
+    def _type_snapshot(self, ctx: base.RunContext, raw: Path, meta: dict, table: str) -> Path | None:
+        """A small table's part of a snapshot. A cut answer gets none, so its snapshot is not whole and the one before it
+        stays (:func:`snapshots`); all three are asked anew on the next day."""
+        spec, rows = SNAPSHOTS[table], int(meta["rows"] or 0)
+        if not rows:
             raise base.SourceError(f"wrds {table}: the snapshot came back empty")
+        if rows < (held := self._small_held(date.fromisoformat(meta["as_of"]), table)) * MIN_ROWS_KEPT:
+            ctx.issue("wrds_fewer_rows", table, f"{rows} rows against {held} held: the old snapshot stays")
+            return None
         keys, every = ", ".join(spec["key"]), ", ".join(f'"{c}" NULLS LAST' for c, _ in spec["schema"])
         con = base.scratch_con()
         try:

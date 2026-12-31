@@ -115,6 +115,20 @@ def test_small_tables_of_two_days_are_no_snapshot_so_a_retry_asks_all_three(fake
     assert wb.snapshots() == ["2026-10-28"] and len(_days()) == 6
 
 
+def test_a_cut_small_table_leaves_the_old_snapshot_and_is_asked_again(fake, monkeypatch):
+    fx.run(wb.NAME, **PULL)
+    bonds = fx.q("SELECT cusip, name_source FROM bond ORDER BY 1")
+    whole = fx.BOND_ROWS["bondcrsp_link"]
+    monkeypatch.setitem(fx.BOND_ROWS, "bondcrsp_link", whole[:1])
+    fx.run(wb.NAME, **{**PULL, "to": "2026-10-28"})
+    assert ("wrds_fewer_rows", "bondcrsp_link") in {(i["kind"], i["key"]) for i in ops.open_issues(wb.NAME, limit=50)[1]}
+    assert wb.snapshots() == ["2026-10-27"] and fx.q("SELECT cusip, name_source FROM bond ORDER BY 1") == bonds
+    monkeypatch.setitem(fx.BOND_ROWS, "bondcrsp_link", whole)
+    before = len(fake.queries)
+    fx.run(wb.NAME, **{**PULL, "to": "2026-10-29"})
+    assert "bondcrsp_link" in _asked(fake, before) and wb.snapshots() == ["2026-10-27", "2026-10-29"]
+
+
 def test_a_year_held_is_asked_once_more_after_it_settled(fake):
     """2026 settles on 30 April 2027: a partition of 10 April is not its last answer, one of 10 May is."""
     fx.run(wb.NAME, mode="backfill", to="2027-04-10", **{"from": "2026-01-01"})
@@ -199,6 +213,16 @@ def test_two_companies_that_tie_for_the_newest_link_name_nobody(fake, monkeypatc
     assert _name(HEI_BOND) == [] and _name(HEI_NEW) == []       # nor does it name the issuer's new bond
 
 
+def test_a_link_with_no_end_is_the_newest(fake, monkeypatch):
+    """The bond went from Microsoft to HEICO, and HEICO's link is still open."""
+    links = [r for r in fx.BOND_ROWS["bondcrsp_link"] if r["cusip"] != HEI_BOND]
+    monkeypatch.setitem(fx.BOND_ROWS, "bondcrsp_link", [
+        *links, fx._bond_link(HEI_BOND, 10107, "2015-01-01", "2019-01-01"),
+        {**fx._bond_link(HEI_BOND, 20001, "2019-01-02", "2025-12-31"), "link_enddt": None}])
+    fx.run(wb.NAME, **PULL)
+    assert _name(HEI_BOND) == [("HEI", "wrds_link")]
+
+
 def test_a_gone_share_that_ties_with_a_listed_one_does_not_hide_it(fake, monkeypatch):
     """One company, two classes: the lower permno left the market."""
     _links(monkeypatch, {**fx._bond_link(HEI_BOND, 101, "2020-01-02", "2025-12-31"), "crsp_enddt": "2023-01-01"})
@@ -258,6 +282,20 @@ def test_only_the_newest_days_are_served_and_parquet_keeps_all(fake, monkeypatch
         ("trade_date", "2026-09-16")]
     kept = duckdb.sql(f"SELECT count(*) FROM read_parquet('{wb.partition_path('trade_summary', 2025)}')").fetchone()
     assert kept == (1,)
+
+
+def test_a_day_with_only_a_strangers_bond_does_not_shorten_the_window(fake, monkeypatch):
+    """The unknown issuer's bond trades on a Saturday. Counted as a day, it would leave the table one day short of the live
+    file's, and the swap of every fundamentals table would be refused."""
+    monkeypatch.setattr(wb, "SERVED_SESSIONS", 3)
+    fx.run(wb.NAME, **PULL)
+    served = {d for d, *_ in _days()}
+    assert served == {date(2025, 6, 2), date(2026, 9, 16), date(2026, 9, 17)}
+    monkeypatch.setitem(fx.BOND_ROWS, "trade_summary",
+                        [*fx.BOND_ROWS["trade_summary"], fx._traded("2026-09-19", "99999AAA1", "50.0")])
+    check = fx.run(wb.NAME, **{**PULL, "to": "2026-10-28"})
+    assert check["result"] != "failed", check["note"]
+    assert {d for d, *_ in _days()} == served
 
 
 def test_a_build_on_the_live_copy_writes_only_the_bonds_whose_name_changed(fake, monkeypatch):

@@ -675,7 +675,8 @@ class WrdsAudit(WrdsFund):
                "feed17_director_and_officer_chan": "stg_wrds_officer_changes",
                "feed34_revised_audit_opinions": "stg_wrds_audit_opinions"}
     #: The feeds a snapshot must hold. One without the opinions was taken before they were asked (#3457): it is served
-    #: with none of them until the next snapshot.
+    #: with none of them until the next snapshot. A later pull types the opinions first, so one that stopped halfway never
+    #: looks like such a snapshot.
     REQUIRED = ("feed39_financial_restatements", "feed20_nt", "feed17_director_and_officer_chan")
     FIRST = "feed39_financial_restatements"
     #: What ``audit_flag`` serves of each feed: its ``kind``, the 0/1 columns that become a label in ``flags``
@@ -739,8 +740,11 @@ class WrdsAudit(WrdsFund):
 
     def to_parquet_all(self, ctx: base.RunContext, raws: list[Path]) -> list[Path]:
         out = []
-        for raw in raws:
-            part = raw.name[: -len(wrds_session.RAW_SUFFIX)]
+        def part_of(raw: Path) -> str:
+            return raw.name[: -len(wrds_session.RAW_SUFFIX)]
+
+        for raw in sorted(raws, key=lambda raw: part_of(raw) in self.REQUIRED):         # the opinions first
+            part = part_of(raw)
             _, schema, _ = self.PARTS[part]
             meta = base.read_raw_json(common.meta_path(raw))
             as_of = meta["as_of"]

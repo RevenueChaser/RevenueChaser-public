@@ -1074,8 +1074,8 @@ def _earnings_releases(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
 
 def _bonds(ctx: base.RunContext, con: duckdb.DuckDBPyConnection, ciks=None) -> dict[str, int]:
     """``bond`` and ``bond_day``. ``bond`` is made again by every build. On the live copy ``bond_day`` (some 3 million
-    rows) keeps the rows of every bond with the same company and ticker, unless the days themselves are of a newer pull
-    or this code changed."""
+    rows) keeps the rows of every bond with the same company and ticker, unless the days themselves are of a newer pull,
+    the window moved or this code changed."""
     _company_ticker(con)
     wrds_bonds.name_bonds(con, COMPANY_TICKER)
     if ciks is not None:
@@ -1087,7 +1087,7 @@ def _bonds(ctx: base.RunContext, con: duckdb.DuckDBPyConnection, ciks=None) -> d
     only = None
     recoded = set(getattr(getattr(ctx, "incremental", None), "recoded", ()) or ())
     if ciks is not None and held and not recoded & {NAME, wrds_bonds.NAME} and con.execute(
-            "SELECT max(trade_date), max(fetched_at) FROM bond_day").fetchone() == held[1:]:
+            "SELECT min(trade_date), max(trade_date), max(fetched_at) FROM bond_day").fetchone() == held:
         only = "_bond_changed"
         now = "SELECT cusip, cik, ticker FROM bond"
         con.execute(f"""CREATE OR REPLACE TEMP TABLE {only} AS SELECT DISTINCT cusip FROM (
