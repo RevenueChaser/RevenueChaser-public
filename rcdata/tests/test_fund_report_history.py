@@ -360,18 +360,25 @@ def test_a_release_compustat_dates_another_quarter_on_dates_no_second_one():
             _release(con, MSFT, day, day)
         tables._report_history(con)
         assert [r[2] for r in _served(con)] == [date(2026, 4, 7), date(2026, 5, 12)]
+    # A year told so late that its own day is not served still keeps it from Q1.
+    con = _con([("012141", "2025-12-31", "2026-05-05"), ("012141", "2026-03-31", "2026-05-20")], [])
+    _release(con, MSFT, "2026-05-05", "2026-05-05")
+    tables._report_history(con)
+    assert [(r[1], r[2]) for r in _served(con)] == [(date(2026, 3, 31), date(2026, 5, 20))]
 
 
 def test_a_release_on_two_quarters_compustat_days_stays_with_the_later_one():
     """#3418 changes nothing where Compustat dates this quarter there too (a late filer's one release for two quarters), or
     where the other row is the same quarter, ended days apart at two Compustat companies of one CIK."""
-    con = _con([("012141", "2025-12-31", "2026-04-07"), ("012141", "2026-03-31", "2026-04-06"),
+    con = _con([("012141", "2025-12-31", "2026-04-06"), ("012141", "2026-03-31", "2026-04-07"),
                 ("005567", "2025-09-27", "2025-10-30"), ("012142", "2025-09-30", "2025-11-03")], [],
                links=[("MSFT", MSFT, "012141"), ("HEI", HEI, "005567"), ("HEI-A", HEI, "012142")])
     _release(con, MSFT, "2026-04-06", "2026-04-06")
     _release(con, HEI, "2025-10-29", "2025-10-29")
     tables._report_history(con)
-    assert [r[2] for r in _served(con)] == [date(2025, 10, 30), date(2025, 10, 29), date(2026, 4, 7), date(2026, 4, 6)]
+    assert [(r[2], r[4]) for r in _served(con)] == [
+        (date(2025, 10, 30), wrds_fund.FUNDQ.name), (date(2025, 10, 29), "sec/filings"),
+        (date(2026, 4, 6), wrds_fund.FUNDQ.name), (date(2026, 4, 6), "sec/filings")]
 
 
 def test_a_fill_never_repeats_a_day_already_served_for_another_quarter():
