@@ -142,6 +142,7 @@ EXTRA_FEDERAL_CLOSURES: frozenset[date] = frozenset({
     date(2025, 1, 9),     # national day of mourning, President Carter
     date(2025, 12, 24),   # Christmas Eve, executive order
     date(2025, 12, 26),   # the day after Christmas, same order
+    date(2026, 12, 24),   # Christmas Eve, executive order of 11 Dec 2026; no index on 28 Dec 2026 (#3407)
 })
 
 

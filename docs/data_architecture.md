@@ -1982,6 +1982,10 @@ never writes it. Nothing here writes `raw.duckdb`: the old 13F, short and inside
 | `sec/adv` | quarterly (a held monthly file is not asked again) | The SEC's monthly Form ADV files, one for registered advisers (`ia<date>.zip`, ~17,000) and one for exempt reporting advisers (`-exempt`, ~7,000), linked newest first from one page: per adviser its CRD, SEC and CIK numbers, name, and the Schedule D 7.B.(1) sums (any and how many hedge, PE, real estate, securitized, VC, liquidity and other funds, private gross assets, 5F(2)(c) RAUM). Each 13F filer's newest own CRD and SEC number is read from the 13F raw files on disk (every data set's `COVERPAGE`, then the EDGAR cover pages after the newest set): no 13F schema change, no extra call. Parquet `sec/adv/adviser` and `sec/adv/filer`, no served table: `ownership/serve` reads them for our institution labels (#1653) | none |
 | `ownership/serve` | daily | none: derives the 13F totals from the 13F tables and the spine | the four 13F tables below |
 
+**A filing day that is late** (`sec/13f`, `sec/form4`, `sec/13dg`; #3407): a day EDGAR was open that is not finished
+although a newer day's index is there is named on the run and has one open `filing_day_open` row in `build_issues`
+(key: the day), until it is read. A day without an index is asked again for 14 days (`edgar.LATE`) and then written off.
+
 **Starts by hand.** Every ownership dataset is not due until it has built once, so the first hourly pass after a
 deploy calls no source before the server thread's first runs (after a backup).
 

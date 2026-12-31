@@ -224,10 +224,10 @@ def test_juneteenth_closes_edgar_only_from_2022():
 
 def test_the_one_off_closures_inside_the_backfill_window_are_known():
     """#507, measured 2026-11-08 by asking sec.gov for every weekday index 2014-01-01..2026-11-04: these are the
-    weekdays with no index that neither a statutory holiday nor the 2014 Q2 gap explains. 2015-12-24 is not one of
-    them: EDGAR published its index although the offices closed early."""
+    weekdays with no index that neither a statutory holiday nor the 2014 Q2 gap explains, and 2026-12-24 after them
+    (#3407). 2015-12-24 is not one of them: EDGAR published its index although the offices closed early."""
     for iso in ("2014-12-26", "2018-12-05", "2018-12-24", "2019-12-24", "2020-12-24", "2024-12-24",
-                "2025-01-09", "2025-12-24", "2025-12-26"):
+                "2025-01-09", "2025-12-24", "2025-12-26", "2026-12-24"):
         assert is_federal_holiday(date.fromisoformat(iso)), iso
     assert not is_federal_holiday(date(2015, 12, 24))
     assert not is_federal_holiday(date(2018, 12, 4)) and not is_federal_holiday(date(2018, 12, 6))
