@@ -374,23 +374,26 @@ def test_a_run_shorter_than_the_keep_time_stores_once_at_its_end(http_mock, monk
     assert calls.count(1) == 1 and len(rows()) == 2
 
 
-def test_a_portion_that_cannot_be_written_stops_the_asking_and_loses_no_answer(http_mock, monkeypatch, one_evren_worker):
+@pytest.mark.parametrize("fails", [1, 2])
+def test_a_portion_that_is_not_written_loses_no_answer_and_the_second_in_a_row_stops_the_asking(
+        http_mock, monkeypatch, one_evren_worker, fails):
     monkeypatch.setattr(asker, "KEEP_S", 0.0, raising=False)
+    monkeypatch.setattr(asker, "TURN_GAP_S", 0.3)          # time for a failed write between two requests
     real, failed = reads.Reads.to_parquet_all, []
 
-    def full_once(self, ctx, raws):
-        if not failed:
+    def full(self, ctx, raws):
+        if raws and len(failed) < fails:
             failed.append(1)
             raise OSError("No space left on device")
         return real(self, ctx, raws)
 
-    monkeypatch.setattr(reads.Reads, "to_parquet_all", full_once)
+    monkeypatch.setattr(reads.Reads, "to_parquet_all", full)
     many = {str(1000 + i): f"company {i}" for i in range(6)}
     http_mock.add("/chat/completions", chat('{"products": ["x"]}'))
     question(ciks=tuple(many), text=many)
     check = run()
-    assert check["result"] == "failed" and "No space left" in check["note"]
-    assert len(http_mock.requests) < len(many)
+    assert "No space left" in check["note"]
+    assert (check["result"] == "failed", len(http_mock.requests) < len(many)) == ((True, True) if fails == 2 else (False, False))
     held = reads.held("test.products").values()
     assert len(held) == len(http_mock.requests) and {(r["status"], r["attempts"]) for r in held} == {("ok", 1)}
 

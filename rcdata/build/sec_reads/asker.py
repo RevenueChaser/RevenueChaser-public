@@ -59,7 +59,7 @@ TRANSIENT_STOP = 5
 #: (#2362). A cut with no content is not: hidden reasoning spent the budget, and 12,000 tokens did not help (17 Dec
 #: 2026, 9 of 10 rows).
 CUT_RETRY_TIMES = 2
-#: How often a run hands its replies to ``keep`` while it still asks: what a power cut can cost. A pass of the long call read takes
+#: How often a run hands its replies to ``keep`` while it still asks: about what a power cut can cost. A pass of the long call read takes
 #: up to 21 hours, and the server lost power four times in nine days (December 2026).
 KEEP_S = 10 * 60.0
 #: The one lock every asking run holds, whoever started it (the builder's pass, the service's own unit, a Fetch
@@ -482,7 +482,8 @@ def ask(ctx: base.RunContext, jobs: list[Job], started: float | None = None,
     transient errors a run without a stop gave up companies for (fewer than :data:`TRANSIENT_STOP`).
 
     ``keep`` is given the replies since its last call every :data:`KEEP_S`, when one lands and a usable one is in. They are
-    returned too, first and in the same order, so the caller stores what ``keep`` did not get. An error in it stops the run.
+    returned too, first and in the same order, so the caller stores what ``keep`` did not get. One that fails is noted and tried again with the next
+    portion; the second failure in a row stops the run.
 
     **A wrong endpoint costs five calls and no attempt.** While no company has had a usable reply, the unusable
     ones are held back; :data:`UNUSABLE_STOP` of them stop the run as failed and none is stored, so a renamed
@@ -504,7 +505,7 @@ def ask(ctx: base.RunContext, jobs: list[Job], started: float | None = None,
     lock = threading.Lock()
     replies: list[Reply] = []
     held_back: list[Reply] = []         # unusable, and no usable reply yet in this run
-    kept, kept_at = 0, ctx.clock()
+    kept, kept_at, not_kept = 0, ctx.clock(), 0
     usable = False
     gave_up = False                     # the five-unusable stop fired: its held-back replies are never stored
     stop: BaseException | None = None
@@ -544,10 +545,14 @@ def ask(ctx: base.RunContext, jobs: list[Job], started: float | None = None,
                 part, kept = replies[kept:], len(replies)
                 try:
                     keep(part)
-                except Exception as e:  # noqa: BLE001 - a full disk: ask nothing more, the caller tries once more and says it
-                    stop = e
-                    for g in futs:
-                        g.cancel()
+                    not_kept = 0
+                except Exception as e:  # noqa: BLE001 - once may pass; twice is a full disk: ask nothing more for it
+                    not_kept += 1
+                    _note_once(ctx, f"a portion of the answers was not written: {type(e).__name__}: {e}"[:200])
+                    if not_kept > 1:
+                        stop = e
+                        for g in futs:
+                            g.cancel()
                 kept_at = ctx.clock()
     finally:
         for pool in pools.values():

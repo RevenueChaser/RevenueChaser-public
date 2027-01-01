@@ -535,7 +535,7 @@ class Reads:
             no_text = len(rows)
 
             def keep(some: list[asker.Reply], rows=rows, prior=prior, path=path) -> None:
-                # The raw file is written again whole, so it stays one file per question with every reply in it.
+                # Every row so far, so the raw stays one file per question and a portion that was not written comes with the next.
                 rows += [row_of(ctx, r, prior[_job_key(r.job)]) for r in some]
                 self.to_parquet_all(ctx, [base.write_raw_json(path, {"run_id": ctx.run_id, "rows": rows})])
 
