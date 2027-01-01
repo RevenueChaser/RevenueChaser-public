@@ -569,35 +569,42 @@ def _repeated(con: duckdb.DuckDBPyConnection, files, rows, active: list[str]) ->
         HAVING bool_or(long AND again)
            AND coalesce(sum(usd) FILTER (WHERE NOT again), 0) <= {ASIDE!r} * sum(usd)""").fetchall())
     # Line by line (#2957): most of the old report's lines stand in the new one, or all of the new one's in the old one.
-    # The same lines at other values are a correction.
+    # A line the old report writes twice stands again when the new one writes it once (Price Capital, 2020 Q1), but not the
+    # other way round. The same lines at other values are a correction.
     inside = set()
     for old, new, most, whole in con.execute(f"""
         WITH n AS (SELECT accession, sum(n) AS n, sum(usd) AS usd FROM _twice_line GROUP BY ALL),
-             b AS (SELECT t.old, t.new, sum(least(o.n, w.n)) AS both FROM _twice t
+             b AS (SELECT t.old, t.new, sum(o.n) AS again, sum(least(o.n, w.n)) AS both FROM _twice t
                    JOIN _twice_line o ON o.accession = t.old
                    JOIN _twice_line w ON w.accession = t.new AND w.cusip = o.cusip AND w.shares = o.shares
                                      AND w.kind = o.kind GROUP BY ALL)
-        SELECT b.old, b.new, b.both > {REPEATED!r} * od.n,
+        SELECT b.old, b.new, b.again > {REPEATED!r} * od.n,
                b.both = nw.n AND (b.both < od.n OR nw.usd IS NOT DISTINCT FROM od.usd)
         FROM b JOIN n od ON od.accession = b.old JOIN n nw ON nw.accession = b.new""").fetchall():
         if most:
             again.add((old, new))
         if whole:
             inside.add((old, new))
-    named = set(con.execute("""
-        SELECT t.old, t.new FROM _twice t JOIN _twice_name w ON w.accession = t.new
+    shared = {(old, new): whole for old, new, whole in con.execute("""
+        SELECT t.old, t.new, count(*) = count(o.cusip) FROM _twice t JOIN _twice_name w ON w.accession = t.new
         LEFT JOIN _twice_name o ON o.accession = t.old AND o.cusip = w.cusip AND o.kind = w.kind
-        GROUP BY ALL HAVING count(*) = count(o.cusip)""").fetchall())
+        GROUP BY ALL HAVING count(o.cusip) > 0""").fetchall()}        # a name in common -> every name of the new one
     out: set[str] = set()
     for reports in sets.values():
         kept: list[str] = []
         for i, new in enumerate(reports):
             # nothing new: its lines stood in an earlier report, and no name of them went with that one
-            if any((old, new) in inside for old in reports[:i]) and any((old, new) in named for old in kept):
+            if any((old, new) in inside for old in reports[:i]) and any(shared.get((old, new)) for old in kept):
                 out.add(new)
                 continue
             out |= {old for old in kept if (old, new) in again}
             kept = [old for old in kept if old not in out] + [new]
+        # An addition whose names stand in nothing that counts: the report that gave it again went for one without it
+        # (UBS O'Connor, 2021 Q2).
+        for acc in reports:
+            if acc in out and not any((acc, k) in shared or (k, acc) in shared for k in kept):
+                out.discard(acc)
+                kept.append(acc)
     return out
 
 
