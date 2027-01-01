@@ -410,7 +410,7 @@ def _tv_row(symbol, name, fl, total, exchange="NASDAQ"):
     return {"s": symbol, "d": [name, fl, total, exchange, "stock"]}
 
 
-def test_tradingview_float_one_request_keeps_the_asked_names(http_mock):
+def test_tradingview_float_keeps_the_asked_names(http_mock):
     http_mock.add("/america/scan", {"totalCount": 4, "data": [
         _tv_row("OTC:AAPL", "AAPL", 1.0, 2.0, "OTC"),                   # an OTC twin first: the listing wins
         _tv_row("NASDAQ:AAPL", "AAPL", 14_700_000_000.4, 14_800_000_000),
@@ -456,21 +456,33 @@ def test_tradingviews_next_quarter_estimate_is_typed_beside_the_float(http_mock)
 
 @pytest.mark.parametrize("status, body", [
     (400, b"unknown field"), (403, b""), (500, b"down"), (200, b"<html>"), (200, b"{}"), (200, b'{"data": null}'), (200, b'{"data": [7]}'),
-    (200, b'{"data": [{"s": "NASDAQ:AAPL", "d": [1' + b"0" * 400 + b', 1, 1, "USD"]}]}')])
+    (200, b'{"data": [{"s": "NASDAQ:AAPL", "d": [1' + b"0" * 400 + b', 1, 1, "USD"]}]}'),
+    (200, b'{"data": [{"s": "NASDAQ:AAPL", "d": [1, 1, 1, "\\ud800"]}]}')])
 def test_nothing_the_estimates_request_answers_costs_the_float(http_mock, status, body):
     _tv_scan(http_mock, lambda _: (status, body, {}))
     ctx = _ctx(floats.TV)
     assert _tv_floats(ctx) == {"AAPL": 14.0, "BRK-B": 13.0}
-    assert any("estimates not read" in n for n in ctx.notes)
+    assert any("estimates of" in n and "not stored" in n for n in ctx.notes)
     assert not (base.parquet_root() / "tradingview" / "estimates").exists()
 
 
-def test_an_odd_date_or_currency_is_stored_empty(http_mock):
-    odd = {"data": [{"s": "NASDAQ:AAPL", "d": [2.5, "2027-02-04", 1801742400000, "\ud800"]}]}
+def test_an_odd_date_is_stored_empty(http_mock):
+    odd = {"data": [{"s": "NASDAQ:AAPL", "d": [2.5, "2027-02-04", 1801742400000, "USD"]}]}
     _tv_scan(http_mock, lambda _: (200, json.dumps(odd).encode(), {}))
     assert _tv_floats(_ctx(floats.TV)) == {"AAPL": 14.0, "BRK-B": 13.0}
     row, = stage.read_rows(base.parquet_root() / "tradingview" / "estimates" / f"date={TUE}" / "part-0.parquet")
-    assert (row["eps_estimate"], row["currency"], row["last_period_end"], row["next_report_date"]) == (2.5, None, None, None)
+    assert (row["eps_estimate"], row["last_period_end"], row["next_report_date"]) == (2.5, None, None)
+
+
+def test_a_pause_while_the_estimates_are_asked_finds_the_float_stored(http_mock):
+    def paused(_):
+        raise base.Paused("stopped")
+    _tv_scan(http_mock, paused)
+    with pytest.raises(base.Paused):
+        floats.TV_FLOAT.fetch(_ctx(floats.TV), TUE)
+    assert floats.TV_FLOAT.raw_path(TUE).exists()
+    typed = stage.read_rows(base.parquet_root() / "tradingview" / "float" / f"date={TUE}" / "part-0.parquet")
+    assert {r["ticker"]: r["float_shares"] for r in typed} == {"AAPL": 14.0, "BRK-B": 13.0}
 
 
 def test_an_estimates_file_that_cannot_be_read_does_not_fail_the_floats_run(http_mock):
@@ -480,7 +492,7 @@ def test_an_estimates_file_that_cannot_be_read_does_not_fail_the_floats_run(http
     cut.write_bytes(b"cut")
     ctx = _ctx(floats.TV)
     assert _tv_floats(ctx) == {"AAPL": 14.0, "BRK-B": 13.0}
-    assert any("estimates of" in n and "not written" in n for n in ctx.notes)
+    assert any("estimates of" in n and "not stored" in n for n in ctx.notes)
 
 
 def test_tradingview_float_failed_or_empty_answer_stores_nothing(http_mock):

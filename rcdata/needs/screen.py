@@ -509,7 +509,7 @@ PROVIDERS: dict[str, ProviderWords] = {
                               "none published"),
     # One key: a second "tradingview" further down replaced this entry and the float feed went unnamed (#2145).
     "tradingview": ProviderWords("TradingView", "the float and next EPS estimate of every US listing, the US economic calendar",
-                                 "one request a run (each)",
+                                 "two requests a float run, one a calendar run",
                                  "no key, no quota published (the public stock scanner and a public page's endpoint)"),
     "alphavantage": ProviderWords("Alpha Vantage", "the earnings calendar, the EPS estimates, the listing status (ETF list)",
                                   "one request a run (calendar) · two (listing status)", "25 a day (free tier)"),
