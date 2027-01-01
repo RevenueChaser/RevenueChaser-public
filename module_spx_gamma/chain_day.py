@@ -181,7 +181,7 @@ def _contracts(rows: list[dict], expiry: date) -> dict:
     It is priced as the SPXW it is named, on SPXW's own IV where there is one (#3015); on an expiry it shares with SPX
     its delta follows from that IV, because the stored one is the mean of both. ``book_iv`` is the IV of the open
     interest it carries, which is both classes': the dealer book sums that."""
-    from ..rcdata.build.options.ibkr_spx_chain import R, occ_symbol
+    from ..rcdata.build.options.ibkr_spx_chain import R, occ_symbol, years_to
 
     data = []
     for r in rows:
@@ -193,9 +193,9 @@ def _contracts(rows: list[dict], expiry: date) -> dict:
                 continue
             pm, delta = r.get(f"{side}_pm_iv"), _f(r.get(f"{side}_delta")) / (oi * 100)
             if pm and not math.isclose(pm, iv, rel_tol=1e-6):
-                years = r["dte_days"] / 365
+                years = years_to(_day(r["session_date"]), expiry)         # from close to close: a half day's is 13:00
                 own = bs_greeks(float(r["spot"]) * math.exp(R * years), float(r["strike"]), years, pm, right)
-                delta = own["delta"] if own else delta
+                delta = own["delta"] if own else None        # the mean of both classes is not SPXW's: no 25-delta strike
             data.append({"option_symbol": occ_symbol("SPXW", expiry.strftime("%Y%m%d"), right, float(r["strike"])),
                          "implied_volatility": pm or iv, "book_iv": iv, "open_interest": oi,
                          "volume": r.get(f"{side}_volume"),
