@@ -525,6 +525,8 @@ WIDER = {**{name: 1_000 for name in BOOK}, **NEW, "S": 1_000}
     pytest.param([BOOK, {"M": 10_000, "N": 10_000}, {n: 10_000 for n in "GHIJKLSMN"},
                   {**{n: 10_000 for n in "GHIJKL"}, "S": 11_000}], [0, 1, 3],
                  id="the addition comes back when the report that gave it again goes"),
+    pytest.param([{**BOOK, "M": 10_000}, {n: 10_000 for n in "CDE"}, {**BOOK, "F": 11_000}, {n: 10_000 for n in "CDE"},
+                  {"M": 10_000}], [2, 4], id="a part of the report once more, after the corrected one, replaces nothing"),
     pytest.param([{n: 10_000 for n in "MNP"}, {"M": 11_000, "N": 10_000, "P": 10_000},
                   {"M": 11_000, **{n: 10_000 for n in "NPGHIJKL"}}, {n: 10_000 for n in "GHIJKLS"}], [1, 3],
                  id="the newest of two such additions comes back"),

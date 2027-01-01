@@ -594,16 +594,18 @@ def _repeated(con: duckdb.DuckDBPyConnection, files, rows, active: list[str]) ->
     out: set[str] = set()
     for reports in sets.values():
         kept: list[str] = []
+        replaced: set[str] = set()
         for i, new in enumerate(reports):
             # an earlier report filed once more, after another had replaced it: the newest word, it replaces that one
-            back = any(inside.get((old, new)) for old in reports[:i] if old in out) and any(
-                (old, new) in again and (old, new) not in inside for old in kept)
+            back = (any(inside.get((old, new)) for old in replaced) and any((old, new) in again for old in kept)
+                    and not any((old, new) in inside for old in kept))
             # nothing new: its lines stood in an earlier report, and no name of them went with that one
             if not back and any((old, new) in inside for old in reports[:i]) and any(
                     shared.get((old, new)) for old in kept):
                 out.add(new)
                 continue
-            out |= {old for old in kept if (old, new) in again}
+            replaced |= {old for old in kept if (old, new) in again}
+            out |= replaced
             kept = [old for old in kept if old not in out] + [new]
         # An addition whose names stand in nothing that counts: the report that gave it again went for one without it
         # (UBS O'Connor, 2021 Q2).
