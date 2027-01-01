@@ -37,7 +37,8 @@ name: tests
 # A pull request that starts a new design also needs its DFSS acceptance table for a green merge-gate
 # (scripts/dfss_gate.py, step `dfss` of job plan; #1957), and one that changes a board's calculation its live read
 # (scripts/live_check_gate.py, step `live`), and one that changes a v2 screen its read against the design skills
-# (scripts/design_check_gate.py, step `design`).
+# (scripts/design_check_gate.py, step `design`), and one that changes a store build the tables it makes smaller
+# (scripts/shrinks_gate.py, step `shrinks`).
 on:
   pull_request:
     branches: [main]
@@ -92,6 +93,8 @@ jobs:
       live_note: ${{ steps.live.outputs.live_note }}
       design: ${{ steps.design.outputs.design }}
       design_note: ${{ steps.design.outputs.design_note }}
+      shrinks: ${{ steps.shrinks.outputs.shrinks }}
+      shrinks_note: ${{ steps.shrinks.outputs.shrinks_note }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -188,6 +191,17 @@ jobs:
           BASE: origin/${{ github.base_ref }}
           PR_BODY: ${{ github.event.pull_request.body }}
         run: python scripts/design_check_gate.py "$BASE" || { echo "design=fail"; echo "design_note=design_check_gate.py crashed before its verdict"; } >> "$GITHUB_OUTPUT"
+      - id: shrinks
+        # A pull request that changes a store build says in its body which tables it makes smaller, each with its entry in
+        # the code, or `Shrinks: none - <how it was counted>` (#3510; avo 1 Jan 2027 23:45 Amsterdam, "Kabul etsin"). Same
+        # contract as `dfss` above: it never fails this job, merge-gate reads the output, a body edit alone starts no run.
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        working-directory: revenuechaser
+        env:
+          BASE: origin/${{ github.base_ref }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: python scripts/shrinks_gate.py "$BASE" || { echo "shrinks=fail"; echo "shrinks_note=shrinks_gate.py crashed before its verdict"; } >> "$GITHUB_OUTPUT"
 
   unit:
     needs: plan
@@ -563,6 +577,8 @@ jobs:
           LIVE_NOTE: ${{ needs.plan.outputs.live_note }}
           DESIGN: ${{ needs.plan.outputs.design }}
           DESIGN_NOTE: ${{ needs.plan.outputs.design_note }}
+          SHRINKS: ${{ needs.plan.outputs.shrinks }}
+          SHRINKS_NOTE: ${{ needs.plan.outputs.shrinks_note }}
           EVENT: ${{ github.event_name }}
           OTHER_LABEL: ${{ github.event.action == 'labeled' && github.event.label.name != 'full-ci' }}
           last: ${{ needs.earlier-gate.outputs.last }}
@@ -580,10 +596,12 @@ jobs:
           if [ "$LIVE" = fail ]; then echo "::error::Live check: ${LIVE_NOTE:-no live read named} Edit the PR body, then push or add the label full-ci."; exit 1; fi
           # Nor is a changed v2 screen that was not read against the design skills.
           if [ "$DESIGN" = fail ]; then echo "::error::Design check: ${DESIGN_NOTE:-no design read named} Edit the PR body, then push or add the label full-ci."; exit 1; fi
-          # On a pull request each of the three writes a verdict, "skipped" too. None means its step never started: bash cannot
+          # Nor is a changed store build that does not say which tables it makes smaller (#3510).
+          if [ "$SHRINKS" = fail ]; then echo "::error::Shrinks: ${SHRINKS_NOTE:-no count named} Edit the PR body, then push or add the label full-ci."; exit 1; fi
+          # On a pull request each of the four writes a verdict, "skipped" too. None means its step never started: bash cannot
           # take a PR body over 128 KB (#3342).
-          if [ "$EVENT" = pull_request ] && { [ -z "$DFSS" ] || [ -z "$LIVE" ] || [ -z "$DESIGN" ]; }; then
-            echo "::error::A gate gave no verdict (DFSS '$DFSS', Live check '$LIVE', Design check '$DESIGN'). Is the PR body over 128 KB? Shorten it, then push or add the label full-ci."; exit 1
+          if [ "$EVENT" = pull_request ] && { [ -z "$DFSS" ] || [ -z "$LIVE" ] || [ -z "$DESIGN" ] || [ -z "$SHRINKS" ]; }; then
+            echo "::error::A gate gave no verdict (DFSS '$DFSS', Live check '$LIVE', Design check '$DESIGN', Shrinks '$SHRINKS'). Is the PR body over 128 KB? Shorten it, then push or add the label full-ci."; exit 1
           fi
           if [ "$MODE" = SKIP ]; then echo "A PR's FULL run already tested this tree green; nothing new to test."; exit 0; fi
           if [ "$MODE" = DOCS ]; then echo "Docs only: no file a test can read changed; nothing to test."; exit 0; fi
