@@ -305,6 +305,18 @@ def test_a_figure_with_the_sign_lost_leaves_the_secs_own_and_the_new_year_open()
     assert rows[("revenue", BEFORE[1])] == 480_000_000_000
 
 
+def test_another_line_under_the_tag_of_a_flow_that_cannot_be_negative_is_not_read():
+    # Alpha Compute's 20-F/A of August 2026: -86 and 1,014 thousand tagged as depreciation, which was 35 and 193.
+    concept = "DepreciationAndAmortisationExpense"
+    body = fx.tm_facts()
+    revenue = body["facts"]["ifrs-full"]["Revenue"]["units"]["JPY"][0]
+    body["facts"]["ifrs-full"][concept] = {"units": {"JPY": [{**revenue, "val": 35e9}]}}
+    _on_disk(_report(REVENUE, _tag(concept, "1,014,000"), _tag(concept, "86,000", "b", more='sign="-"')))
+    rows = _values(_typed(body))
+    assert ("depreciation", YEAR[1]) not in rows and rows[("depreciation", BEFORE[1])] == 350_000_000
+    assert rows[("revenue", YEAR[1])] == 500_000_000_000
+
+
 def test_one_years_slip_of_a_sign_costs_that_year_only():
     body, equity = fx.tm_facts(), "EquityAttributableToOwnersOfParent"
     ends = {"2024-03-31": 3e12, BEFORE[1]: -2e12}                    # Polestar: the older year typed with a minus
