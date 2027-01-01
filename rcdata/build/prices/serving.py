@@ -685,7 +685,8 @@ def _withdrawn_dividends(con: duckdb.DuckDBPyConnection) -> None:
 
     shortcut: a backfill's answer is taken to reach ``actions.LOOKBACK`` back like a daily one: two of them with a later
     ``--from`` and no daily run between would withdraw a row they never asked for. And Compustat's total is taken to be
-    whole: should it lack a special dividend of the day, that one is held back until Compustat has it."""
+    whole: should it lack a special dividend or a capital gains payment of the day, that one is held back until Compustat
+    has it (on 1 Jan 2027 all seven days with one row at the total and more beside it were repeats, by press reports)."""
     from . import actions
     cash = (f"SELECT * FROM _act WHERE source = '{ALPACA_ACTIONS}' AND {ACTION_KIND.format(a='_act')} = 'cash_dividend' "
             "AND rate > 0 AND ex_date IS NOT NULL AND coalesce(upper(currency), 'USD') = 'USD'")
