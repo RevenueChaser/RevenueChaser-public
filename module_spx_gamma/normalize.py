@@ -499,7 +499,7 @@ def _fetched_at(stamp):
 def normalize_snapshot(raw: dict, asof_date: str, ticker: str = TICKER, mode: str = MODE_OPEN_INTEREST) -> dict:
     asof_str = asof_date.isoformat() if isinstance(asof_date, date) else asof_date
 
-    # The as-of day's own expiry has settled whenever the rows were fetched after its 16:00 New York close, which
+    # The as-of day's own expiry has settled whenever the rows were fetched after its close in New York, which
     # the scheduled Fetch always is. Its greeks are then a series that no longer exists, and a panel reading them
     # describes a market that has gone (#452; real UW check 5 Nov 2026: Iron Butterfly IVs of 182-558 %). The
     # decision is made once here and every panel below reads this one flag; the raw day keeps the full record

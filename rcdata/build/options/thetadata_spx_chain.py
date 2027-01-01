@@ -1,5 +1,5 @@
 """``thetadata/spx_chain``: every evening, the whole SPX and SPXW option chain from ThetaData, with the 16:15 New York
-quote, the open interest with its date, our IV, delta and gamma, and the per-expiry, per-strike exposure the SPX Gamma
+quote (13:15 on a half day, #2867), the open interest with its date, our IV, delta and gamma, and the per-expiry, per-strike exposure the SPX Gamma
 board reads (ThetaData plan v3.2 step 1, claude-coordinator
 ``repos/revenuechaser/store_options/plans/2026-12-09_2117_claude-a_thetadata-adaptation-plan.md``; F36).
 
@@ -22,8 +22,9 @@ pass, SPX with SPXW missing is not a session).
 ``ibkr_spx_chain.strike_rows``, the IBKR evening's own aggregation, imported):
 
 - IV, delta and gamma are **ours** (``alpaca_chain.ours``: Black-76 on the 16:15 mid, ``F = S e^{RT}``, ``R`` 0.04, no
-  dividend, expiry 16:00 New York), gamma unsigned (``strike_rows`` gives puts their sign). Where a contract has no
-  mid, ThetaData's ``implied_vol``, ``delta`` and ``gamma`` are used (``greek_source`` says which).
+  dividend, expiry at the day's close), gamma unsigned (``strike_rows`` gives puts their sign). Where a contract has no
+  mid, ThetaData's ``implied_vol``, ``delta`` and ``gamma`` are used (``greek_source`` says which), none of them with a
+  volatility above ``IV_MAX``.
 - A contract that expires on D has expired at the 16:15 quote (SPXW at 16:00; a monthly SPX settled at the open): it
   is stored with its open interest and volume and **NULL greeks**. The board reading this chain is the next
   morning's, whose front expiry is the next one.
@@ -36,8 +37,6 @@ Terms: individual use (F38); no ThetaData row in this public repository.
 """
 from __future__ import annotations
 
-import csv
-import io
 import time
 from datetime import date, datetime, timedelta
 from datetime import time as dtime
@@ -46,7 +45,9 @@ from pathlib import Path
 import duckdb
 
 from ....core import calendar
+from ....core.config import to_float as _num
 from .. import base, thetadata
+from ..thetadata import positive as _pos, stored_rows as _csv
 from . import KIND, alpaca_chain, ibkr_spx_chain, tables
 
 NAME = "thetadata/spx_chain"
@@ -57,11 +58,12 @@ CLASSES = ("SPX", "SPXW")
 CHAIN_TABLE = "thetadata_spx_chain"
 STRIKE_TABLE = "spx_chain_expiry_strike"
 READ_FROM = dtime(17, 20)       # New York on D: after the 17:15 report (index close, greeks/eod)
-QUOTE_AT = dtime(16, 15)        # the board's rule: the 16:15 quote
+QUOTE_AFTER = timedelta(minutes=15)   # the board's rule: the 16:15 quote; 13:15 on a half day (#2867)
+IV_MAX = 5.0                    # 500 %, the upper bound of our own solver (``opd_math.implied_vol_black76``)
 #: ``(file stem, path, params)`` per class; ``{c}`` is the class and ``{d}`` the session as YYYYMMDD.
 ENDPOINTS = (
     ("quote", "option/at_time/quote", {"symbol": "{c}", "expiration": "*", "start_date": "{d}", "end_date": "{d}",
-                                       "time_of_day": f"{QUOTE_AT:%H:%M:%S}.000"}),
+                                       "time_of_day": "{at}"}),
     ("oi", "option/history/open_interest", {"symbol": "{c}", "expiration": "*", "date": "{d}"}),
     ("eod", "option/history/eod", {"symbol": "{c}", "expiration": "*", "start_date": "{d}", "end_date": "{d}"}),
     ("greeks", "option/history/greeks/eod", {"symbol": "{c}", "expiration": "*", "start_date": "{d}",
@@ -120,28 +122,23 @@ def evening_open(session: date, now: datetime | None = None) -> bool:
     return calendar.is_trading_day(session) and now >= datetime.combine(session, READ_FROM, tzinfo=calendar.NY)
 
 
+def quote_at(session: date) -> datetime:
+    """When the board reads the quote: 15 minutes after the day's close, the end of SPX's own trading."""
+    return calendar.day_close(session) + QUOTE_AFTER
+
+
 def _params(params: dict, cls: str, session: date) -> dict:
-    d = session.strftime("%Y%m%d")
-    return {k: v.format(c=cls, d=d) for k, v in params.items()}
+    d, at = session.strftime("%Y%m%d"), f"{quote_at(session):%H:%M:%S}.000"
+    return {k: v.format(c=cls, d=d, at=at) for k, v in params.items()}
 
 
-def _csv(path: Path) -> list[dict[str, str]]:
-    if not path.exists():
-        return []
-    return [r for r in csv.DictReader(io.StringIO(base.read_raw(path).decode("utf-8"))) if any(r.values())]
-
-
-def _num(v) -> float | None:
-    try:
-        x = float(v)
-    except (TypeError, ValueError):
-        return None
-    return x
-
-
-def _pos(v) -> float | None:
-    x = _num(v)
-    return x if x is not None and x > 0 else None
+def td_greeks(r: dict) -> dict:
+    """ThetaData's own ``{iv, delta, gamma}`` of a greeks row. No volatility above ``IV_MAX``: it sends 214748.365,
+    21474.84 or 10738.x for a contract it cannot solve (#2993), so such a row has none of the three."""
+    iv = _pos(r.get("implied_vol"))
+    if iv is not None and iv > IV_MAX:
+        return {"iv": None, "delta": None, "gamma": None}
+    return {"iv": iv, "delta": _num(r.get("delta")), "gamma": _num(r.get("gamma"))}
 
 
 # ── rows ──
@@ -150,7 +147,7 @@ def contract_rows(session: date, spot: float, answers: dict[str, dict[str, list[
                   classes: tuple[str, ...] = CLASSES) -> list[dict]:
     """One row per contract of ``classes``, keyed on the quote and EOD files' contracts (the whole listed chain)."""
     oi_date = oi_date_of(session)
-    quote_at = datetime.combine(session, QUOTE_AT, tzinfo=calendar.NY)
+    at = quote_at(session)
     rows = []
     for cls in classes:
         def by_key(stem: str) -> dict[tuple, dict]:
@@ -163,9 +160,9 @@ def contract_rows(session: date, spot: float, answers: dict[str, dict[str, list[
             expiry, strike = date.fromisoformat(exp[:10]), float(strike_s)
             bid, ask = _pos(q.get("bid")), _pos(q.get("ask"))
             mid = alpaca_chain.mid(bid, ask)
-            got, why = alpaca_chain.ours(spot, strike, expiry, right, mid, quote_at)
+            got, why = alpaca_chain.ours(spot, strike, expiry, right, mid, at)
             src = "ours" if got else None
-            td = {"iv": _pos(g.get("implied_vol")), "delta": _num(g.get("delta")), "gamma": _num(g.get("gamma"))}
+            td = td_greeks(g)
             if got is None and mid is None and expiry > session and td["iv"] is not None:
                 got, src = td, "thetadata"
             oi = _num(o.get("open_interest"))
