@@ -36,6 +36,7 @@ REPORT_OUT = "no data: report already filed (the stored estimate is the next qua
 
 
 #: Said beside the score where the stored row does not name the quarter it is about (#3183) or no source confirms it (#3314).
+#: It stands in the first reason, the only one the card's drawer prints (``report.py``, ``renderRuleList``).
 UNCONFIRMED = "quarter not confirmed"
 
 
@@ -88,9 +89,9 @@ def score(row: dict | None, report_out: bool = False, other_quarter: str = "", c
         score=round(raw, 1),
         available=True,
         coverage=sum(1 for v in values.values() if v is not None) / len(FIELDS),
-        reasons=[f"EPS estimate {trend['30']:+.1%} over 30 days" + (f" ({row['source']})" if row.get("source") else ""),
-                 f"30-day revisions {_count(up_30)} up / {_count(down_30)} down",
-                 *([] if confirmed else [UNCONFIRMED])],
+        reasons=[f"EPS estimate {trend['30']:+.1%} over 30 days" + (f" ({row['source']})" if row.get("source") else "")
+                 + ("" if confirmed else f", {UNCONFIRMED}"),
+                 f"30-day revisions {_count(up_30)} up / {_count(down_30)} down"],
         flags=[],
         raw_metrics=raw_metrics,
     )

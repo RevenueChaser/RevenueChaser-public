@@ -613,8 +613,9 @@ class EarningsPipeline:
         )
         wl = watchlist or set()
         import math
-        
+
         scored = []
+        to_score: dict[str, tuple] = {}   # a name past the gates: volume, open interest, premium, move; None = unknown
         stats = {"opt_vol": 0, "oi": 0, "dollar_vol": 0, "em_low": 0, "em_high": 0}
         for t in self.tickers:
             self._filter_stats["total"] += 1
@@ -676,13 +677,27 @@ class EarningsPipeline:
             self._filter_stats["passed"] += 1
             self._filter_outcome[t] = ("passed", [])
             
-            # Pre-score
+            # The pre-score needs the whole day's moves, so it is filled in below; the name keeps its place here.
+            to_score[t] = (opt_vol, None if oi_unknown else oi, dollar_opt_vol, None if em_unknown else em)
+            scored.append((t, 0.0))
+
+        # Pre-score. An unknown is not 0 (#3405). An unknown open interest is left out and the other three carry its
+        # weight. An unknown move is not left out: the terms are not on one scale (the move's log is 2.8 to 5.5 within
+        # the gates, the others start at 5.3 to 10.8), so sharing its weight out would put every name whose report is
+        # out above the same name with a 25 % move. It counts as the median known move of this run's names past the
+        # gates; with none known, all of them stay at 0 and the rest orders them.
+        known = [em for *_, em in to_score.values() if em is not None]
+        typical = statistics.median(known) if known else 0.0
+        for i, (t, _) in enumerate(scored):
+            if t not in to_score:
+                continue
+            opt_vol, oi, dollar_opt_vol, em = to_score[t]
             pre = (0.35 * math.log(1 + opt_vol) +
-                   0.30 * math.log(1 + oi) +
+                   0.30 * math.log(1 + (oi or 0)) +
                    0.20 * math.log(1 + dollar_opt_vol) +
-                   0.15 * math.log(1 + em * 10))
-            scored.append((t, round(pre, 2)))
-        
+                   0.15 * math.log(1 + (typical if em is None else em) * 10))
+            scored[i] = (t, round(pre / 0.70 if oi is None else pre, 2))
+
         # Store scores for use in _score()
         self._pre_scores = {t: s for t, s in scored}
         
