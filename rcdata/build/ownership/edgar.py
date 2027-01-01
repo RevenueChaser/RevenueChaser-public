@@ -12,7 +12,9 @@ lists the same filings with their filed dates (``read_quarter``, #561); without 
 filing at all. A day is asked once it has ended (the walk stops at the day before the run's
 as-of). A day with no index object (a weekend is never asked; EDGAR keeps the **federal** holidays, so Columbus Day
 and Veterans Day have no index although the NYSE trades) answers **403**, not 404 — see ``base.is_missing`` — and is
-marked absent (``.none``) once it is more than ``SETTLED`` old; a younger one is asked again on the next run. The
+marked absent (``.none``) once it is more than ``SETTLED`` old; a younger one is asked again on the next run. A day
+EDGAR was open is asked for ``LATE`` instead, because its index can come late: 29 December 2026's came after 30
+December's (#3407). Until it is finished it is named, on the run and in ``build_issues`` (``Feed._name_open_days``). The
 SEC's own 403 (an undeclared User-Agent, the fair-access rate) is told apart by its body and stops the run, and so
 does a stretch of ``MISSING_RUN`` missing weekdays EDGAR was open. That many of a day's filings in a row with no
 object is not a refusal by itself -- the index does list filings EDGAR has removed, and a filer's are adjacent --
@@ -59,6 +61,7 @@ from typing import NamedTuple
 import duckdb
 
 from ....core import calendar
+from ... import ops
 from .. import base, company_index
 from ..spine.stage import partitions
 from . import KIND, common, sec
@@ -72,6 +75,8 @@ INDEX_HEADER = "CIK|Company Name|Form Type|Date Filed|File Name"
 # 2026): the same five columns under another spelling.
 QUARTER_HEADER = "CIK|Company Name|Form Type|Date Filed|Filename"
 SETTLED = timedelta(days=3)
+LATE = timedelta(days=14)          # a choice, not a measurement: the one late index seen so far was a day late
+OPEN_DAY = "filing_day_open"       # the build issue of a day a newer day's index has passed (key: the day)
 FIRST_LOOKBACK = timedelta(days=3)
 DONE, MANIFEST, START = ".done", "manifest.jsonl", "start.json"
 # Beside a gap day's filings: this day was read from the quarterly index, so its ``.done`` is one that saw the
@@ -552,8 +557,7 @@ class Feed:
                 if index.answered:
                     complete += held.flush_days()
                 if index.rows is None:
-                    if as_of - day > SETTLED:
-                        streak.missing(ctx, day)
+                    if as_of - day > SETTLED and (streak.missing(ctx, day) or as_of - day > LATE):
                         held.days.append((day, {"status": 403, "url": index_url(day), "run_id": ctx.run_id,
                                                 "closed": calendar.is_federal_holiday(day)}))
                     day -= timedelta(days=1)
@@ -644,6 +648,22 @@ class Feed:
         complete += self._release(ctx, pacer, held)
         ctx.notes.append(f"{fetched} filings fetched")
         return complete, partial, bool(open_days)
+
+    def _name_open_days(self, ctx: base.RunContext, as_of: date, complete: set[date]) -> None:
+        """Name each day EDGAR was open that is not finished although a newer day's index is there (#3407): a note on
+        the run, and one ``build_issues`` row a day that stays open until the day is finished or written off. Looks
+        back ``LATE``; an older day keeps the row it has."""
+        def finished(day: date) -> bool:
+            return day in complete or self.walked(day)
+
+        kept = kept_index_days()
+        last = min(kept[-1], as_of) - timedelta(days=1) if kept else date.min
+        found = [(OPEN_DAY, day.isoformat(), "its index is in, its filings are not all" if index_path(day).exists()
+                  else "EDGAR gave no daily index for it")
+                 for day in base.open_weekdays(max(self.start_day(as_of), as_of - LATE), last) if not finished(day)]
+        ctx.notes += [f"{day}: not finished although a newer day's index is there: {why}" for _, day, why in found]
+        ops.sync_issues(self.name, (OPEN_DAY,), found, run_id=ctx.run_id,
+                        keep=lambda _, day: not finished(date.fromisoformat(day)))
 
     def _release(self, ctx: base.RunContext, pacer: sec.Pacer, held: _Held) -> list[date]:
         """Write what is still held at the end of a walk. Nothing the archive answered came after it, so each path
@@ -813,6 +833,7 @@ class Feed:
         complete, partial, more = self.walk(ctx, self.start_day(as_of), as_of - timedelta(days=1), as_of,
                                             self.budget_s)
         ctx.pending[self.name] = {"complete": complete, "more": more}
+        self._name_open_days(ctx, as_of, set(complete))
         return [self.day_dir(d) for d in complete + partial]
 
     def backfill(self, ctx: base.RunContext, start: date | None, end: date) -> None:

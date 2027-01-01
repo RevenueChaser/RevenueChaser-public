@@ -183,6 +183,7 @@ def test_a_count_stays_good_until_any_sec_reading_file_changes(sec_pr):
     count = _count(sec_pr(FACTS, "f = 2\n"))
     sec_pr("docs/a.md", "text\n")
     assert _live(count)["live"] == "pass"
+    assert _live(f"> {count}")["live"] == "pass" and _live(f"<!-- {count} -->")["live"] == "fail"      # read as the others are
     # Main changes another one and the pull request takes it in: its own diff is still facts.py, as it was counted.
     sec_pr("rcdata/build/fundamentals/own_xbrl.py", "o = 2\n")
     sec_pr(FACTS, "f = 1\n")

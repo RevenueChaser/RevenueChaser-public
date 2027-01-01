@@ -18,7 +18,9 @@ GOOD = "Design check: impeccable + refactoring-ui + financial-ui, 5 found, 4 fix
     (SCREEN, True),
     ("v2/web/src/earnings/EarningsScreen.tsx", True),
     ("v2/web/src/components/components.css", True),
-    (mod.PHONE + "EarningsScreen.kt", True),
+    (mod.PHONE + "ui/EarningsScreen.kt", True),
+    (mod.PHONE + "MainActivity.kt", True),
+    (mod.PHONE + "update/UpdateBanner.kt", True),
     ("v2/web/src/earnings/EarningsScreen.test.tsx", False),
     ("v2/web/src/earnings/data.ts", False),
     ("v2/web/src/earnings/earnings.sample.json", False),
@@ -31,8 +33,10 @@ def test_which_files_draw_a_screen(path, counts):
     assert mod.draws(path) is counts
 
 
-def test_the_phones_screens_are_where_the_gate_looks():
-    assert list((_REPO / mod.PHONE).glob("*Screen.kt"))
+def test_every_file_that_draws_on_the_phone_is_judged():
+    drawing = [path.relative_to(_REPO).as_posix() for path in (_REPO / "v2/android/app/src/main").rglob("*.kt")
+               if "@Composable" in path.read_text(encoding="utf-8")]
+    assert drawing and [path for path in drawing if not mod.draws(path)] == []
 
 
 @pytest.mark.parametrize("body, says", [
@@ -77,6 +81,11 @@ def test_main_reads_the_diff_and_fails_closed(tmp_path, monkeypatch):
         return out.read_text(encoding="utf-8")
 
     assert said("base", GOOD).splitlines() == ["design=pass", f"design_note={GOOD.split(': ', 1)[1]}"]
+    assert said("base", "").startswith("design=fail\n")
+    subprocess.run([*git, "branch", "-f", "base"], check=True)
+    Path("v2/web/src/caf\u00e9.css").write_text(".b {}\n", encoding="utf-8")       # git puts such a name in quotes
+    subprocess.run([*git, "add", "-A", "v2"], check=True)
+    subprocess.run([*git, "commit", "-q", "-m", "another"], check=True)
     assert said("base", "").startswith("design=fail\n")
     assert said("no-such-ref", GOOD).startswith("design=fail\n")
 
