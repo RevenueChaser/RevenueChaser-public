@@ -224,6 +224,9 @@ def test_the_quarter_before_does_not_hold_the_card(monkeypatch):
         return _event([day, *PAGE])
     assert _is(event()) == (date(2026, 12, 14), "AMC", "out") and "accepted on 2026-12-14 at 17:17" in event()["day_note"]
     assert _is(event(awaited=None)) == (day, "AMC", ""), "no calendar says which period it awaits"
+    nothing = {"accepted": [LAST_QUARTER, old], "filed": filed[:1]}
+    assert _is(event(**nothing, second=date(2027, 1, 6))) == (day, "AMC", "unconfirmed"), "nothing came since"
+    assert _is(event(**nothing, results=[date(2026, 11, 4), date(2026, 12, 22)])) == (day, "AMC", ""), "a result is stored since"
 
 
 def test_an_early_8k_does_not_say_that_the_report_is_out(monkeypatch):

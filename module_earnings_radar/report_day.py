@@ -118,10 +118,11 @@ def decide(day: date, session: str | None, seen: Evidence, today: date, source: 
     if not seen.accepted or seen.periodic or seen.listed is None or seen.listed <= after:
         return None
     none = f"{named} No 8-K with results, no 10-Q or 10-K and no result is stored since, so nothing says that this report is out."
-    if early:
-        if any(r > last for r in seen.results):
+    set_aside = any(other_quarters(on) for on in (*(a.date() for a in seen.accepted), *seen.results) if on >= day - timedelta(days=SAME_REPORT_DAYS))
+    if early or set_aside:             # an old sign says too little, so a result or paper beside it counts, and a second calendar does not
+        if any(r > last for r in seen.results) or any(own for _, own in seen.papers):
             return None
-        return Decided(day, session, UNCONFIRMED, f"{none} The 8-K with results of {early} can be an early estimate.")
+        return Decided(day, session, UNCONFIRMED, f"{none} The 8-K with results of {early} can be an early estimate." if early else none)
     if seen.later and today <= seen.later[0] <= day + timedelta(days=SAME_REPORT_DAYS):
         return Decided(*seen.later, COMING, f"{none} The second calendar names {seen.later[0]}.")
     return Decided(day, session, UNCONFIRMED, none)
