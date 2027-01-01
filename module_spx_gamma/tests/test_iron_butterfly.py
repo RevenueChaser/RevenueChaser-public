@@ -200,3 +200,16 @@ def test_a_pin_off_the_chain_centres_on_the_strike_nearest_the_pin():
         "option_chain": normalize_option_chain(chain),
     })
     assert p["center_strike"] == 7850.0
+
+
+def test_the_centre_is_a_strike_with_a_call_and_a_put():
+    """#3402: a strike of one side alone took the centre, and the other sold leg came from the next strike."""
+    chain = normalize_option_chain(_chain_dict([(7750.0, 6.0), (7800.0, 20.0), (7850.0, 5.0), (7900.0, 2.0)]))
+    p = ib.build_iron_butterfly({
+        "current_level": 7810.0,
+        "expected_move": {"points": 36.87, "iv_used": 0.076},
+        "prediction": {"active_pin": 7805.0},
+        "option_chain": [r for r in chain if (r["strike"], r["type"]) != (7800.0, "C")],
+    })
+    assert p["center_strike"] == 7850.0
+    assert {leg["strike"] for leg in p["legs"] if leg["action"] == "SELL"} == {7850.0}
