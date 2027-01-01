@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from revenuechaser.rcdata import serving_versions
+from revenuechaser.rcdata import serving, serving_versions
 from revenuechaser.scripts import shrinks_gate as mod
 
 _REPO = Path(__file__).resolve().parents[2]
@@ -34,6 +34,12 @@ def test_which_files_build_a_store(path, counts):
     (GOOD, "pass"),
     ("text\n\n- **Shrinks:** `fund_debt_holding 55619 -> 42531`\r\nmore", "pass"),
     (f"{GOOD}\nShrinks: my_universe 900 -> 700", "pass"),
+    (f"{GOOD}.", "pass"),
+    ("Shrinks: fund_holding 1,000 -> 990", "pass"),                 # the swap lets 1 % go without an entry
+    ("Shrinks: fund_holding 1,000 -> 989", "fail"),
+    (f"{GOOD}, fund_holding 900 -> 700", "fail"),                   # a second table on the line is not read
+    ("Shrinks: my_universe 900 -> 700 and fund_holding 900 \u2192 700", "fail"),
+    ("Shrinks: fund_debt_holding 55.6k -> 42.5k", "fail"),
     ("Shrinks: none - old and new code over the same Parquet, every table has the same count", "pass"),
     ("Shrinks: none", "fail"),
     ("Shrinks: none - TBD", "fail"),
@@ -56,6 +62,10 @@ def test_what_the_body_must_say(body, says):
 def test_a_named_table_needs_an_entry_that_lets_this_drop_through(entry):
     said = mod.verdict([BUILD], GOOD, {**CODE, "PLANNED_SHRINKS": (entry,)})
     assert said["shrinks"] == "fail" and "PLANNED_SHRINKS" in said["note"] and "fund_debt_holding" in said["note"]
+
+
+def test_the_drop_that_needs_no_entry_is_the_one_the_swap_lets_go():
+    assert mod.MAX_SHRINK == serving.MAX_SHRINK
 
 
 def test_no_build_file_is_skipped_and_a_long_list_is_cut():

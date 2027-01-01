@@ -522,6 +522,49 @@ def test_3510_a_second_planned_shrink_of_the_same_table_has_its_own_entry(monkey
     assert _rows() == 5
 
 
+def test_3510_a_drop_that_lands_below_its_range_by_hand_uses_the_entry_up(monkeypatch):
+    """The count in the entry was too high, so the build was let through by hand; a later loss may not use it."""
+    _build_t(20)
+    _plan(monkeypatch, ("market", "t", V, 9, 11))
+    _build_t(5, allow_shrink=("t",))
+    _build_t(19)
+    with pytest.raises(serving.SwapRefused, match="shrinks from 19 to 10"):
+        _build_t(10)
+
+
+def test_3510_one_build_that_lands_two_drops_of_a_table_uses_both_entries_up(monkeypatch):
+    _build_t(20)
+    _plan(monkeypatch, ("market", "t", V, 9, 11), ("market", "t", V, 4, 6))
+    _build_t(5)
+    _build_t(19)
+    with pytest.raises(serving.SwapRefused, match="shrinks from 19 to 10"):
+        _build_t(10)
+
+
+def test_3510_a_change_that_is_reverted_and_lands_again_passes_again(monkeypatch):
+    """The revert takes the entry out of the code and its build brings the rows back."""
+    _build_t(10)
+    _plan(monkeypatch, ("market", "t", V, 4, 6))
+    _build_t(5)
+    _plan(monkeypatch)
+    _build_t(10)
+    _plan(monkeypatch, ("market", "t", V, 4, 6))
+    _build_t(5)
+    assert _rows() == 5
+
+
+def test_3510_the_refusal_says_that_the_entry_is_closed(monkeypatch):
+    _build_t(10)
+    _plan(monkeypatch, ("market", "t", V, 4, 6))
+    _build_t(5)
+    _build_t(9)
+    with pytest.raises(serving.SwapRefused, match="PLANNED_SHRINKS entry is used up or older than the live file"):
+        _build_t(5)
+    with pytest.raises(serving.SwapRefused) as other:
+        _build_t(3)
+    assert "PLANNED_SHRINKS" not in str(other.value)
+
+
 @pytest.mark.parametrize("entry", [("market", "u", V, 4, 6), ("spine", "t", V, 4, 6)])
 def test_3510_the_entry_of_another_table_or_store_does_not_cover_this_one(monkeypatch, entry):
     _build_t(10)
@@ -570,10 +613,10 @@ def test_3510_a_live_file_without_a_readable_version_opens_no_entry(monkeypatch)
         _build_t(5)
 
 
-def test_3510_each_entry_in_code_can_be_met():
+def test_3510_each_entry_in_code_can_be_met_and_is_narrow():
     for kind, table, version, low, high in serving.PLANNED_SHRINKS:
         assert version <= serving.SERVING_SCHEMA_VERSION[kind], f"{table}: no build reaches version {version}"
-        assert 1 <= low <= high, f"{table}: {low} to {high} is no range"
+        assert 1 <= low <= high <= low * 1.05, f"{table}: {low} to {high} is no range, or wider than 5 %"
 
 
 def _build_window(days: list[str], rows_per: int = 10, **swap_kw) -> None:
