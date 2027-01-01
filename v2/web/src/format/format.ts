@@ -191,12 +191,13 @@ export function asofText(asof: string | null, nowMs: number): string {
 }
 
 /** `source · as of 23:36 · 44m ago · build 1f2c9ab` — contract §7, in that exact order; a day-only as-of prints
- * `as of 10 Dec · 1d ago`, one nobody knows says so once. */
-export function footerLine(spec: { source: string; asof: string | null; nowMs: number; build: string }): string {
+ * `as of 10 Dec · 1d ago`, one nobody knows says so once. `dated` is for a run of days ago, whose clock time alone says
+ * nothing: `as of 27 Dec 22:15 · 4d ago` (#3452). */
+export function footerLine(spec: { source: string; asof: string | null; nowMs: number; build: string; dated?: boolean }): string {
   const ms = parseAsof(spec.asof);
   return [
     spec.source,
-    `as of ${asofText(spec.asof, spec.nowMs)}`,
+    `as of ${spec.dated === true && spec.asof !== null ? asofWords(spec.asof) : asofText(spec.asof, spec.nowMs)}`,
     ...(ms === null ? [] : [age(ms, spec.nowMs)]),
     spec.build,
   ].join(' · ');

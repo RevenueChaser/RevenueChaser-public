@@ -73,7 +73,8 @@ describe('the board', () => {
     const { container } = open();
     await drawn(container);
     expect(container.querySelector('[data-rc="rel-sub"]')?.textContent).toBe(
-      'Business similarity from 10-K Item 1 / 20-F Item 4 — not price, not supply chainLast sync: Sunday, December 20, 2026 21:20 UTC');
+      'Business similarity from 10-K Item 1 / 20-F Item 4 — not price, not supply chainLast sync: 20 Dec 2026 22:20 Amsterdam');
+    expect(container.querySelector('[data-rc="panel-footer"]')?.textContent).toContain(' · as of 20 Dec 22:20 · 2d ago · ');
     const help = container.querySelector('[data-rc="rel-help"]') as HTMLDetailsElement;
     expect(help.open).toBe(false);
     expect(help.textContent).toBe(`What am I looking at?${sample.head.help}`);
