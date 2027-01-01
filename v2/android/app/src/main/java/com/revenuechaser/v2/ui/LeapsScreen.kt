@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.revenuechaser.v2.repo.Door
+import com.revenuechaser.v2.repo.Fetch
 import com.revenuechaser.v2.repo.Lane
 import com.revenuechaser.v2.repo.Repository
 import com.revenuechaser.v2.repo.Snapshot
@@ -78,9 +79,11 @@ class LeapsState(private val door: Door, private val repo: Repository) {
         picked.value = asked
         val got = withContext(Dispatchers.IO) {
             runCatching {
-                val (code, body) = door.getText(leapsPath(day))
-                check(code in 200..299) { runCatching { leapsReason(json.parseToJsonElement(body) as JsonObject) }.getOrNull() ?: "HTTP $code" }
-                parseLeaps(body.encodeToByteArray()).session?.takeIf { it.date == day } ?: error("it is not stored")
+                when (val read = door.get(leapsPath(day), null)) {
+                    is Fetch.Fresh -> parseLeaps(read.body).session?.takeIf { it.date == day } ?: error("it is not stored")
+                    is Fetch.Failed -> error(read.said?.removeSuffix(".") ?: read.detail)
+                    Fetch.NotModified -> error("HTTP 304")
+                }
             }
         }
         // Another day was picked meanwhile: that one reads its own.

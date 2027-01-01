@@ -1,9 +1,19 @@
 package com.revenuechaser.v2.ui
 
+import kotlinx.serialization.DeserializationStrategy
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.encoding.CompositeDecoder
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.decodeStructure
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.json.intOrNull
 import kotlin.math.abs
 
@@ -59,7 +69,9 @@ class LeapsName(of: List<LeapsContract>) : LeapsRow(of[0].t, "", of[0].prod, "",
 
 class LeapsDay(val date: String, val label: String)
 /** One session as the board stores it. */
-class LeapsSession(o: JsonObject) {
+class LeapsSession(
+    o: JsonObject, val rows: List<LeapsContract> = o.objects("rows").map(::LeapsContract), val prints: List<LeapsPrint> = o.objects("prints").map(::LeapsPrint),
+) {
     val date = o.str("session") ?: ""
     val source = o.str("source") ?: ""
     val sourceLine = o.str("source_line") ?: ""
@@ -69,8 +81,6 @@ class LeapsSession(o: JsonObject) {
     val collecting = o.truthy("collecting")
     val tested = o.truthy("tested")
     val days = o.objects("sessions").map { LeapsDay(it.str("date") ?: "", it.str("label") ?: "") }
-    val rows = o.objects("rows").map(::LeapsContract)
-    val prints = o.objects("prints").map(::LeapsPrint)
     val floors = o.arr("print_floors").mapNotNull { numOf(it)?.toInt() }
     val floor = o.num("print_default")?.toInt() ?: 0
     /** Only Unusual Whales gave a premium and the side of a trade; the evening reads have neither. */
@@ -82,10 +92,49 @@ class LeapsAnswer(val session: LeapsSession?, val message: String, val hint: Str
 /** Why the dashboard gave no rows, in its own words (`app/dashboard.py` `_store_locked`): the reason and what to do about it. */
 fun leapsReason(o: JsonObject): String? = listOfNotNull(o.str("message") ?: o.str("error"), o.str("remedy")).joinToString(" ").removeSuffix(".").ifEmpty { null }
 
-fun parseLeaps(body: ByteArray): LeapsAnswer {
-    val o = json.parseToJsonElement(body.decodeToString()) as JsonObject
-    check(o.truthy("ok") && "session" in o) { leapsReason(o) ?: "the answer is not readable" }
-    return LeapsAnswer(if (o.str("session") == null) null else LeapsSession(o), o.str("message") ?: "", o.str("hint") ?: "", o.texts("help").joinToString("\n\n"))
+@OptIn(ExperimentalSerializationApi::class)
+fun parseLeaps(body: ByteArray): LeapsAnswer = json.decodeFromStream(AnswerReader, body.inputStream())
+
+/** An answer without a tree of the whole: that of 47,366 contracts filled a phone's memory (#3499). */
+private object AnswerReader : DeserializationStrategy<LeapsAnswer> {
+    override val descriptor = MapSerializer(String.serializer(), JsonElement.serializer()).descriptor
+    override fun deserialize(decoder: Decoder): LeapsAnswer {
+        val rest = mutableMapOf<String, JsonElement>()
+        var rows = emptyList<LeapsContract>()
+        var prints = emptyList<LeapsPrint>()
+        decoder.decodeStructure(descriptor) {
+            while (true) {
+                val at = decodeElementIndex(descriptor)
+                if (at == CompositeDecoder.DECODE_DONE) break
+                val key = decodeStringElement(descriptor, at)
+                val value = decodeElementIndex(descriptor)
+                when (key) {
+                    "rows" -> rows = decodeSerializableElement(descriptor, value, RowReader(::LeapsContract))
+                    "prints" -> prints = decodeSerializableElement(descriptor, value, RowReader(::LeapsPrint))
+                    else -> rest[key] = decodeSerializableElement(descriptor, value, JsonElement.serializer())
+                }
+            }
+        }
+        val o = JsonObject(rest)
+        check(o.truthy("ok") && "session" in o) { leapsReason(o) ?: "the answer is not readable" }
+        return LeapsAnswer(if (o.str("session") == null) null else LeapsSession(o, rows, prints), o.str("message") ?: "", o.str("hint") ?: "", o.texts("help").joinToString("\n\n"))
+    }
+}
+/** A list read a row at a time: a row's own tree is gone once the row is made. */
+private class RowReader<T>(private val row: (JsonObject) -> T) : DeserializationStrategy<List<T>> {
+    override val descriptor = ListSerializer(JsonElement.serializer()).descriptor
+    override fun deserialize(decoder: Decoder): List<T> {
+        val rows = ArrayList<T>()
+        decoder.decodeStructure(descriptor) {
+            while (true) {
+                val at = decodeElementIndex(descriptor)
+                if (at == CompositeDecoder.DECODE_DONE) break
+                val one = decodeSerializableElement(descriptor, at, JsonElement.serializer())
+                if (one is JsonObject) rows += row(one)
+            }
+        }
+        return rows
+    }
 }
 
 // ── v1's number forms; a missing value is v2's dash ──
@@ -227,25 +276,30 @@ fun leapsListed(d: LeapsSession, p: LeapsPlace, lists: List<WatchList>): LeapsLi
 // ── a row as a card ──
 
 class LeapsFigure(val label: String, val text: String, val under: String? = null)
-/** [why] stands where a contract has no [share]; [more] opens under the card; [values] is what a sort reads. */
+/** [why] stands where a contract has no [share]; [more] opens under the card. */
 class LeapsCard(
-    val id: String, val symbol: String, val con: String, val figures: List<LeapsFigure>, private val values: Map<String, Any?>,
+    val id: String, val symbol: String, val con: String, val figures: List<LeapsFigure>,
     val share: Double? = null, val why: LeapsWhy? = null, val flags: List<Pair<String, Boolean>> = emptyList(), val sides: String? = null, val more: List<String> = emptyList(),
-) {
-    fun value(key: String) = values[key]
-}
+)
 
 private val AT = mapOf("ask" to "At ask", "bid" to "At bid", "mid" to "Mid")
+private val LeapsPrint.tag get() = AT[at] ?: "No side"
+private val LeapsContract.interest get() = if (matched && next != null) next else oi
+
+/** What a sort by [key] reads of a row. */
+private fun leapsValue(d: LeapsSession, r: LeapsRow, key: String): Any? = when (r) {
+    is LeapsPrint -> when (key) { "t" -> r.t; "prem" -> r.prem; "at" -> r.tag; "time" -> r.time; "size" -> r.size; "iv" -> r.iv; else -> null }
+    is LeapsName -> when (key) { "t" -> r.t; "prem" -> r.prem.takeIf { d.uw }; "vol" -> r.vol; "chg" -> r.chg; "n" -> r.n.toDouble(); else -> null }
+    is LeapsContract -> when (key) {
+        "t" -> r.t; "prem" -> r.prem; "share" -> r.share; "vol" -> r.vol; "oi" -> r.interest; "chg" -> r.chg; "ask" -> r.ask; "bid" -> r.bid; "multi" -> r.multi; else -> null
+    }
+}
 
 fun leapsCard(d: LeapsSession, r: LeapsRow, i: Int): LeapsCard = when (r) {
-    is LeapsPrint -> {
-        val at = AT[r.at] ?: "No side"
-        LeapsCard(
-            "print-$i", r.t, r.con,
-            listOf(LeapsFigure("Premium", leapsMoney(r.prem)), LeapsFigure("Side (estimate)", at), LeapsFigure("Time (NY)", r.time ?: DASH), LeapsFigure("Size", whole(r.size)), LeapsFigure("IV", pct(r.iv))),
-            mapOf("t" to r.t, "prem" to r.prem, "at" to at, "time" to r.time, "size" to r.size, "iv" to r.iv),
-        )
-    }
+    is LeapsPrint -> LeapsCard(
+        "print-$i", r.t, r.con,
+        listOf(LeapsFigure("Premium", leapsMoney(r.prem)), LeapsFigure("Side (estimate)", r.tag), LeapsFigure("Time (NY)", r.time ?: DASH), LeapsFigure("Size", whole(r.size)), LeapsFigure("IV", pct(r.iv))),
+    )
     is LeapsName -> {
         val prem = r.prem.takeIf { d.uw }
         val (calls, puts) = if (d.uw) leapsMoney(r.prems.first) to leapsMoney(r.prems.second) else whole(r.vols.first) to whole(r.vols.second)
@@ -255,20 +309,17 @@ fun leapsCard(d: LeapsSession, r: LeapsRow, i: Int): LeapsCard = when (r) {
                 LeapsFigure("Premium", leapsMoney(prem)), LeapsFigure("Volume", whole(r.vol)),
                 LeapsFigure("Open int. change", r.chg?.let(::leapsSigned) ?: DASH, "${r.reads} of ${r.n} read"), LeapsFigure("Contracts", "${r.n}"),
             ),
-            mapOf("t" to r.t, "prem" to prem, "vol" to r.vol, "chg" to r.chg, "n" to r.n.toDouble()),
             flags = listOfNotNull(if (r.out > 0) "Beyond ±1 × ${r.out}" to true else null, if (r.roll > 0) "Possible roll × ${r.roll}" to false else null),
             sides = "Calls $calls · Puts $puts",
         )
     }
     is LeapsContract -> {
-        val oi = if (r.matched && r.next != null) r.next else r.oi
         val move = if (r.matched && r.chg != null) leapsSigned(r.chg) else if (r.st == "pending") (if (d.uw) "next morning" else "next evening") else "?"
         val why = leapsWhy(r, d.source)
         LeapsCard(
             r.sym.ifEmpty { "row-$i" }, r.t, r.con,
-            listOf(LeapsFigure("Premium", leapsMoney(r.prem)), LeapsFigure("Volume", whole(r.vol)), LeapsFigure("Open int.", whole(oi), move)) +
+            listOf(LeapsFigure("Premium", leapsMoney(r.prem)), LeapsFigure("Volume", whole(r.vol)), LeapsFigure("Open int.", whole(r.interest), move)) +
                 if (d.uw) listOf(LeapsFigure("At ask", pct(r.ask)), LeapsFigure("At bid", pct(r.bid)), LeapsFigure("Multi-leg", pct(r.multi))) else emptyList(),
-            mapOf("t" to r.t, "prem" to r.prem, "share" to r.share, "vol" to r.vol, "oi" to oi, "chg" to r.chg, "ask" to r.ask, "bid" to r.bid, "multi" to r.multi),
             share = r.share.takeIf { why == null }, why = why,
             flags = listOfNotNull(if (r.out) "Beyond ±1" to true else null, r.roll?.let { "Possible roll ↔ $it" to false }),
             more = listOfNotNull(why?.long, "Open interest before: ${whole(r.oi)}"),
@@ -296,5 +347,11 @@ fun leapsColumns(d: LeapsSession, tab: String): List<ScreenColumn> {
 fun leapsSort(d: LeapsSession, tab: String, asked: Sort?): Sort =
     asked?.takeIf { a -> leapsColumns(d, tab).any { it.key == a.key } } ?: Sort(if (tab == "Prints" || d.uw) "prem" else "vol", true)
 
-fun leapsCards(d: LeapsSession, l: LeapsListed, sort: Sort): List<LeapsCard> =
-    l.rows.mapIndexed { i, r -> leapsCard(d, r, i) }.sortedWith { a, b -> compareValues(a.value(sort.key), b.value(sort.key), sort.desc) }
+/** A card is made when it is asked for: the screen shows a few of some 40,000 (#3499). */
+fun leapsCards(d: LeapsSession, l: LeapsListed, sort: Sort): List<LeapsCard> {
+    val order = l.rows.indices.sortedWith { a, b -> compareValues(leapsValue(d, l.rows[a], sort.key), leapsValue(d, l.rows[b], sort.key), sort.desc) }
+    return object : AbstractList<LeapsCard>() {
+        override val size get() = order.size
+        override fun get(index: Int) = order[index].let { leapsCard(d, l.rows[it], it) }
+    }
+}

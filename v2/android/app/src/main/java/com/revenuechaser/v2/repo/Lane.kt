@@ -24,7 +24,6 @@ class Lane<T>(private val parse: (ByteArray) -> T?) {
                     // A body that does not parse (the cached one, say) leaves the read going for the checked one (main 4c4bd196).
                     try {
                         val out = withContext(Dispatchers.Default) { parse(s.body) }
-                        parsedFrom = s.body
                         parsedTo = out
                         parsed.value = out
                     } catch (e: CancellationException) {
@@ -34,6 +33,8 @@ class Lane<T>(private val parse: (ByteArray) -> T?) {
                         return@collect
                     }
                 }
+                // The same bytes read again: the older copy goes.
+                if (s.body != null) parsedFrom = s.body
                 snapshot.value = s
             }
         } catch (e: CancellationException) {
