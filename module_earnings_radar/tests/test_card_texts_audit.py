@@ -24,7 +24,7 @@ def _quarters(margins, **newest) -> list[dict]:
 @pytest.mark.parametrize("cluster, rows, first", [
     # growth of 225 % beside a margin that fell 11.6 points: the margin set the score
     ("C1_saas", _quarters([-0.237] * 4 + [-0.121] * 4, revenue=3.25e9), "GAAP op. margin -23.7% vs YoY -12.1%"),
-    ("C2_hardware", _quarters([0.12] * 8, inventory=1.6e9), "inventory is 160% of the quarter's revenue"),
+    ("C2_hardware", _quarters([0.12] * 8, inventory=2.4e9), "inventory is 60% of the year's revenue"),
     ("other", _quarters([0.05] * 8, revenue=0.7e9), "revenue down 30%"),
 ])
 def test_a_negative_r3_score_shows_what_took_the_points(cluster, rows, first):

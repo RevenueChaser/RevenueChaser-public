@@ -1,5 +1,8 @@
 """Rule 4: Options volatility edge — direction-free, 0% composite weight.
 
+The page shows the figures behind it and neither the score nor the choice: no test showed
+that they help (avo, 31 Dec 2026). Both stay in the daily record, so they can be tested one day.
+
 Answers one question for ``select_action``: given a directional read, should
 the vehicle be **options** (OPTIONS_BULL/BEAR) or **shares / defined risk**
 (SHARES_BULL/BEAR)? A high edge means "options are a favourable instrument
@@ -258,7 +261,7 @@ def score(options_data: dict = None) -> RuleResult:
 
     return RuleResult(
         score=round(score_val, 1), available=True, coverage=coverage,
-        reasons=reasons if reasons else ["neutral volatility edge"],
+        reasons=reasons if reasons else ["nothing unusual in the option figures"],
         raw_metrics={
             "expected_move_pct": em, "implied_volatility": iv,
             "realized_volatility": rv,

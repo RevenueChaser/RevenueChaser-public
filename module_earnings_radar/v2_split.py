@@ -352,7 +352,7 @@ def _revenue(v) -> str:
 def _tiles(d: dict) -> list[dict]:
     """``renderDecision``: the three cards."""
     act, bias, conf = d["action"] or "—", d["bias"] or "—", d["confidence"]
-    act_tone = ("pos" if act.startswith(("OPTIONS_BULL", "SHARES_BULL")) else "neg" if act.startswith(("OPTIONS_BEAR", "SHARES_BEAR"))
+    act_tone = ("pos" if act.startswith("TRADE_BULL") else "neg" if act.startswith("TRADE_BEAR")
                 else "amber" if act.startswith("WATCH") else "muted")
     bias_tone = "pos" if bias.startswith("BULL") else "neg" if bias.startswith("BEAR") else "muted"
     grade = {"value": "N/A", "tone": "muted", "note": "—"}
@@ -400,10 +400,10 @@ def _rules(d: dict) -> list[dict]:
 
 
 def _radar(d: dict) -> list[dict]:
-    """``renderRuleWeb``: an axis per rule that returned data, -1 to +1. R5 is a tag and R6 a warning: they stand at 0."""
+    """``renderRuleWeb``: an axis per rule that returned data, -1 to +1. R5 is a tag and R6 a warning: they stand at 0. R4 has no score."""
     by = {r["r"]: r for r in d["rules"] if not r["no_data"]}
     axes = []
-    for key in ("R2", "R3", "R4", "R5", "R6", "R7", "R8"):
+    for key in ("R2", "R3", "R5", "R6", "R7", "R8"):
         if key in by:
             score = by[key]["score"] or 0
             axes.append({"label": f"{key} {'tag' if key == 'R5' else _signed(score)}", "v": 0 if key in ("R5", "R6") else max(-1, min(1, score / 100))})

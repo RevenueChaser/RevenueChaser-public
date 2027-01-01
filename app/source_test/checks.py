@@ -35,6 +35,7 @@ LEAST = 30                     # fewer compared rows are not judged
 LEAD = 5.0                     # points a source must be ahead of the first one to be called closer: one row of 65 is 1.5
 EXIT_FAILED, EXIT_NOT_RUN = 1, 3
 NOT_RUN = "not run: the store was busy"
+NO_ANSWER = "not run: the dashboard did not answer"
 
 
 class Source(NamedTuple):
@@ -83,6 +84,11 @@ def _snapshot(table: str) -> str:
     return _newest(f"wrds/{table}", "snapshot")
 
 
+def _snapshot_day(table: str) -> str:
+    """The day of the snapshot ``_snapshot`` reads."""
+    return _snapshot(table).split("snapshot=")[1][:10]
+
+
 def _day(con, sql: str) -> dict:
     """The day the compared rows are of, for a source that can stop: a run of today over old rows is not today's result."""
     day = con.execute(sql).fetchone()[0]
@@ -97,7 +103,7 @@ def _companies(con) -> int:
     if not asked:
         raise NoInput("my_universe")
     con.execute("CREATE OR REPLACE TEMP TABLE ids (ticker TEXT, cik TEXT)")
-    con.executemany("INSERT INTO ids VALUES (?, ?)", [(norm_ticker(t), cik) for cik, names in asked.items() for t in names])
+    con.executemany("INSERT INTO ids VALUES (?, ?)", sorted({(norm_ticker(t), cik) for cik, names in asked.items() for t in names}))
     return len(asked)
 
 
@@ -114,10 +120,11 @@ ROUND_DAYS = 14                # an answer older than this is not today's estima
 
 
 def _estimates(con) -> dict:
-    """The quarter Yahoo calls current, at both, its end at most 15 days apart. ``equal``: to four decimals, with the same
+    """The quarter Yahoo calls current, at all three, its end at most 15 days apart. TradingView names the quarter reported last,
+    so its estimate is of the one that ends 60 to 120 days later; in dollars only. ``equal``: to four decimals, with the same
     number of analysts, which two feeds of their own would not be. A round takes days, so each company's newest answer counts."""
     of = _companies(con)
-    con.execute(f"""CREATE TEMP TABLE av AS SELECT i.cik, a.period_end, a.eps_estimate_average AS v, a.eps_estimate_analyst_count AS n, a.as_of
+    con.execute(f"""CREATE TEMP TABLE av AS SELECT i.cik, ticker, a.period_end, a.eps_estimate_average AS v, a.eps_estimate_analyst_count AS n, a.as_of
         FROM (SELECT * FROM {_parquet('alphavantage/earnings_estimates/day=*/*.parquet')} WHERE as_of > current_date - {ROUND_DAYS}
               QUALIFY dense_rank() OVER (PARTITION BY ticker ORDER BY as_of DESC) = 1) a JOIN ids i USING (ticker)
         WHERE a.horizon = 'fiscal quarter' AND a.eps_estimate_average IS NOT NULL AND a.period_end > current_date - 100""")
@@ -126,13 +133,23 @@ def _estimates(con) -> dict:
             FROM {_parquet('yfinance/estimates/date=*/*.parquet')} WHERE period = '0q' AND source_as_of > current_date - {ROUND_DAYS}
             QUALIFY row_number() OVER (PARTITION BY cik ORDER BY source_as_of DESC, fetched_at DESC) = 1)
         WHERE v IS NOT NULL AND cik IN (SELECT cik FROM ids)""")
-    con.execute("""CREATE TEMP TABLE pair AS SELECT av.v AS x, ya.v AS y, av.n = ya.n AS analysts FROM ya JOIN av USING (cik)
+    con.execute("""CREATE TEMP TABLE pair AS SELECT cik, av.ticker, ya.ends, av.v AS x, ya.v AS y, av.n = ya.n AS analysts FROM ya JOIN av USING (cik)
         WHERE abs(date_diff('day', av.period_end, ya.ends)) <= 15
         QUALIFY row_number() OVER (PARTITION BY cik ORDER BY abs(date_diff('day', av.period_end, ya.ends)), av.as_of DESC, av.v) = 1""")
-    return {"Alpha Vantage": {"has": _count(con, "SELECT count(DISTINCT cik) FROM av"), "of": of},
-            "Yahoo": {"has": _count(con, "SELECT count(*) FROM ya"), "of": of,
-                      **_pairs(con, "SELECT count(*), count(*) FILTER (WHERE round(abs(x - y), 6) <= 0.01) FROM pair"),
-                      "equal": _count(con, "SELECT count(*) FROM pair WHERE abs(x - y) <= 0.0001 AND analysts")}}
+    found = {"Alpha Vantage": {"has": _count(con, "SELECT count(DISTINCT cik) FROM av"), "of": of},
+             "Yahoo": {"has": _count(con, "SELECT count(*) FROM ya"), "of": of,
+                       **_pairs(con, "SELECT count(*), count(*) FILTER (WHERE round(abs(x - y), 6) <= 0.01) FROM pair"),
+                       "equal": _count(con, "SELECT count(*) FROM pair WHERE abs(x - y) <= 0.0001 AND analysts")}}
+    try:
+        kept = _parquet("tradingview/estimates/date=*/*.parquet")
+    except NoInput:                                     # the first day it is fetched makes the folder
+        return found
+    con.execute(f"""CREATE TEMP TABLE tv AS SELECT i.cik, ticker, t.eps_estimate AS v, t.last_period_end AS last FROM (
+            SELECT * FROM {kept} WHERE source_as_of > current_date - {ROUND_DAYS}
+            QUALIFY row_number() OVER (PARTITION BY ticker ORDER BY source_as_of DESC) = 1) t JOIN ids i USING (ticker) WHERE t.currency = 'USD'""")
+    return {**found, "TradingView": {"has": _count(con, "SELECT count(DISTINCT cik) FROM tv"), "of": of, **_pairs(con, """
+        SELECT count(*), count(*) FILTER (WHERE round(abs(x - v), 6) <= 0.01) FROM pair JOIN tv USING (cik, ticker)
+        WHERE date_diff('day', last, ends) BETWEEN 60 AND 120""")}}
 
 
 REPORTED_DAYS = 180            # two rounds of reports: a feed that changes what it gives shows within a quarter
@@ -152,7 +169,8 @@ def _reported(con) -> dict:
                 SELECT count(*), count(*) FILTER (WHERE round(abs(x - y), 6) <= 0.01) FROM (
                     SELECT av.v AS x, ya.v AS y FROM av JOIN ya ON ya.cik = av.cik AND abs(date_diff('day', av.report_date, ya.report_date)) <= 3
                     QUALIFY row_number() OVER (PARTITION BY av.cik, av.report_date
-                                               ORDER BY abs(date_diff('day', av.report_date, ya.report_date)), av.key DESC, ya.key DESC) = 1)""")}}
+                                               ORDER BY abs(date_diff('day', av.report_date, ya.report_date)), av.key DESC, ya.key DESC) = 1)""")},
+            **_day(con, "SELECT least((SELECT max(report_date) FROM av), (SELECT max(report_date) FROM ya))")}
 
 
 CALENDAR_DAYS = 28             # the releases looked back at
@@ -243,7 +261,7 @@ def _statements(con) -> dict:
                                           WHERE gvkey IS NOT NULL AND us_gaap IS NOT false) c USING (gvkey)
         WHERE q.datadate > current_date - 730
           AND c.cik NOT IN (SELECT cik FROM fundamentals.segment_revenue WHERE source = 'sec/filings' AND unit <> 'USD')""")
-    con.execute("""CREATE TEMP TABLE sec AS SELECT cik, field, period_end AS ends, value AS v FROM fundamentals.fundamental_fact
+    con.execute("""CREATE TEMP TABLE sec AS SELECT cik, field, period_end AS ends, value AS v, filed FROM fundamentals.fundamental_fact
         WHERE field IN ('revenue', 'net_income') AND period_type = 'quarterly' AND NOT preliminary AND period_end > current_date - 740
         QUALIFY row_number() OVER (PARTITION BY cik, field, period_end ORDER BY filed DESC NULLS LAST) = 1""")
     return {"SEC": {"has": _count(con, "SELECT count(DISTINCT cik) FROM sec")},
@@ -251,7 +269,8 @@ def _statements(con) -> dict:
                 WITH w AS (SELECT cik, ends, 'revenue' AS field, revenue AS v FROM cs WHERE revenue IS NOT NULL AND NOT bank
                            UNION ALL SELECT cik, ends, 'net_income', net_income FROM cs WHERE net_income IS NOT NULL)
                 SELECT count(*), count(*) FILTER (WHERE abs(sec.v - w.v) <= {rule.MONEY_TOLERANCE} * greatest(abs(sec.v), abs(w.v)))
-                FROM w JOIN sec ON sec.cik = w.cik AND sec.field = w.field AND abs(date_diff('day', sec.ends, w.ends)) <= {rule.PERIOD_DAYS}""")}}
+                FROM w JOIN sec ON sec.cik = w.cik AND sec.field = w.field AND abs(date_diff('day', sec.ends, w.ends)) <= {rule.PERIOD_DAYS}""")},
+            **_day(con, f"SELECT least(DATE '{_snapshot_day('fundq')}', (SELECT max(filed) FROM sec))")}
 
 
 def _segments(con) -> dict:
@@ -259,7 +278,7 @@ def _segments(con) -> dict:
     company reported? By the build's own rule (``segment_split.split``), because a report lists a parent beside its children.
     Compustat has two lists, business and operating, and one that adds up is enough. In dollars only: the revenue is."""
     from revenuechaser.rcdata.build.fundamentals import segment_split
-    con.execute("""CREATE TEMP TABLE line AS SELECT cik, source, period_end AS ends, member, value, report_tables, document_date,
+    con.execute("""CREATE TEMP TABLE line AS SELECT cik, source, period_end AS ends, member, value, report_tables, document_date, source_as_of,
             CASE source WHEN 'sec/filings' THEN accession ELSE split_part(member, ' ', 1) END AS list
         FROM fundamentals.segment_revenue WHERE axis = 'business' AND unit = 'USD' AND period_end > current_date - 1100""")
     con.execute("""CREATE TEMP TABLE year AS SELECT a.cik, a.ends AS sec, b.ends AS compustat, r.value AS revenue
@@ -281,7 +300,8 @@ def _segments(con) -> dict:
     return {name: {"has": _count(con, f"""SELECT count(DISTINCT cik) FROM fundamentals.segment_revenue
                 WHERE axis = 'business' AND source = '{source}' AND period_end > current_date - 1100"""),
                    "compared": compared, "same": sum(s == source for s, _ in whole)}
-            for name, source in (("SEC", "sec/filings"), ("Compustat", "wrds/segments"))}
+            for name, source in (("SEC", "sec/filings"), ("Compustat", "wrds/segments"))} | _day(con, """
+        SELECT min(day) FROM (SELECT max(source_as_of) AS day FROM line GROUP BY source)""")
 
 
 def _fx(con) -> dict:
@@ -389,10 +409,10 @@ def _chain(con) -> dict:
 KINDS = (
     Kind("eps_estimates", "EPS estimates", "within 1 cent", "same quarters",
          (Source("Alpha Vantage", "first", rhythm="Mon, Thu, Sun"), Source("Yahoo", "fills", "yfinance/estimates", rhythm="Mon, Thu, Sun"),
-          Source("EODHD", "check", note="the same feed", rhythm="Once")),
-         ("TradingView", "Nasdaq", "FMP"), (), _estimates,
-         "EODHD is that feed too: 31,610 of 31,612 past quarters are Alpha Vantage's numbers (26 Dec 2026). TradingView is another feed: within "
-         "1 cent of Alpha Vantage for 60% of 2,888 companies, within 5 cents for 80% (29 Dec 2026)."),
+          Source("TradingView", "check", "tradingview/float"), Source("EODHD", "check", note="the same feed", rhythm="Once")),
+         ("Nasdaq", "FMP"), (), _estimates,
+         "EODHD is that feed too: 31,610 of 31,612 past quarters are Alpha Vantage's numbers (26 Dec 2026). TradingView is another feed. "
+         "29 Dec 2026: it was within 5 cents of Alpha Vantage for 80% of 2,888 companies."),
     Kind("earnings_calendar", "Earnings calendar", "same day as the 8-K", "earnings releases",
          (Source("Finnhub", "first", "finnhub/earnings_calendar"), Source("Alpha Vantage", "fills", "alphavantage/earnings_calendar"),
           Source("Nasdaq", "check", "nasdaq/earnings_calendar")), ("TradingView",), ("fundamentals",), _calendar,
@@ -492,17 +512,19 @@ def main(argv: list[str] | None = None) -> int:
     from revenuechaser.rcdata import ops
     from revenuechaser.scripts import board_fetch
     started = time.monotonic()
+    skipped = NOT_RUN
     print(json.dumps({"status": "waiting", "for": "an idle dashboard", "at_most_minutes": WAIT_S // 60}), flush=True)
     try:
         busy = "; ".join(board_fetch._wait_idle(started + WAIT_S))
     except (httpx.HTTPError, ValueError) as exc:
-        busy = f"the dashboard does not answer: {type(exc).__name__}"
+        busy, skipped = f"the dashboard does not answer: {type(exc).__name__}", NO_ANSWER
     states, day, after, failed = _states(), datetime.now(AMS).date().isoformat(), {}, False
     for kind in KINDS:
         before = states.get(kind.key, {})
         if busy := busy or _building():
             # an earlier failure stands until a run judges the kind; the reason can name a folder: printed only
-            after[kind.key] = {**before, "why": before.get("why") or NOT_RUN}
+            old = before.get("why")
+            after[kind.key] = {**before, "why": skipped if old in (None, NOT_RUN) else old}
             continue
         try:
             after[kind.key] = judged(_read(kind), day)
@@ -539,7 +561,8 @@ def report() -> dict:
     note, reference, has, of, compared, share, closest}]}]}``: every kind, also one that was never tested, in ``ORDER``, the furthest apart first.
 
     A kind's own number and day are those of its source that is furthest apart, so that one that agrees hides none that differs. ``closest`` marks a source at least ``LEAD`` points nearer to the filing than the first one. ``says`` are
-    the sentences under the name. Two sources that carry one feed agree and prove nothing: the state is ``one feed``."""
+    the sentences under the name. Two sources that carry one feed agree and prove nothing: another source that was compared
+    decides, and without one the state is ``one feed``."""
     states, kinds = _states(), []
     for kind in KINDS:
         entry = states.get(kind.key, {})
@@ -548,19 +571,20 @@ def report() -> dict:
                  "compared": f.get("compared"), "share": _share(f), "reference": bool(found) and s.name in found and "same" not in f,
                  "closest": False} for s in kind.sources for f in (found.get(s.name, {}),)]
         shares = [r for r in rows if r["share"] is not None]
-        lead, worst, says = shares[0] if shares else None, min(shares, key=lambda r: r["share"], default=None), []
+        same = next((name for name, f in found.items() if one_feed(f)), None)
+        checks = [r for r in shares if r["name"] != same] or shares
+        lead, worst, says = shares[0] if shares else None, min(checks, key=lambda r: r["share"], default=None), []
         if len(shares) > 1 and not any(r["reference"] for r in rows):
             best = max(shares, key=lambda r: r["share"])
             if best["share"] >= lead["share"] + LEAD:
                 best["closest"] = True
                 says.append(f"{best['name']} passes this test more often than {lead['name']}, the first source.")
-        same = next((name for name, f in found.items() if one_feed(f)), None)
         if same:
             says.append(f"{same} gives the same number as {rows[0]['name']} to four decimals, with the same analysts, for "
-                        f"{100 * found[same]['equal'] / found[same]['compared']:.0f}%: one feed, so this is no check.")
+                        f"{100 * found[same]['equal'] / found[same]['compared']:.0f}%: one feed, so {same} is no check.")
         says += [kind.known] if kind.known else []
         share, why = worst and worst["share"], entry.get("why") if entry else "never run"
-        state = "one feed" if same else word(share)
+        state = "one feed" if worst and worst["name"] == same else word(share)
         if state == "agree" and why not in (None, NOT_RUN):
             state = "not tested"
         kinds.append({"key": kind.key, "name": kind.name, "rule": kind.rule, "unit": kind.unit, "state": state, "share": share,

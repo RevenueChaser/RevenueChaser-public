@@ -9,14 +9,17 @@
   other amendment (``RESTATEMENT``, or none stated) replaces it. An amendment belongs to the period it reports on,
   not to the quarter it was filed in.
 - *A repeated report counts once* (#2957: JPMorgan 2025 Q3, 32,846 of 32,847 lines filed again as ``NEW HOLDINGS``,
-  $1.57T counted twice). A line is the same with the same CUSIP, count, type and put or call. An amendment with no line
-  of its own is not added, and one that holds more than ``REPEATED`` of an earlier report's lines replaces that report.
+  $1.57T counted twice). A line is the same with the same CUSIP, count, type and put or call. The reports are taken in
+  filed order. An amendment with no line and no name of its own is not added, and one that holds more than ``REPEATED``
+  of an earlier report's lines, or all of them at other values, replaces that report.
   So does one that gives the report again with other counts (#3327: Mizuho 2024 Q3, 605 of 615 names, 37 with the same
   count, $4.65bn beside $4.66bn): of the long equity, ``MIN_NAMES`` names at least, more than ``REPEATED`` of the names
   and of the value of each stand in the other and the two totals are within ``SAME``, or more than ``REPEATED`` of the
   names do and the totals are equal. So do its other lines (calls, puts, principal), at any total, but for
   ``ASIDE`` of its value. An addition with the same names seldom has the same total too: none was found on the live
-  store (30 Dec 2026).
+  store (30 Dec 2026). An addition left out as given again comes back when no report that counts has a name of it: the
+  one that gave it again was itself replaced (UBS O'Connor 2021 Q2). The first report filed once more after a corrected
+  one is the filer's newest word, and replaces it.
 - *Long equity only*: ``sh_type`` ``SH`` and no put or call. Principal amounts and options stay in Parquet.
 - *The period is the calendar quarter*: a report period that is not a quarter end (a filer writes 09-29 or 10-01
   for the September quarter) counts in the nearest quarter end (``common.quarter_end``); the filing keeps the
@@ -540,43 +543,21 @@ def _repeated(con: duckdb.DuckDBPyConnection, files, rows, active: list[str]) ->
         return set()
     common.temp_rows(con, "_twice", [("old", "TEXT"), ("new", "TEXT")], pairs)
     con.execute(f"""CREATE OR REPLACE TEMP TABLE _twice_line AS
-        SELECT accession, upper(cusip) AS cusip, shares, upper(sh_type) || '/' || upper(coalesce(trim(put_call), ''))
-                   AS kind, count(*) AS n, sum(value_usd) AS usd
+        SELECT accession, upper(cusip) AS cusip, shares,
+               upper(coalesce(sh_type, '')) || '/' || upper(coalesce(trim(put_call), '')) AS kind, count(*) AS n,
+               sum(value_usd) AS usd
         FROM {common.files_sql(files)} WHERE accession IN (SELECT old FROM _twice UNION SELECT new FROM _twice)
         GROUP BY ALL""")
-    # A pair with nothing in common has no row in ``b``, so it is not one of the two.
-    beside: dict[str, list[str]] = {}           # a report left out -> those that hold its lines again
-    for old, new, new_goes in con.execute(f"""
-        WITH n AS (SELECT accession, sum(n) AS n FROM _twice_line GROUP BY ALL),
-             b AS (SELECT t.old, t.new, sum(o.n) AS in_new, sum(w.n) AS in_old FROM _twice t
-                   JOIN _twice_line o ON o.accession = t.old
-                   JOIN _twice_line w ON w.accession = t.new AND w.cusip = o.cusip AND w.shares = o.shares
-                                     AND w.kind = o.kind GROUP BY ALL)
-        SELECT b.old, b.new, b.in_old = nw.n
-        FROM b JOIN n od ON od.accession = b.old JOIN n nw ON nw.accession = b.new
-        WHERE b.in_old = nw.n OR b.in_new > {REPEATED!r} * od.n""").fetchall():
-        beside.setdefault(new if new_goes else old, []).append(old if new_goes else new)
-    reach: dict[str, set[str]] = {}
-    for acc in beside:
-        todo, reach[acc] = [acc], set()
-        while todo:
-            found = set(beside.get(todo.pop(), ())) - reach[acc]
-            reach[acc] |= found
-            todo += found
-    out = set(beside)
-    # In a circle (a report, the same with one count changed, the first one again) each leaves another out: the newest stays.
-    for acc in reversed(active):
-        if acc in out and reach[acc] <= out and all(acc in reach[a] for a in reach[acc]):
-            out.discard(acc)
-    # The report again with other counts, among those still in: the newest of a chain stays. A kind of line stands again
-    # with more than half of the names and of the value of each, the shares at nearly the same total; they must. A total
-    # equal to the dollar is the same money, whichever names it was written beside (GFS Advisors 2026 Q2).
-    again = con.execute(f"""
-        WITH m AS (SELECT accession, kind, cusip, coalesce(sum(usd), 0) AS usd FROM _twice_line GROUP BY ALL),
-             s AS (SELECT accession, kind, count(*) AS names, sum(usd) AS usd FROM m GROUP BY ALL),
+    con.execute("""CREATE OR REPLACE TEMP TABLE _twice_name AS
+        SELECT accession, kind, cusip, coalesce(sum(usd), 0) AS usd FROM _twice_line GROUP BY ALL""")
+    # A kind of line stands again with more than half of the names and of the value of each, the shares at nearly the same
+    # total; they must. A total equal to the dollar is the same money, whichever names it was written beside (GFS Advisors
+    # 2026 Q2).
+    again = set(con.execute(f"""
+        WITH s AS (SELECT accession, kind, count(*) AS names, sum(usd) AS usd FROM _twice_name GROUP BY ALL),
              c AS (SELECT t.old, t.new, o.kind, count(*) AS names, sum(o.usd) AS old_usd, sum(w.usd) AS new_usd
-                   FROM _twice t JOIN m o ON o.accession = t.old
-                   JOIN m w ON w.accession = t.new AND w.cusip = o.cusip AND w.kind = o.kind GROUP BY ALL),
+                   FROM _twice t JOIN _twice_name o ON o.accession = t.old
+                   JOIN _twice_name w ON w.accession = t.new AND w.cusip = o.cusip AND w.kind = o.kind GROUP BY ALL),
              k AS (SELECT t.old, t.new, o.kind = 'SH/' AND least(o.names, w.names) >= {MIN_NAMES} AS long, o.usd,
                           coalesce(c.names > {REPEATED!r} * greatest(o.names, w.names)
                                    AND ((o.usd = w.usd AND o.usd > 0)
@@ -588,8 +569,51 @@ def _repeated(con: duckdb.DuckDBPyConnection, files, rows, active: list[str]) ->
                    LEFT JOIN c ON c.old = t.old AND c.new = t.new AND c.kind = o.kind)
         SELECT old, new FROM k GROUP BY ALL
         HAVING bool_or(long AND again)
-           AND coalesce(sum(usd) FILTER (WHERE NOT again), 0) <= {ASIDE!r} * sum(usd)""").fetchall()
-    return out | {old for old, new in again if old not in out and new not in out}
+           AND coalesce(sum(usd) FILTER (WHERE NOT again), 0) <= {ASIDE!r} * sum(usd)""").fetchall())
+    # Line by line (#2957): most of the old report's lines stand in the new one, or all of the new one's in the old one.
+    # A line the old report writes twice stands again when the new one writes it once (Price Capital, 2020 Q1), but not the
+    # other way round. The same lines at other values are a correction.
+    inside = {}                                                     # (old, new) -> the two are equal
+    for old, new, most, whole, equal in con.execute(f"""
+        WITH n AS (SELECT accession, sum(n) AS n, sum(usd) AS usd FROM _twice_line GROUP BY ALL),
+             b AS (SELECT t.old, t.new, sum(o.n) AS again, sum(least(o.n, w.n)) AS both FROM _twice t
+                   JOIN _twice_line o ON o.accession = t.old
+                   JOIN _twice_line w ON w.accession = t.new AND w.cusip = o.cusip AND w.shares = o.shares
+                                     AND w.kind = o.kind GROUP BY ALL)
+        SELECT b.old, b.new, b.again > {REPEATED!r} * od.n,
+               b.both = nw.n AND (b.both < od.n OR nw.usd IS NOT DISTINCT FROM od.usd), b.both = od.n
+        FROM b JOIN n od ON od.accession = b.old JOIN n nw ON nw.accession = b.new""").fetchall():
+        if most:
+            again.add((old, new))
+        if whole:
+            inside[old, new] = equal
+    shared = {(old, new): whole for old, new, whole in con.execute("""
+        SELECT t.old, t.new, count(*) = count(o.cusip) FROM _twice t JOIN _twice_name w ON w.accession = t.new
+        LEFT JOIN _twice_name o ON o.accession = t.old AND o.cusip = w.cusip AND o.kind = w.kind
+        GROUP BY ALL HAVING count(o.cusip) > 0""").fetchall()}        # a name in common -> every name of the new one
+    out: set[str] = set()
+    for reports in sets.values():
+        kept: list[str] = []
+        replaced: set[str] = set()
+        for i, new in enumerate(reports):
+            # an earlier report filed once more, after another had replaced it: the newest word, it replaces that one
+            back = (any(inside.get((old, new)) for old in replaced) and any((old, new) in again for old in kept)
+                    and not any((old, new) in inside for old in kept))
+            # nothing new: its lines stood in an earlier report, and no name of them went with that one
+            if not back and any((old, new) in inside for old in reports[:i]) and any(
+                    shared.get((old, new)) for old in kept):
+                out.add(new)
+                continue
+            replaced |= {old for old in kept if (old, new) in again}
+            out |= replaced
+            kept = [old for old in kept if old not in out] + [new]
+        # An addition whose names stand in nothing that counts: the report that gave it again went for one without it
+        # (UBS O'Connor, 2021 Q2).
+        for acc in reversed(reports):
+            if acc in out and not any((acc, k) in shared or (k, acc) in shared for k in kept):
+                out.discard(acc)
+                kept.append(acc)
+    return out
 
 
 def _closed(con: duckdb.DuckDBPyConnection) -> None:
@@ -1048,7 +1072,7 @@ def _figi(con: duckdb.DuckDBPyConnection) -> None:
 
 TEMPS = ("_closed", "_sets", "_sp_security", "_sp_hist", "_sp_tic", "_sp_tickers", "_sp_sp500", "_sp_sector", "_sp_issuer", "_tag_src", "_split", "_owners", "_figi", "_active", "_conf", "_long", "_px", "_ratio",
          "_pxfix", "_fac", "_px2", "_far", "_sure", "_rowfix", "_moved", "_held", "_succ",
-         "_cp", "_m_hist", "_m_cur", "_m_owner", "_m_dated", "_m_figi", "_filers", "_filed", "_twice", "_twice_line",
+         "_cp", "_m_hist", "_m_cur", "_m_owner", "_m_dated", "_m_figi", "_filers", "_filed", "_twice", "_twice_line", "_twice_name",
          "_deadline", "_tot", "_pos", "_shape",
          "_family",
          "_pairs", "_flow", "_reportable", "_tag", *sec13f_extras.TEMPS)

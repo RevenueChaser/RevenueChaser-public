@@ -314,9 +314,9 @@ know its datasets until its due step has run, so it takes them in the drain rath
 
 - **`GET /api/source-test`** (#3290): `{ok, ran, kinds: [{key, name, rule, unit, state, share, compared, tested, why, says, candidates,
   sources: [{name, role, rhythm, note, reference, has, of, compared, share, closest}]}]}`, how often two providers of the same
-  kind of data give the same answer. `app/source_test/checks.py` (`python -m revenuechaser.app.source_test`; no timer yet)
+  kind of data give the same answer. `app/source_test/checks.py` (`python -m revenuechaser.app.source_test`; daily 07:00 Amsterdam, home-server `life-rc-source-test`)
   compares their stored bytes, asks no provider and writes only this result, into the ops store (which also counts its table reads, as for every reader). Counts and shares only: no
-  ticker and no provider value. `state` is `agree` from 95 %, `look` from 80 %, `differ` below, `one feed` where the two repeat each other (no check), or `not tested`; `says` holds the sentences on why they differ; `why` says
+  ticker and no provider value. `state` is `agree` from 95 %, `look` from 80 %, `differ` below, `one feed` where the two repeat each other (no check) and no other source was compared, or `not tested`; `says` holds the sentences on why they differ; `why` says
   what stopped the last run, whose earlier result then stands, but an `agree` that the run could not repeat reads `not tested` (a run skipped for a busy store keeps it).
   A kind's `share`, `compared` and `tested` are those of its source that is furthest apart. v2's Settings, Data sources shows it.
 - **`GET /api/store-signs`** (#3182, #3168): `{ok, missed_slots: [{kind, slot}], names_dropped: [{kind, table, source,
