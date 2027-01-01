@@ -7,7 +7,7 @@ Zura Bio (ZURA), RadNet (RDNT), Electromed (ELMD), OptimizeRx (OPRX), CSX, UWM (
 International Paper (IP), Global Payments (GPN), The Awareness Group, Array Technologies (ARRY), ScanSource (SCSC),
 Table Trac (TBTC), Mondelez (MDLZ), DowDuPont (DD), Kratos (KTOS), Cuentas (CUEN), TransMontaigne,
 Kopin (KOPN), Marriott Vacations (VAC), DISH Network, Soluna (SLNH), Laureate Education (LAUR), Star Equity (STRR),
-General Motors (GM), Verizon (VZ), IHS Holding (IHS) and Zoetis (ZTS).
+General Motors (GM), Verizon (VZ), IHS Holding (IHS), Zoetis (ZTS) and Griffon (GFF).
 The amended report, the small correction, the 3,700 m and the year changed twice from 1,100 m are invented.
 """
 from __future__ import annotations
@@ -318,6 +318,15 @@ def test_a_revenue_moved_by_less_than_one_percent_keeps_the_gross_profit_from_be
     last = {r["period"]: r for r in se.extract_quarterly(body)}["2025-12-31"]
     assert (last["revenue"], last["cost_of_revenue"]) == (2373.0, 712.0)
     assert last["gross_profit"] == pytest.approx(2387.0 - 712.0)                 # neither nothing nor 2,373 - 712
+
+
+def test_a_shorter_figure_first_filed_after_the_year_that_a_report_still_repeats_is_on_its_old_basis():
+    # Griffon's nine months to June 2019 are first filed under this tag in 2020. The next 10-K repeats the year, the one
+    # after it takes a sold business out.
+    served = _quarters("2018-10-01", ("2019-06-30", 1635.125, "2020-07-31", "10-Q"),
+                       ("2019-09-30", 2209.289, "2019-11-22", "10-K"), ("2019-09-30", 2209.289, "2020-11-13", "10-K"),
+                       ("2019-09-30", 1874.248, "2021-11-17", "10-K"))
+    assert served["2019-09-30"] == pytest.approx(574.164)                        # as Griffon reported it; not 239.1
 
 
 def test_a_year_restated_twice_goes_back_to_before_both():

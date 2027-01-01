@@ -621,7 +621,12 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 #    year takes its quarters' wider line also where a later report restated that (``facts._widen_year_da``, #3344).
 #    Income taxes filed under the interest tag are not read (``facts.TAXES_AS_INTEREST``, #3361; AvePoint, Zedge).
 #    A gross profit nobody files is not taken from a revenue and a cost of two bases (``_on_one_basis``, #2973; IHS).
-EXTRACT_VERSION = 23
+# 24: a loss per share that a report files as a profit gets its minus back where the report's own net income and shares
+#    prove it (``turned_eps.py``, #3369; TMC 2025: -0.83, not 0.83).
+# 25: a tax, a cash flow or a profit whose sign the statement itself proves wrong is served with the right one
+#    (``turned_lines.py``, #3354; Crown Castle's tax, GoodRx 2021), and a year older than a corrected quarter goes with
+#    the quarters of before (Onto Innovation, June and December 2018).
+EXTRACT_VERSION = 25
 
 
 _CIK_MAP_CACHE: list[dict] = []          # one slot; get_fundamentals asks per ticker, on a thread pool
@@ -1230,7 +1235,8 @@ def _difference(longer: list[tuple[str, float, str]],
     took back a filing in the wrong unit: NextDecade's interest paid in nine months of 2025 was 46,339 m first and
     46.339 m a year later. And they are where the shorter figure was first filed after the longer one, as next year's
     comparative: RadNet's nine months of 2019, first under this tag in November 2020, are on the basis of the year as
-    its next 10-K gives it (56 filed quarters agree with that, 27 do not; 29 Dec 2026). Zura Bio slipped the other way
+    its next 10-K gives it (56 filed quarters agree with that, 27 do not; 29 Dec 2026), unless a report between them
+    still gives the year as before (Australian Oilseeds, June 2024). Zura Bio slipped the other way
     (96,000 dollars repeated as 96), and there the first report is the one that fits. Nothing is on another basis than
     a shorter figure of zero: a later report then corrected the quarter itself (The Awareness Group, September 2024).
 
@@ -1238,7 +1244,9 @@ def _difference(longer: list[tuple[str, float, str]],
     6,910 m). With ``_since_both`` that decides 42 half years and nine months of 768 companies, each with a quarter the
     filer also reports by itself: 36 now agree with it, 12 did before (30 Dec 2026)."""
     new_long, new_short = _restatement(longer), _restatement(shorter)
-    if any(new and new[2].endswith("/A") for new in (new_long, new_short)) or new_long and shorter[0][0] > longer[0][0]:
+    if any(new and new[2].endswith("/A") for new in (new_long, new_short)):
+        return None
+    if new_long and shorter[0][0] > longer[0][0] and not any(shorter[0][0] < day < new_long[0] for day, _, _ in longer):
         return None
 
     def worse(before: float, now: float, other: float) -> bool:
@@ -1498,7 +1506,15 @@ def _flow_quarters(units: list[dict], moved=(), found: set[tuple[str, str]] | No
                     _equal(sum(f.get("was", f)["val"] for f in row), a["val"]), sum("was" in f for f in row)))
                 newest = max(three, key=lambda f: (f["filed"], f["accn"]), default=a)
                 before, by = a["val"], set()
-                if any("was" in f for f in three) and newest["filed"] > a["filed"]:
+                # A year older than the correction belongs with the old nine months, unless another report moved it too
+                # since the old quarters: Onto Innovation's 10-K of 2019 gives the quarters of 2018 as the other company
+                # of its merger had them. Intellicheck's year 2021 moved with its old ones, not with the later one.
+                old = [f["was"]["filed"] for f in three if "was" in f]
+                by_correction = before - sum(f["val"] for f in three)
+                if old and newest["filed"] > a["filed"] and (b["filed"] >= newest["filed"] or by_correction and any(
+                        abs(b["val"] - v) >= _MOVED_WITH * abs(by_correction)
+                        for v in cumulative[(b["start"], b["end"])]) and max(old) < min(
+                            rank[1] for rank, v, _ in states[(b["start"], b["end"])] if _equal(v, b["val"]))):
                     a, one_basis = {**newest, "end": a["end"], "val": sum(f["val"] for f in three)}, None
                     other = None
                     by = set().union(*(f["by"] for f in three if "was" in f))
