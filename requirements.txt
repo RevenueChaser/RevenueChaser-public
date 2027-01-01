@@ -2,7 +2,7 @@ httpx>=0.27.0
 python-dotenv>=1.0.0
 pandas>=2.0.0
 numpy>=1.24.0
-pytest>=8.0.0
+pytest>=9.2.0
 # Parallel test execution: the unit tier is single-core bound (one pytest process at ~100% CPU),
 # so CI runs it with `-n auto`.
 pytest-xdist>=3.6.0
@@ -29,11 +29,11 @@ yfinance>=0.2.0
 plotly>=6.0.0
 # SPX Option Position Map (module_spx_gamma/)
 jinja2>=3.1.0
-markupsafe>=2.1.0
+markupsafe>=3.0.4
 kaleido>=0.2.1
 python-dateutil>=2.8.2
 # FinancialModelEngine (3-statement .xlsx export)
-openpyxl>=3.1.0
+openpyxl>=3.1.5
 # PWA app icon generation (RevenueChaser brand icon)
 pillow>=13.0.0
 # IANA time zones: core/calendar.py needs America/New_York (Windows has no system tz database)
@@ -45,7 +45,7 @@ redis==7.0.1
 # v2/door/requirements.txt, which pins these exactly; they are named here with `>=` so the CI venv can import the
 # door and run its unit and e2e tests. v2/tests/test_door_requirements.py fails the two files disagreeing about a
 # version. No other part of RevenueChaser imports them: the dashboard on 8000 is Flask and stays Flask.
-fastapi>=0.165.0
+fastapi>=0.168.4
 uvicorn>=0.54.0
 # News X lane (module_news/x_reader.py): twifork, the maintained fork of twikit (import name twikit). Pinned: the
 # timeline shape x_reader.tweet() parses is this version's. 2.5.0 since 4 Dec 2026: x.com moved from the webpack
