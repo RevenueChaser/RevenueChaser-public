@@ -282,3 +282,17 @@ def test_n7_the_board_explains_front_backwardation():
     from pathlib import Path
     html = (Path(brier.__file__).parent / "templates" / "section_position_map.html.j2").read_text(encoding="utf-8")
     assert "vix.term_mode == 'front backwardation'" in html
+
+
+def _mid(day: str, fetched: str | None) -> float:
+    return normalize_option_chain(_unquoted(day), 7800.0, day, snapshot_time=fetched)[0]["mid"]
+
+
+def test_a_0dte_mid_on_a_half_day_runs_to_1300():
+    """#2867: 24 Dec 2026 closed at 13:00 New York (18:00 UTC), 23 Dec at 16:00 (21:00 UTC)."""
+    assert _mid("2026-12-24", "2026-12-24T17:00:00Z") == _mid("2026-12-23", "2026-12-23T20:00:00Z")      # an hour left
+    assert _mid("2026-12-24", "2026-12-24T19:00:00Z") == _mid("2026-12-23", "2026-12-23T22:00:00Z")      # both closed
+    half = black_scholes_mid(7800.0, 7800.0, 3.5 / YEAR_HOURS, 0.15, "C")
+    full = black_scholes_mid(7800.0, 7800.0, 6.5 / YEAR_HOURS, 0.15, "C")
+    assert _mid("2026-12-24", "2026-12-24T13:00:00Z") == round(half, 2)      # before the open: the whole short session
+    assert _mid("2026-12-24", None) == round(half, 2) and _mid("2026-12-23", None) == round(full, 2)

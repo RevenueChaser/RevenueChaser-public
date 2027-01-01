@@ -199,3 +199,26 @@ def test_history_types_again_a_done_session_a_stopped_run_left_without_its_parti
     with _ctx(handler) as ctx:
         sc.DATASET.backfill(ctx, PAST, PAST)
     assert asked == [] and tables.partition_path(sc.SOURCE, sc.STRIKE_TABLE, PAST).exists()
+
+
+# ── half days (#2867) ──
+
+HALF, FULL = date(2026, 12, 24), date(2026, 12, 23)
+
+
+def test_a_half_days_quote_is_asked_and_priced_at_1315():
+    """The full day before it is in the same test: alone it passes without the fix (``scripts/red_on_base.py``)."""
+    ask = {stem: params for stem, _, params in sc.ENDPOINTS}["quote"]
+    prov = {"source": "thetadata", "source_as_of": HALF, "fetched_at": 0.0, "run_id": "r", "observed": True}
+    for session, at in ((HALF, "13:15"), (FULL, "16:15")):
+        assert sc._params(ask, "SPX", session)["time_of_day"] == f"{at}:00.000"
+        rows = sc.contract_rows(session, 1000.0, {"SPX": {"quote": [
+            {"expiration": FAR, "strike": "1000.000", "right": "CALL", "bid": "10.00", "ask": "11.00"}]}}, prov, ("SPX",))
+        when = datetime.fromisoformat(f"{session}T{at}:00-05:00")
+        want, _ = sc.alpaca_chain.ours(1000.0, 1000.0, date.fromisoformat(FAR), "C", 10.5, when)
+        assert rows[0]["iv"] == pytest.approx(want["iv"], rel=1e-12), session
+
+
+def test_charm_and_vanna_count_from_close_to_close():
+    hours = {(FULL, HALF): 21, (HALF, date(2026, 12, 28)): 99, (FULL, date(2026, 12, 28)): 120}
+    assert {k: round(sc.ibkr_spx_chain.years_to(*k) * 365 * 24, 6) for k in hours} == hours
