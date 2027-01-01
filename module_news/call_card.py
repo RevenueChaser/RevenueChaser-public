@@ -369,7 +369,7 @@ def _number_rows(a: dict) -> list[dict]:
         span = _PERIOD_WORD.get(k.get("period") or "", "period not stated" if k.get("period") == "unclear" else "")
         out.append(_row([_t(k.get("name"), "b"), _t(_amount(k.get("value"), k.get("unit") or "", k.get("value_high")), "val"),
                          _t(", ".join(vs), "muted")], _tags((span, "warn")),
-                        _cite(k) + _cite(k, "compared_at", "compared_quote")))
+                        _cite(k) + (_cite(k, "compared_at", "compared_quote") if k.get("compared_quote") else [])))
     return out
 
 

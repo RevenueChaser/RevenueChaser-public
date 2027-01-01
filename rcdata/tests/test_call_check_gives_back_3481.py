@@ -69,6 +69,8 @@ def test_the_place_that_proves_it_is_named_and_shown():
     ("Adjusted net income of $1.2 billion versus $1.1 billion", {"name": "adjusted net income", "unit": "USD billion", "value": 1.2, "prior": 1.1},
      "GAAP net income $ 1,180 $ 1,120"),
     ("Net income of $1.2 billion versus $1.1 billion", {"name": "net income", "unit": "USD billion", "value": 1.2, "prior": 1.1}, "Adjusted net income $ 1,180 $ 1,120"),
+    ("GAAP net income was $1.2 billion versus $1.1 billion, and non-GAAP net income rose", {"name": "GAAP net income", "unit": "USD billion", "value": 1.2, "prior": 1.1},
+     "Non\u2011GAAP net income $ 1,180 $ 1,120"),
     # the quote itself compares with the quarter before
     ("Free cash flow was $1.25 billion, up from $1.13 billion in the second quarter of 2026",
      {"name": "free cash flow", "unit": "USD billion", "value": 1.25, "prior": 1.13}, "Free cash flow $ 1,249 $ 1,131"),
@@ -76,6 +78,15 @@ def test_the_place_that_proves_it_is_named_and_shown():
 def test_another_numbers_row_or_another_quarter_proves_nothing(quote, item, row):
     got = check("\n".join((quote, "Three months ended", YEARS, row)), key_numbers=[{"period": "quarter", "source": "R1", "quote": quote, **item}])["key_numbers"][0]
     assert got["prior"] is None and "compared_at" not in got
+
+
+@pytest.mark.parametrize(("prior", "stored"), [(1.1, (1.1, None, "R5")), (None, (None, None, None))])
+def test_the_row_with_the_fewest_other_words_is_the_numbers_own(prior, stored):
+    quote = "Revenue was $1.2 billion, up 5% at constant currency"
+    rows = (quote, "Three months ended", YEARS, "Product revenue $ 1,180 $ 1,120", "Total revenue $ 1,240 $ 1,060")
+    item = {"name": "revenue", "unit": "USD billion", "period": "quarter", "value": 1.2, "prior": prior, "change": 5, "change_unit": "%", "source": "R1", "quote": quote}
+    got = check("\n".join(rows), key_numbers=[item])["key_numbers"][0]
+    assert (got["prior"], got["change"], got.get("compared_at")) == stored
 
 
 @pytest.mark.parametrize(("quote", "now", "then", "change", "row", "stored"), [

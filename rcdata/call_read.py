@@ -1552,8 +1552,8 @@ def _release_rows(src: dict[str, tuple[str, str]]) -> list[tuple[int, str]]:
 _ANY_NUMBERS = frozenset("net total gross adjusted gaap non and per for the from company consolidated quarter third second first fourth".split())
 #: Words that make a row another number's when the number's own name has none of them ("Operating income" for "net income").
 _RIVAL = re.compile(r"\b(costs?|expenses?|tax(?:es)?|deferred|operating|interest|other|dividends?|margins?|gross|basic)\b", re.I)
-_ADJUSTED = re.compile(r"\badjusted\b|\bnon-?\s?gaap\b", re.I)
-_GAAP = re.compile(r"(?<!non-)(?<!non)(?<!non )\bgaap\b", re.I)
+_OTHER_BASIS = re.compile(r"\badjusted\b|\bnon[- ]?gaap\b")
+_ON_GAAP = re.compile(r"(?<!non-)(?<!non)(?<!non )\bgaap\b")
 #: Pairs of figures tried in one row at most.
 PAIRS = 12
 
@@ -1573,29 +1573,36 @@ def _elsewhere(it: dict, prior: float | None, change: float | None, percent: boo
     if prior is not None and sum(len(re.sub(r"\D", "", f"{abs(v):.10g}").lstrip("0")) for v in (value, prior)) < 4:
         return None                                                     # "8% against 6%" stands in too many rows
     scales = (1.0, 1e3, 1e6) if re.search("million|billion", unit) else (1.0, 1e3) if "thousand" in unit else (1.0,)
+    lines = []
     for n, row in rows:
         label = src[f"R{n - 1}"][1] if not re.search("[a-z]{3}", row, re.I) and f"R{n - 1}" in src else ""
         for line in _SENTENCE.split(row) if re.search(r"[a-z]{3,} [a-z]{2,} [a-z]{2,}", row) else [row]:
-            if len(own & _words(f"{label} {line}")) < min(2, len(own)) and not (
-                    "share" in own and re.search(r"\bdiluted\b|\bper (?:\w+ )?share\b", f"{label} {line}", re.I)) or _anothers(
-                    it, f"{label} {line}"):
-                continue
-            figures = {float(m[0].replace(",", "")) for m in _NUMBER.finditer(line)
-                       if bool(re.match(r"\)?\s?(?:%|percent)", line[m.end():])) == ("%" in unit)}
-            tried = 0
-            for scale in scales:
-                now = [x for x in figures if round(x / scale, _digits(value)) == abs(value) and (scale == 1 or x >= 100)]
-                for x, then in ((x, then) for x in now for then in figures - set(now) if then):
-                    if prior is not None and round(then / scale, _digits(prior)) != abs(prior):
-                        continue
-                    if prior is None and not _works(abs(x / then - 1) * 100, change):
-                        continue
-                    if (tried := tried + 1) > PAIRS:
-                        break
-                    above = " ".join(src[k][1] for m in range(n - 120, n) if (k := f"R{m}") in src)
-                    got = _last_years(it["name"], math.copysign(x, value), then, "", line, call, _list_heading(f"R{n}", src), above)
-                    if got is not None:
-                        return math.copysign(prior if prior is not None else round(then / scale, 6), got), x, then, f"R{n}", f"{label} {line}".strip()
+            said = f"{label} {line}".strip()
+            words = _words(said)
+            if (len(own & words) >= min(2, len(own)) or "share" in own and re.search(r"\bdiluted\b|\bper (?:\w+ )?share\b", said, re.I)) and not _anothers(it, said):
+                lines.append((len(words - own - _ANY_NUMBERS), n, line, said))
+    fewest = None
+    for more, n, line, said in sorted(lines):               # the row with the fewest other words first: "Revenue" before "Product revenue"
+        figures = {float(m[0].replace(",", "")) for m in _NUMBER.finditer(line)
+                   if bool(re.match(r"\)?\s?(?:%|percent)", line[m.end():])) == ("%" in unit)}
+        if any(round(x / scale, _digits(value)) == abs(value) for x in figures for scale in scales):
+            fewest = more if fewest is None else fewest
+            if prior is None and more > fewest:
+                return None                                 # the number's own row does not work out to the change
+        tried = 0
+        for scale in scales:
+            now = [x for x in figures if round(x / scale, _digits(value)) == abs(value) and (scale == 1 or x >= 100)]
+            for x, then in ((x, then) for x in now for then in figures - set(now) if then):
+                if prior is not None and round(then / scale, _digits(prior)) != abs(prior):
+                    continue
+                if prior is None and not _works(abs(x / then - 1) * 100, change):
+                    continue
+                if (tried := tried + 1) > PAIRS:
+                    break
+                above = " ".join(src[k][1] for m in range(n - 120, n) if (k := f"R{m}") in src)
+                got = _last_years(it["name"], math.copysign(x, value), then, "", line, call, _list_heading(f"R{n}", src), above)
+                if got is not None:
+                    return math.copysign(prior if prior is not None else round(then / scale, 6), got), x, then, f"R{n}", said
     return None
 
 
@@ -1604,8 +1611,9 @@ def _anothers(it: dict, row: str) -> bool:
     own = {w.lower().rstrip("s") for w in _RIVAL.findall(it["name"])}
     if any(w.lower().rstrip("s") not in own for w in _RIVAL.findall(row)):
         return True
-    return bool(_ADJUSTED.search(row) and not _ADJUSTED.search(f"{it['name']} {it['quote']}")
-                or _ADJUSTED.search(it["name"]) and _GAAP.search(row) and not _ADJUSTED.search(row))
+    row, name = _fold(row).lower(), _fold(it["name"]).lower()
+    adjusted = bool(_OTHER_BASIS.search(name if _ON_GAAP.search(name) else f"{name} {_fold(it['quote']).lower()}"))
+    return bool(_OTHER_BASIS.search(row)) > adjusted or bool(_OTHER_BASIS.search(name) and _ON_GAAP.search(row) and not _OTHER_BASIS.search(row))
 
 
 def _works(worked: float, change: float) -> bool:
