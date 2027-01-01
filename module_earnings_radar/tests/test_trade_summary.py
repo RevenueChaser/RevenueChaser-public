@@ -18,6 +18,11 @@ class TestLiquidityLabel:
     def test_thin(self):
         assert _liquidity_label(100, 100) == "Thin"
 
+    def test_an_unknown_open_interest_is_not_thin(self):
+        assert _liquidity_label(20000, None) == _liquidity_label(500, None) == "N/A"
+        assert _liquidity_label(499, None) == "Thin", "the volume alone is thin"
+        assert _liquidity_label(20000, 0) == "Thin", "a stored 0 is a 0"
+
 
 class TestComputeEdge:
     def test_edge_ratio(self):

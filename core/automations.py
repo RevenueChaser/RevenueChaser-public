@@ -443,7 +443,7 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                     "reads the clock hour that has just finished and its reading is written to "
                     "boards/news.duckdb as fixed-schema fields (module_news/reading.FIELDS), each field carrying "
                     "the sentence it came from and the headline id it was copied from; a field the model cannot "
-                    "source is dropped, not stored. One call an hour and no fee: the writer is EVREN "
+                    "source is dropped, not stored. One call an hour (more for a very long one) and no fee: the writer is EVREN "
                     "(core/llm_jobs job news.reading), and the pass refuses to run at all on a paid writer "
                     "unless it is started with paid=1, because an hourly pass is a standing cost; a backup writer chosen on "
                     "Settings answers while EVREN is busy or fails (core/llm_backup.py). An hour with "

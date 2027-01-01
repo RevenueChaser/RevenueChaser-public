@@ -27,7 +27,7 @@ private val LABELS = mapOf(
 /** A code name of v1: its words and its tone; a trade call has the tone it is filled with. */
 private val LEANS = mapOf("BULLISH_LEAN" to ("▲ Bullish" to "pos"), "BEARISH_LEAN" to ("▼ Bearish" to "neg"), "NEUTRAL" to ("Neutral" to "muted"))
 private val CALLS = mapOf(
-    "OPTIONS_BULL" to ("Options, bullish" to "pos"), "OPTIONS_BEAR" to ("Options, bearish" to "neg"), "SHARES_BULL" to ("Shares, bullish" to "pos"), "SHARES_BEAR" to ("Shares, bearish" to "neg"),
+    "TRADE_BULL" to ("Trade, bullish" to "pos"), "TRADE_BEAR" to ("Trade, bearish" to "neg"),
     "DIRECTIONAL_WATCH" to ("Watch direction" to ""), "WATCH_LOW_COVERAGE" to ("Watch, thin evidence" to ""), "WATCH_ONLY" to ("Watch" to ""), "WATCH" to ("Watch" to ""),
 )
 private val SESSIONS = mapOf("AM" to "before open", "PM" to "after close", "—" to "time unknown")
@@ -37,18 +37,11 @@ private fun reportDay(text: String) = SESSION.replace(days(text)) { ", ${SESSION
 /** Why the call is what it is, a reason a line: the figure and the one it is held against (`report._action_basis`). */
 private val REASONS = listOf(
     Regex("""^dir ([+-]?\d+) ≥(\d+)$""") to "Direction $1, needs ±$2",
-    Regex("""^R4 (\d+) ≥(\d+)$""") to "Vol edge $1, needs $2",
-    Regex("""^R4 (\d+) <(\d+)$""") to "Vol edge $1, under $2",
     Regex("""^coverage (\d+) <(\d+)$""") to "Coverage $1, needs $2",
     Regex("""^\|dir\| (\d+) \d+–(\d+)$""") to "Direction $1, needs $2",
     Regex("""^\|dir\| < (\d+)$""") to "Direction under $1",
 )
-/** A shares call can stand on a direction too small for options: then v1's "60 <50" is not true and the limit is left out. */
-private val UNDER = Regex("""^(Vol edge (\d+)), under (\d+)$""")
-private fun basis(sub: String) = sub.split(" · ").joinToString("\n") { part ->
-    val said = REASONS.fold(part) { said, (from, to) -> from.replace(said, to) }
-    UNDER.replace(said) { if (it.groupValues[2].toInt() < it.groupValues[3].toInt()) it.value else it.groupValues[1] }
-}
+private fun basis(sub: String) = sub.split(" · ").joinToString("\n") { part -> REASONS.fold(part) { said, (from, to) -> from.replace(said, to) } }
 
 /** v1's rules by the names its own methodology gives them, where v1 writes a number. */
 private val RULES = listOf("", "Drivers", "EPS", "Financials", "Volatility", "Positioning", "Macro", "Accounting", "Sentiment")
@@ -67,7 +60,6 @@ private val TERMS = listOf(
     Regex("""^earnings_reported \(EPS vs consensus\)$""") to "Reported EPS against the consensus",
     Regex(""" \((alphavantage|finnhub|yahoo|yfinance)[^)]*\)""") to "",
     Regex("""\bFRED DGS10 \(stored\)""") to "The stored 10-year Treasury yield (FRED)",
-    Regex("""\b10Y rate beta\b""") to "sensitivity to the 10-year yield",
     Regex("""\bSigned Sloan \(R7\) mapped 0–100""") to "Accruals of the accounting rule on a scale of 0–100",
     Regex("""\b(Signed )?Sloan accruals\b""", RegexOption.IGNORE_CASE) to "accruals",
     Regex("""\bSloan inputs\b""") to "figures to work out accruals",
@@ -83,11 +75,7 @@ private val TERMS = listOf(
     Regex("""\bExp\. Move Max\b""") to "Expected move, highest",
     Regex("""\bvolume book: EM band net gamma red\b""") to "net gamma inside the expected move is negative",
     Regex("""\bvolume book: EM band net gamma green\b""") to "net gamma inside the expected move is positive",
-    Regex(""" -> options vehicle""") to ": options",
-    Regex(""" -> shares""") to ": shares",
-    Regex(""" AND """) to " and ",
     Regex("""\bis a tag \(never a vote\)""") to "is shown and never votes",
-    Regex("""\bpicks the vehicle\b""") to "picks options or shares",
     Regex("""\bGM (held|fell|below)\b""") to "gross margin $1",
     Regex("""\btake rate/GM\b""") to "take rate or gross margin",
     Regex("""\bOM\b""") to "operating margin",
@@ -97,7 +85,6 @@ private val TERMS = listOf(
     Regex("""-1E\b""") to "the last bar",
     Regex("""\bReturn since print\b""") to "Return since the report",
     Regex("""\bR\d · """) to "",
-    Regex("""\bR4 vol-edge\b""") to "volatility edge",
     Regex("""(\bdirection )?\|dir\|""", RegexOption.IGNORE_CASE) to "direction strength",
     Regex("""\bNRC( Scoring| score)?\b""") to "tier score",
     Regex("""\bAGH\b""") to "Asymmetric Growth",
@@ -130,7 +117,7 @@ private fun toldAll(e: JsonElement): JsonElement = when (e) {
 }
 private fun JsonObject.toldIn(vararg keys: String) = JsonObject(this + keys.filter { it in this }.associateWith { toldAll(getValue(it)) })
 private val ROLES = listOf(
-    Regex("""(^|· )((logged|no vote) \(0%\)|tag( 0%)? \(no vote\)|reserved 0%)$""") to "$1not counted", Regex("""^vehicle 0%$""") to "picks options or shares",
+    Regex("""(^|· )((logged|no vote) \(0%\)|tag( 0%)? \(no vote\)|reserved 0%)$""") to "$1not counted",
     Regex("""^warning 0%$""") to "warning only", Regex("""^\w+ (\d+%)$""") to "counts $1",
 )
 /** v1 cuts a line of the gates box where its page changes colour or tag, inside a word too: what looks the same is one part. */

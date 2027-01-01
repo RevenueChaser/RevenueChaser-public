@@ -69,6 +69,7 @@ import com.revenuechaser.v2.ui.RcSkeletonRows
 import com.revenuechaser.v2.ui.Tabular
 import com.revenuechaser.v2.ui.Text
 import com.revenuechaser.v2.ui.age
+import com.revenuechaser.v2.ui.letters
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -357,7 +358,7 @@ private fun DatabaseMore(vm: RcViewModel) {
                 SettingHead("Routes", "${needs.routes.size} routes · read-only")
                 needs.routes.forEach { r ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                        Text(r.method, color = c.accent, fontSize = 11.sp, style = Tabular, modifier = Modifier.width(44.dp))
+                        Text(r.method, color = c.accent, fontSize = 11.sp, style = Tabular, modifier = Modifier.width(44.letters))
                         Column(Modifier.weight(1f)) {
                             Text(r.path, color = c.fg, fontSize = 11.sp)
                             if (r.what.isNotEmpty()) Text(r.what, color = c.muted, fontSize = 11.sp)

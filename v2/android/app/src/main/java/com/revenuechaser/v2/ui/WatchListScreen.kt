@@ -805,7 +805,7 @@ private fun WatchRow(
                 if (line.size > 1) RcSparkline(
                     line, Modifier.semantics { contentDescription = "3M ${cellText("pct", merged[TREND_KEY])}" }, if (line.last() >= line.first()) c.pos else c.neg,
                 )
-                Column(Modifier.width(90.dp), horizontalAlignment = Alignment.End) {
+                Column(Modifier.width(90.letters), horizontalAlignment = Alignment.End) {
                     Text(
                         // A market series is never a dollar price: a yield or a repo sum brings its own unit, an index level has none.
                         quoteOrBoard?.let { if (series) priceText(it, "", 2) + (unit ?: "") else priceText(it, "$", 2) } ?: DASH,
@@ -820,7 +820,7 @@ private fun WatchRow(
                     )
                 }
             } else {
-                Row(Modifier.weight(1.1f), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     figCols.forEach { col ->
                         val v = merged[col.key]
                         val text = cellText(col.kind, v)
@@ -828,7 +828,7 @@ private fun WatchRow(
                             text,
                             color = when (toneOf(col.kind, v)) { 1 -> c.pos; -1 -> c.neg; else -> if (text == DASH) c.muted else c.fg },
                             fontSize = 11.sp, style = Tabular, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                            modifier = Modifier.width(52.letters), textAlign = androidx.compose.ui.text.style.TextAlign.End,
                         )
                     }
                 }

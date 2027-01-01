@@ -14,6 +14,12 @@ from . import engine, report
 #: v1's help ends with what its Fetch and Refresh do; v2 has one press.
 REFRESH_WORDS = "REFRESH fits the stored chain again; the board itself calls no provider."
 
+#: What a test on past data found (avo, 31 Dec 2026; claude-coordinator, test BT03). v1's page is frozen, so v2 alone says it.
+CHECKED = ("Checked on SPY, Feb 2017 to Oct 2026, with ranges rebuilt from closing quotes: the 5-95% range a week out held in "
+           "452 of 493 weeks (95% interval 88.8 to 94.1%, wider if misses hang together for more than 6 weeks). 16 of 509 "
+           "weeks are left out: 14 whose range passed the quoted strikes, 2 without a sound fit. Longer expiries and other "
+           "names were not checked.")
+
 
 def answer(ticker: str | None = None) -> dict:
     payload = engine.build(ticker)
@@ -28,7 +34,7 @@ def answer(ticker: str | None = None) -> dict:
         "share_price": report._share_price(payload.get("spot")),
         "boxes": [{"value": value, "label": label, "line": line} for value, label, line in report.banner(payload)],
         "map": words,
-        "disclaimer": plain(report.DISCLAIMER), "help": plain(report.help_body(payload, REFRESH_WORDS)),
+        "disclaimer": f"{plain(report.DISCLAIMER)} {CHECKED}", "help": plain(report.help_body(payload, REFRESH_WORDS)),
         # None: the option list could not be read, which ``error`` says.
         "universe": None if names is None else report._filter_universe(names, thin or ()),
         "filters": filters_meta("oipd", earnings_mode="filter", themes=report._theme_catalog()),

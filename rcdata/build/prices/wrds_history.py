@@ -75,13 +75,14 @@ from pathlib import Path
 import duckdb
 
 from ....core import calendar
-from ... import caps, serving
+from ... import caps, retried_issues, serving
 from .. import base, secd
 from ..fundamentals import wrds_fund
 from ..spine import wrds
 from . import KIND, incremental, stage, universe
 
 NAME = "wrds/prices"
+COLUMN_EMPTY = "wrds_column_empty"                       # closed when a later answer has the column (#3485)
 COMPUSTAT, CRSP = "wrds/compustat", "wrds/crsp"          # the bar sources in ``price_bar_daily``
 # Compustat is the one primary source (master plan of 2 Nov 2026, item 1): the history starts on the earliest
 # priced ``comp.secd`` day, measured on homesrv (priced rows 1983-12-30..2026-10-30), and every yearly table from
@@ -599,6 +600,7 @@ class WrdsPrices:
             as_of = date.fromisoformat(meta["as_of"])
             final = partition_path(table, year) if year is not None else snapshot_path(table, as_of)
             out.append(self._write(ctx, table, year, raw, meta, final))
+        retried_issues.resolve(ctx, NAME, (COLUMN_EMPTY,))
         return out
 
     def _write(self, ctx: base.RunContext, table: str, year: int | None, raw: Path, meta: dict, final: Path) -> Path:
@@ -624,10 +626,16 @@ class WrdsPrices:
                         f"FROM ({typed_rows(raw, spec['schema'])}) "
                         f"QUALIFY row_number() OVER (PARTITION BY {keys} ORDER BY {every}) = 1")
             rows = stage.count(con, "new")
-            for col in spec["needed"]:
-                if rows and not stage.count(con, "new", f'"{col}" IS NOT NULL'):
-                    ctx.issue("wrds_column_empty", f"{table}.{col}",
-                              f"{spec['wrds']} answered {rows} row(s) and no {col} (year {year or 'snapshot'})")
+            # Before a year's first session has ended its answer holds only rows written ahead of their day (#3485).
+            asked = date.fromisoformat(meta["as_of"])
+            begun = year != asked.year or calendar.next_trading_day(date(year - 1, 12, 31)) < asked
+            for col in spec["needed"] if rows and begun else ():
+                key = f"{table}.{col}"
+                retried_issues.tried(ctx, key)          # a row from before #3485, without the year in its key
+                key += f" {year or 'snapshot'}"
+                retried_issues.tried(ctx, key)
+                if not stage.count(con, "new", f'"{col}" IS NOT NULL'):
+                    retried_issues.issue(ctx, COLUMN_EMPTY, key, f"{spec['wrds']} answered {rows} row(s) and no {col}")
             if spec.get("bar") and final.is_file():
                 self._revisions(ctx, con, table, year, final, meta)
             ctx.notes.append(f"{spec['wrds']} {year or 'snapshot'}: {rows} rows")
