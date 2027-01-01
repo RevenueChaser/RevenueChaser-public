@@ -51,7 +51,7 @@ snapshot always gets the rest of the evening.
     "the sum of the gamma values ... multiplied by the open interest and the number of shares per contract"), puts'
     gamma negative, delta with its own sign;
   * ``*_charm`` and ``*_vanna`` x OI x 100: **ours**, Black-Scholes on IBKR's model IV (IBKR sends no charm or
-    vanna): ``r`` = ``R``, no dividend, expiry 16:00 New York, charm per calendar day, vanna per 1.00 of volatility.
+    vanna): ``r`` = ``R``, no dividend, expiry at the day's close, charm per calendar day, vanna per 1.00 of volatility.
     Not compared with UW's (UW closed); their scale is the formula's, not a match.
 
   ``dte`` counts NYSE sessions from D (the spot-exposure measure; None past the calendar's table) and ``dte_days``
@@ -77,6 +77,7 @@ from ....core import calendar, ibkr_login
 from ....core.providers import ibkr_tws, spend
 from .. import base
 from . import KIND, tables
+from .alpaca_chain import mid
 
 NAME = "ibkr/spx_chain"
 SOURCE = NAME
@@ -99,10 +100,9 @@ SPOT_WAIT_S = 8.0
 RUN_BUDGET_S = 100 * 60         # one run's asking; the ±10 % chain is about an hour (M35)
 SPY_TOLERANCE = 0.01            # the spot check: SPY x 10 within 1 % of the SPX spot (SPY runs ~0.3 % under it)
 R = 0.04                        # Black-Scholes rate for our charm and vanna, as alpaca/option_chain's
-EXPIRY_TIME = dtime(16, 0)
 #: Refusals that are about one contract (the gateway does not know it): the record is written. 10090 and 10167 are
 #: notices that came with values on every M35 request. Any other code with no value is the gateway's, not the
-#: contract's: the record is not written and the contract stays due (``ibkr_far_contracts.refused``'s rule).
+#: contract's: the record is not written and the contract stays due (:func:`refused`).
 CONTRACT_ERRORS = frozenset({200})
 NOTICES = frozenset({10090, 10167})
 VALUE_KEYS = ("bid", "ask", "last", "close", "volume", "oi", "iv", "gamma")
@@ -186,24 +186,20 @@ def holds_gateway(session: date) -> bool:
 # ── small rules ──
 
 def occ_symbol(trading_class: str, expiry: str, right: str, strike: float) -> str:
-    """The OCC symbol: the class (``SPXW``), ``YYMMDD``, C/P, strike x 1000 (``ibkr_far_contracts.occ_symbol``)."""
-    return f"{trading_class}{expiry[2:8]}{right}{int(round(float(strike) * 1000)):08d}"
+    """The OCC symbol: the class (``SPXW``), ``YYMMDD``, C/P, strike x 1000."""
+    return f"{trading_class.replace(' ', '').upper()}{expiry[2:8]}{right}{int(round(float(strike) * 1000)):08d}"
 
 
 def in_window(strike: float, spot: float) -> bool:
     return abs(strike / spot - 1) <= WINDOW + 1e-12
 
 
-def refused(quote: dict) -> bool:
+def refused(quote: dict, keys: tuple[str, ...] = VALUE_KEYS, notices: frozenset[int] = NOTICES) -> bool:
     """A quote that is only a gateway-side refusal: an error that is neither about the contract nor a notice, and no
-    value at all."""
+    value at all in ``keys``."""
     err = quote.get("error")
-    return (err is not None and err not in CONTRACT_ERRORS and err not in NOTICES
-            and all(quote.get(k) is None for k in VALUE_KEYS))
-
-
-def _n(x: float) -> float:
-    return 0.5 * (1 + math.erf(x / math.sqrt(2)))
+    return (err is not None and err not in CONTRACT_ERRORS and err not in notices
+            and all(quote.get(k) is None for k in keys))
 
 
 def charm_vanna(spot: float, strike: float, t: float, sigma: float, right: str) -> tuple[float, float] | None:
@@ -223,9 +219,8 @@ def charm_vanna(spot: float, strike: float, t: float, sigma: float, right: str) 
 
 
 def years_to(session: date, expiry: date) -> float:
-    start = datetime.combine(session, EXPIRY_TIME, tzinfo=calendar.NY)
-    end = datetime.combine(expiry, EXPIRY_TIME, tzinfo=calendar.NY)
-    return (end - start).total_seconds() / (365 * 86400)
+    """From close to close, each day's own (13:00 on a half day, #2867)."""
+    return (calendar.day_close(expiry) - calendar.day_close(session)).total_seconds() / (365 * 86400)
 
 
 def sessions_to(session: date, expiry: date) -> int | None:
@@ -246,13 +241,17 @@ def read_json(path: Path):
     return base.read_raw_json(path) if path.exists() else None
 
 
+def read_jsonl_gz(path: Path) -> list[dict]:
+    """The records of a gzip file with one JSON object a line (empty without the file)."""
+    if not path.exists():
+        return []
+    with gzip.open(path, "rt") as f:
+        return [r for r in map(json.loads, f) if r]
+
+
 def read_snapshot(session: date) -> dict[int, dict]:
     """``{conId: record}`` of ``session``'s snapshot (empty without one)."""
-    path = snapshot_path(session)
-    if not path.exists():
-        return {}
-    with gzip.open(path, "rt") as f:
-        return {int(r["conId"]): r for r in map(json.loads, f) if r}
+    return {int(r["conId"]): r for r in read_jsonl_gz(snapshot_path(session))}
 
 
 def listed(session: date, plan: dict) -> list[tuple[str, str, list[dict] | None]]:
@@ -270,12 +269,12 @@ def contract_rows(session: date, snap: dict[int, dict], spot: float, prov: dict)
     rows = []
     for con_id, rec in sorted(snap.items()):
         bid, ask = rec.get("bid"), rec.get("ask")
-        mid = (bid + ask) / 2 if bid and ask and bid > 0 and ask > 0 and ask >= bid else None
         rows.append({
             "session_date": session, "con_id": con_id,
             "contract": occ_symbol(rec["tradingClass"], rec["expiry"], rec["right"], rec["strike"]),
             "trading_class": rec["tradingClass"], "expiry": datetime.strptime(rec["expiry"][:8], "%Y%m%d").date(),
-            "right": rec["right"], "strike": float(rec["strike"]), "spot": spot, "bid": bid, "ask": ask, "mid": mid,
+            "right": rec["right"], "strike": float(rec["strike"]), "spot": spot, "bid": bid, "ask": ask,
+            "mid": mid(bid, ask),
             "last": rec.get("last"), "close": rec.get("close"),
             "volume": None if rec.get("volume") is None else int(rec["volume"]),
             "open_interest": None if rec.get("oi") is None else int(rec["oi"]),

@@ -42,18 +42,18 @@ def _recorded() -> dict[tuple, dict]:
 def changes(links: dict[tuple, dict], last: dict[tuple, dict]) -> list[dict]:
     """The rows to write. A link keeps the company it was recorded with while it comes from the same filing, also when it was
     gone in between, and when it is removed: its ticker may stand for another company by then. An id that was missing is
-    filled only from a company that shares the other one, so no row holds two companies; a link recorded with neither takes
-    both."""
+    filled only from a company that shares the other one, so no row holds two companies; a link recorded with neither stays
+    without until a new filing states it."""
     out = []
     for key, link in links.items():
         old = last.get(key)
         if old and (link["filed"], link["accession"]) == (old["filed"], old["accession"]):
-            same = not any(old[k] for k in COMPANY) or any(old[k] and old[k] == link[k] for k in COMPANY)
+            same = any(old[k] and old[k] == link[k] for k in COMPANY)
             link = {**link, **{k: old[k] or (link[k] if same else None) for k in COMPANY}}
         if old is None or old["change"] == "removed":
             out.append({**link, "change": "added" if last else "first"})
             continue
-        if any(old[f] != link[f] for f in FIELDS) or (link["cik"] and not old["cik"]):
+        if any(old[f] != link[f] for f in FIELDS) or any(link[k] and not old[k] for k in COMPANY):
             out.append({**link, "change": "changed"})
     return out + [{**{k: old[k] for k in KEY + FIELDS + COMPANY}, "change": "removed"}
                   for key, old in last.items() if key not in links and old["change"] != "removed"]

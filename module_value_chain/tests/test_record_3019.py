@@ -99,6 +99,17 @@ def test_a_row_never_holds_two_companies(owner, one):
     assert _sync(_link("AAA", "X", share_pct=1.0)) == 1 and _companies(2) == [("name:X", "changed", one)]
 
 
+def test_a_link_recorded_without_a_company_takes_none_until_a_new_filing(owner):
+    """AAA stood for a company no store knew; the ids that come later may be of the ticker's next one."""
+    none = {"security_id": None, "cik": None}
+    owner["AAA"] = none
+    _sync(_link("AAA", "X"))
+    owner["AAA"] = B
+    assert _sync(_link("AAA", "X")) == 0
+    assert _sync(_link("AAA", "X", share_pct=1.0)) == 1 and _companies(2) == [("name:X", "changed", none)]
+    assert _sync(_link("AAA", "X", accession="b")) == 1 and _companies(3) == [("name:X", "changed", B)]
+
+
 def test_a_removed_link_that_comes_back_from_the_same_filing_keeps_its_company(owner):
     x, y = _link("AAA", "X"), _link("AAA", "Y")
     _sync(x, y)
@@ -123,13 +134,14 @@ def test_a_change_whose_clock_is_not_past_the_last_record_s_waits_for_the_next_f
     assert _sync({**x, "share_pct": 1.0}) == 1
 
 
-def test_a_missing_cik_changes_nothing_and_a_new_one_is_recorded_once(monkeypatch):
-    known = {"AAA": {"security_id": "s", "cik": None}}
+@pytest.mark.parametrize("missing", ["security_id", "cik"])
+def test_a_missing_id_changes_nothing_and_a_new_one_is_recorded_once(monkeypatch, missing):
+    known = {"AAA": {"security_id": "s", "cik": "0000000001", missing: None}}
     monkeypatch.setattr(board_record, "companies", lambda tickers: known)
     _sync(_link("AAA", "X"))
-    known["AAA"]["cik"] = "0000000001"
+    known["AAA"] = {"security_id": "s", "cik": "0000000001"}
     assert _sync(_link("AAA", "X")) == 1 and _sync(_link("AAA", "X")) == 0
-    known["AAA"]["cik"] = None
+    known["AAA"][missing] = None
     assert _sync(_link("AAA", "X")) == 0
     assert _companies(2) == [("name:X", "changed", {"security_id": "s", "cik": "0000000001"})]
 

@@ -10,9 +10,9 @@ on X: avo follows the accounts from that account, so no list is kept here.
 
 It runs as the dashboard job ``news_x_follow`` (the dashboard is the one writer of ``boards/news.duckdb``), queued
 every 30 minutes by a timer; ``due`` lets a pass through every 30 minutes while the US session is open and every
-4 hours otherwise. A pass stops at the first page that reaches the newest post it already stored, at ``MAX_PAGES``,
-or when X has no more, with a pause of ``PAUSE_S`` between pages. **Fails closed:** a refused login, an error from X
-or a page without a posts list ends the pass with nothing written and the mark unmoved.
+4 hours otherwise. A pass stops at the first page that reaches the newest post it already stored, at its page
+limit, or when X has no more, with a pause of ``PAUSE_S`` between pages. **Fails closed:** a refused login, an error
+from X or a page without a posts list ends the pass with nothing written and the mark unmoved.
 
 Each post is one ``news_headlines`` row, provider ``x-follow``, ``headline_id`` ``x:<status id>`` (a stored id is
 never written again, so the UW check of a post an earlier pass already stored survives),
@@ -30,6 +30,7 @@ import random
 import re
 import time
 from datetime import datetime, time as dtime
+from types import SimpleNamespace
 
 from revenuechaser.core import rawstore
 from revenuechaser.core.calendar import NY
@@ -42,7 +43,8 @@ TABLE = store_reads.HEADLINES
 META = store_reads.META
 STATE_KEY = "x_follow_state"
 PAGE_SIZE = 40             # a hint; X often serves more and twifork buffers the rest for next()
-MAX_PAGES = 5              # a first pass (or one after a long gap) reads the newest ~200 posts, not the history
+MAX_PAGES = 5              # a first pass reads the newest ~200 posts, not the history
+CATCH_UP_PAGES = 20        # with a mark the pass ends at it; ~800 posts, above the busiest 36 h of 23-31 Dec 2026 (525)
 PAUSE_S = (2.0, 5.0)       # seconds between two pages, drawn at random
 SESSION_EVERY_S = 30 * 60  # avo: every half hour while the session is open...
 OFF_EVERY_S = 4 * 3600     # ...else every 4 hours
@@ -130,14 +132,35 @@ def read(fetch, newest: int, pause=None, max_pages: int = MAX_PAGES) -> list[dic
     return list(out.values())
 
 
+def _signer():
+    """twifork's X-Client-Transaction-Id handshake, asking for X's scripts under the names the page's import map gives.
+    Since 31 Dec 2026 the entry script imports names that answer 404 and only the map holds the served ones; twifork
+    2.5.0 does not read it (#3417). shortcut: drop this once a pinned twifork reads the map itself."""
+    from twikit.x_client_transaction import ClientTransaction
+
+    class Mapped(ClientTransaction):
+        async def get_indices(self, home_page_response, session, headers):
+            tag = home_page_response.select_one('script[type="importmap"]')
+            served = json.loads(tag.string).get("imports", {}) if tag else {}
+
+            async def request(method, url, **kwargs):
+                return await session.request(method=method, url=served.get(url, url), **kwargs)
+
+            return await super().get_indices(home_page_response, SimpleNamespace(request=request), headers)
+
+    return Mapped()
+
+
 def login(auth_token: str, ct0: str):
     """A ``fetch()`` over the Following timeline, logged in with the two browser cookies; ``fetch.close()`` ends its
     HTTP client and event loop."""
     try:
         from twikit import Client
+        signer = _signer()
     except ImportError as exc:
         raise ReadFailed("twifork is not installed in the dashboard's Python (pip install -r requirements.txt)") from exc
     client = Client("en-US")
+    client.client_transaction = signer
     client.set_cookies({"auth_token": auth_token, "ct0": ct0})
     loop = asyncio.new_event_loop()
     state = {"page": None}
@@ -175,7 +198,7 @@ def run(now: float | None = None, fetch=None, run_id: str | None = None, pause=N
         fetch = own = login(auth_token, ct0)
     newest = int(state.get("newest") or 0)
     try:
-        posts = read(fetch, newest, pause)
+        posts = read(fetch, newest, pause, CATCH_UP_PAGES if newest else MAX_PAGES)
     finally:
         if own is not None:
             own.close()

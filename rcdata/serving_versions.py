@@ -7,7 +7,7 @@ compare in ``dirty.full_rebuild_reason`` and ``serving._copy_live``. ``serving.S
 from __future__ import annotations
 
 # The serving schema of each kind. A change to a kind's tables bumps its number in its own PR (box rule).
-SERVING_SCHEMA_VERSION = {"market": 10, "spine": 13, "ownership": 13}
+SERVING_SCHEMA_VERSION = {"market": 10, "spine": 13, "ownership": 14}
 # market 3: ``economic_event``, UW's economic calendar by snapshot day (``build/uw_economic_calendar.py``), and
 #           ``news_headline``, IBKR's Dow Jones headlines (``build/ibkr_news.py``); #643, avo's D4 of 10 Nov 2026.
 # market 4: ``news_headline`` leaves; headlines live only in the News board's ``boards/news.duckdb`` (avo's option A,
@@ -76,6 +76,8 @@ SERVING_SCHEMA_VERSION = {"market": 10, "spine": 13, "ownership": 13}
 #              (#1891, avo 11 Dec 2026 option A, every quarter). Its own PR, with an ownership backup.
 # ownership 13: ``fund_debt_holding.via_parent_usd``, debt named through a GLEIF parent (#1925); the same build takes
 #           the 13F map and split fixes of #2273 (items 1, 11, 18, 23) and the mixed-series fixes of #2095.
+# ownership 14: ``sec13f_corrected``, the 13F lines the build corrected, as used and as filed, per ticker, quarter and
+#           filer (``build/ownership/serve.py``, #3167, avo 29 Dec 2026). Its own PR, with an ownership backup.
 # spine 2: ``fund``, the SEC fund file's share classes and the ETF rule (``build/spine/sec_tickers_mf.py``).
 # spine 3: ``etf_holdings``, the rotation board's ETFs read whole (``build/spine/etf_holdings.py``).
 # spine 4: ``etf``, the ETF universe from Alpha Vantage and N-CEN (``build/spine/etf.py``, #346).
@@ -184,6 +186,14 @@ SERVING_SCHEMA_VERSION["options"] = 8
 #            classes (#3015): on a third Friday SPX settles at the open and SPXW at the close. NULL on the rows already
 #            written and on ``vix_chain_expiry_strike``, which shares the columns. Every other table is built as before.
 SERVING_SCHEMA_VERSION["options"] = 9
+# options 10: ``option_flow_daily``, the day's option trades of one name summed by side, from ThetaData
+#            (``build/options/thetadata_option_trades.py``, #2018); ``option_print`` gains its rows and the set ``big``.
+#            Every other table is built as before.
+SERVING_SCHEMA_VERSION["options"] = 10
+# options 11: ``report_option_day`` and ``report_option_cover``, the option buying and selling of the ten sessions before
+#            each past earnings report (``build/options/report_option_days.py``, #2963). Both stay empty until the load
+#            is started by hand. Every other table is built as before.
+SERVING_SCHEMA_VERSION["options"] = 11
 # PR (#757): ``sec_forms.duckdb``, the sections and note blocks of the stored filings (``build/sec_forms/``). Its
 # first number, not a bump: there is no live file to checkpoint.
 SERVING_SCHEMA_VERSION["sec_forms"] = 1
@@ -227,11 +237,19 @@ SERVING_SCHEMA_VERSION["delisted"] = 2
 #   ``prediction_market``: a snapshot day is its newest fetch, and a contract that closed since the first one is gone
 #     from it (``build/kalshi_macro_odds.py``, #1819).
 #   ``source_difference``: one row per difference from the SEC, so it shrinks when a difference is fixed (#2207).
+#   ``gleif_isin_lei``: GLEIF's newest ISIN list, which loses ISINs by the source's choice: 9,584,352 rows to 9,312,043
+#     on 31 Dec 2026, most of those gone German, and the refused swap held back all of ``ownership``. A list under
+#     90 % of the last stored one is refused before it is stored (``build/ownership/gleif.py``, ``MIN_SHARE``).
+#   ``sec13f_corrected``: one row per filer's corrected 13F lines, so it shrinks when a filer amends or a rule gets
+#     better (#3167).
 #   ``etf_class``: one row per ETF of ``my_universe`` (``build/spine/etf_class.py``, #1031), so it shrinks with it.
+#   ``report_option_day``, ``report_option_cover``: a corrected pair of finished files replaces every row, by hand only
+#     (``build/options/report_option_days.py``, #2963).
 # Kept here and not in ``serving.py`` since #1031: that file is in every kind's rules fingerprint, so a table added
 # to this list there was a whole build of all six kinds (the second reviewer's finding, 17 Nov 2026).
 SHRINKS_BY_CHOICE = ("my_universe", "economic_event", "fda_event", "ai_debt", "ipo_event", "market_news",
-                     "company_news", "etf_class", "source_difference", "prediction_market")
+                     "company_news", "etf_class", "source_difference", "prediction_market", "sec13f_corrected",
+                     "gleif_isin_lei", "report_option_day", "report_option_cover")
 # The tables of ``SHRINKS_BY_CHOICE`` that may also **empty**: a window of the last days of one feed, so a feed
 # stopped for the whole window leaves it with no row, and that one table must not hold back the rest of its kind.
 # From 19 to 21 Dec 2026 a stopped Finnhub fetch emptied the 7-day news windows and the refused swap kept every

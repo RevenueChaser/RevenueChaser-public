@@ -330,6 +330,17 @@ def test_answers_the_budget_left_unasked_keep_the_session_open_after_the_evening
     assert not oc.done_path(D).exists() and oc.unanswered() == []
 
 
+def test_a_volatility_the_provider_could_not_solve_is_not_stored():
+    """#2993: ThetaData sends 214748.365 and 21474.84 for a contract without a solution; IV30 took them."""
+    row = {"symbol": "AAA", "expiration": EXP, "right": "CALL", "delta": "0.4", "gamma": "0.02", "bid": "0", "ask": "0"}
+    ivs = {100.0: "214748.365", 105.0: "21474.84", 110.0: "4.9"}
+    answers = {"greeks": [{**row, "strike": f"{k}", "implied_vol": iv} for k, iv in ivs.items()]}
+    rows = oc.root_rows(D, "AAA", answers, datetime(2026, 12, 9, 16, 0, tzinfo=calendar.NY), {}, close=100.0)
+    assert {r["strike"]: (r["iv"], r["gamma"], r["td_iv"], r["greek_source"]) for r in rows} == {
+        100.0: (None, None, None, None), 105.0: (None, None, None, None), 110.0: (4.9, 0.02, 4.9, "thetadata")}
+    assert oc.atm_iv(rows) == 4.9
+
+
 def test_an_earlier_day_quote_has_no_quote_at():
     prov = {"source": "thetadata", "source_as_of": D, "fetched_at": 1.0, "run_id": "r", "observed": True}
     old = {k: v.replace(f"{D.isoformat()}T15:59:58", "2026-12-08T15:59:58") for k, v in ANSWERS["AAA"].items()}
@@ -721,6 +732,101 @@ def test_late_answers_of_a_typed_session_type_those_roots_alone(monkeypatch):
     assert typed["late"] == 2 and typed["iv"] == len(before["iv_daily"]) + 1
 
 
+def _strikes(*strikes: float) -> set[tuple]:
+    return {(EXP, k, right) for k in strikes for right in "CP"}
+
+
+GRID = [k + 0.83 for k in range(20, 32)]
+
+
+def test_open_interest_on_the_strikes_before_a_payout_moves_to_the_sessions_own():
+    """#3211: the evening before a payout of 0.17 the strikes were 0.17 higher, and D's open interest still has them."""
+    ours = _strikes(*GRID)
+    ois = {(e, round(k + 0.17, 3), r): (k, r) for e, k, r in ours}
+    assert oc.on_own_strikes(ours, ois) == {(e, k, r): (k, r) for e, k, r in ours}
+
+
+def test_a_round_payout_gives_no_contract_its_neighbours_open_interest():
+    ours = _strikes(5, 10, 20, 25, 40, 45, 60, 65, 80, 85)               # half of them find a wrong row as it is
+    ois = {(e, k + 5.0, r): (k, r) for e, k, r in ours}
+    assert oc.on_own_strikes(ours, ois) == {(e, k, r): (k, r) for e, k, r in ours}
+
+
+def test_an_amount_that_leaves_one_contract_out_matches_none():
+    ours = _strikes(*GRID)
+    ois = {(e, round(k + 0.17, 3), r): 1 for e, k, r in ours}
+    ois.pop((EXP, 24.0, "C"))
+    assert oc.on_own_strikes(ours, ois) == {}
+
+
+def test_new_contracts_on_a_round_payout_day_leave_the_root_empty_not_with_a_neighbours_value():
+    ours = _strikes(10, 10.5, 11, 11.5, 12, *range(13, 21), 22, 24, 26, 28, 30, 35, 40)
+    ois = {(e, k + 0.5, r): 1 for e, k, r in ours}
+    new = {("2027-02-19", k, r) for k in (10.0, 15.0, 20.0) for r in "CP"}         # first listed on the payout day
+    assert oc.on_own_strikes(ours | new, ois) == {}
+
+
+def test_a_payout_as_large_as_the_strike_step_is_seen_by_its_one_to_one_pairs():
+    ours = _strikes(*range(20, 60))
+    ois = {(e, k + 1.0, r): (k, r) for e, k, r in ours}
+    assert oc.on_own_strikes(ours, ois) == {(e, k, r): (k, r) for e, k, r in ours}
+    new = {("2027-02-19", 20.0, right) for right in "CP"}
+    assert oc.on_own_strikes(ours | new, ois) == {}, "a contract listed that day: no longer one to one, so empty"
+    few = _strikes(*range(5, 14))
+    assert oc.on_own_strikes(few, {(e, k + 1.0, r): 1 for e, k, r in few}) == {}, "too few to prove it"
+
+
+def test_an_ordinary_day_keeps_its_rows():
+    ois = dict.fromkeys(_strikes(*GRID), 1)
+    assert oc.on_own_strikes(_strikes(*GRID), ois) is ois
+    assert oc.on_own_strikes(_strikes(*GRID, 40.83, 41.83), ois) is ois, "new strikes above"
+    both = {**ois, **dict.fromkeys(_strikes(*(round(k + 0.17, 3) for k in GRID)), 1)}
+    assert oc.on_own_strikes(_strikes(*GRID, 50), both) is both, "the day after a payout the file has both strikes"
+    assert oc.on_own_strikes(_strikes(*(k + 50 for k in GRID)), ois) is ois, "a payout moves strikes down only"
+
+
+def test_a_market_root_types_the_open_interest_of_the_strikes_before_its_payout():
+    s = D.isoformat()
+    line = '"{}","{}",{:.3f},"{}",{}\n'
+    both = [(k, right) for k in GRID for right in ("CALL", "PUT")]
+    rest = f"{s}T17:20:00.375,{s}T00:00:00.000,2,3,2,2.5,15,4,3,22,2.40,50,4,22,2.60,50"
+    base.write_raw(far.answer_path(D, "eod"), (EOD + "".join(
+        line.format(root, EXP, k, right, rest) for root in ("BBB", "CCC") for k, right in both)).encode())
+    base.write_raw(far.answer_path(D, "oi"), (OI + "".join(   # AAA has no end-of-day row, CCC no open interest
+        line.format(root, EXP, k + 0.17, right, f"{s}T06:30:01.000,{k:.0f}")
+        for root in ("AAA", "BBB") for k, right in both)).encode())
+    cut = datetime(2026, 12, 9, 16, 0, tzinfo=calendar.NY)
+    rows = {root: oc.root_rows(D, root, answers, cut, {}, close=25.0) for root, answers in oc.far_answers(D)}
+    assert set(rows) == {"BBB", "CCC"}
+    assert {(r["strike"], r["open_interest"]) for r in rows["BBB"]} == {(k, int(f"{k:.0f}")) for k in GRID}
+    assert len(rows["BBB"]) == 24 and all(r["open_interest"] is None for r in rows["CCC"])
+
+
+def _oi_file(rows: dict[str, dict[float, int]]) -> None:
+    s = D.isoformat()
+    base.write_raw(far.answer_path(D, "oi"), (OI + "".join(
+        f'"{root}","{EXP}",{k:.3f},"CALL",{s}T06:30:01.000,{n}\n' for root, by in rows.items() for k, n in by.items())).encode())
+
+
+def test_a_root_that_carries_its_renamed_contracts_open_interest_is_found():
+    old = {85.0: 9, 90.0: 500, 95.0: 40, 100.0: 77, 105.0: 12, 110.0: 0}
+    _oi_file({"BBB": old, "BBB1": {**old, 105.0: 13},                    # a day's trades in one contract of the renamed root
+              "CCC": {**old, 85.0: 1, 90.0: 2}, "CCC1": old,                 # two of five differ: its own
+              "GGG": old, "GGG1": {85.0: 3}, "GGG2": old,                    # its second split
+              "EEE": old, "FFF": {100.0: 1, 105.0: 0}, "FFF1": {100.0: 1, 105.0: 0}})        # one equal row is chance
+    assert oc.renamed_roots(D) == {"BBB", "GGG"}
+    base.write_raw(far.answer_path(D, "oi"), b"")
+    assert oc.renamed_roots(D) == set()
+
+
+def test_the_typed_session_leaves_a_renamed_roots_open_interest_empty():
+    old = dict.fromkeys((90.0, 95.0, 100.0, 105.0, 110.0), 77)
+    _oi_file({"AAA": old, "BBB": old, "BBB1": old})
+    with _ctx(_handler()[0]) as ctx:
+        oc.DATASET.to_parquet_all(ctx, oc.DATASET.fetch(ctx, D))
+    assert _liquidity(D)["BBB"][0]["call_open_interest"] is None and _liquidity(D)["BBB"][0]["call_volume"] == 15
+
+
 def test_a_late_open_interest_that_comes_after_its_end_of_day_answer_is_typed(monkeypatch):
     monkeypatch.setitem(STOCK_CLOSE, "CCC", "99.5")
     _late("CCC", ("eod",))
@@ -746,3 +852,109 @@ def test_a_session_that_lost_many_names_is_named(monkeypatch):
         base.write_raw_json(oc.typed_path(date.fromisoformat(day)), {"iv": n})
     (found,) = oc.names_dropped()
     assert found[:2] == ("names_dropped", "2026-12-17") and "4,230" in found[2] and "4,765" in found[2]
+
+
+# ── half days (#2867) ──
+
+HALF = date(2026, 12, 24)
+
+
+def test_a_half_days_evening_is_asked_at_its_own_close(monkeypatch):
+    """The full day stands in the same test: alone it passes without the fix (``scripts/red_on_base.py``)."""
+    _far(HALF)
+    for day, want in ((D, {"AAA": "16:00:00.000", "EEE": "16:15:00.000"}),
+                      (HALF, {"AAA": "13:00:00.000", "EEE": "13:15:00.000"})):
+        monkeypatch.setattr(calendar, "now_ny", lambda day=day: datetime(day.year, day.month, day.day, 18, 0,
+                                                                         tzinfo=calendar.NY))
+        handler, asked = _handler()
+        with _ctx(handler) as ctx:
+            oc.DATASET.fetch(ctx, day)
+        assert {s: t for p, s, t in asked if p.endswith("at_time/quote")} == want, day
+
+
+def _half_day_raw() -> None:
+    """The stored evening of 24 Dec 2026 as it was asked, at 16:00 and 16:15: the last quotes are of the 13:00 close."""
+    for root in ("AAA", "EEE"):
+        for stem, key in (("quote", "at_time/quote"), ("oi", "open_interest"), ("greeks", "greeks/eod")):
+            text = (ANSWERS[root][key].replace(D.isoformat(), HALF.isoformat())
+                    .replace("T15:59:58", "T12:59:58").replace("T16:14:59", "T13:14:59"))
+            base.write_raw(oc.answer_path(HALF, stem, root), text.encode())
+    base.write_raw(oc.answer_path(HALF, "stock", "BBB"), b"")
+    _far(HALF)
+    base.write_raw_json(oc.plan_path(HALF), {"session_date": HALF.isoformat(), "roots": ["AAA", "BBB", "EEE"],
+                                             "etfs": ["EEE"], "quote_roots": ["AAA", "EEE"]})
+    base.write_raw_json(oc.done_path(HALF), {"session_date": HALF.isoformat()})
+
+
+def _type(session: date, run_id: str = "run-1") -> list[dict]:
+    with _ctx(_handler()[0]) as ctx:
+        ctx.run_id = run_id
+        oc.DATASET.to_parquet_all(ctx, [oc.done_path(session)])
+    return _quotes(session)
+
+
+def test_a_half_days_quotes_are_asked_at_its_close_and_count():
+    assert f"{oc.cutoff_of(HALF, 'AAA', {'EEE'}):%H:%M}" == "13:00"
+    assert f"{oc.cutoff_of(HALF, 'EEE', {'EEE'}):%H:%M}" == "13:15"
+    assert f"{oc.cutoff_of(D, 'AAA', {'EEE'}):%H:%M} {oc.cutoff_of(D, 'EEE', {'EEE'}):%H:%M}" == "16:00 16:15"
+    _half_day_raw()
+    calls = {r["ticker"]: r for r in _type(HALF) if r["bid"]}
+    assert {t: r["quote_stale"] for t, r in calls.items()} == {"AAA": False, "EEE": False}
+    assert {t: r["quote_cutoff"][11:16] for t, r in calls.items()} == {"AAA": "13:00", "EEE": "13:15"}
+    assert all(r["iv"] for r in calls.values())
+    raw = oc.answer_path(HALF, "quote", "AAA")                # more than the allowed age before 13:00: stale
+    base.write_raw(raw, base.read_raw(raw).replace(b"T12:59:58", b"T12:29:58"))
+    oc.typed_path(HALF).unlink()
+    assert {r["ticker"]: r["quote_stale"] for r in _type(HALF) if r["bid"]} == {"AAA": True, "EEE": False}
+
+
+def test_a_session_typed_again_keeps_the_names_it_had(monkeypatch):
+    """The 24 December step types the session again days later: the watch list and the reports may have moved on by
+    then, and a name left out of any table would keep its old rows there."""
+    monkeypatch.setattr(names, "coming_reports", lambda session: {"EEE": (date(2026, 12, 28), "premarket")})
+    _half_day_raw()
+    first = _type(HALF)
+    derived = ("option_strike", "option_expiry", "option_daily", "option_eod", "er_options")
+    count = {t: len(_table_rows(t, HALF)) for t in derived}
+    assert all(count.values()), count
+    oc.typed_path(HALF).rename(oc.typed_path(HALF).with_name("typed_before.json.gz"))
+    assert oc.needs_typing(HALF)
+    monkeypatch.setattr(alpaca_chain, "watch_earnings_served", lambda session: {"EEE"})
+    monkeypatch.setattr(names, "list_names", lambda: ["SPX"])
+    monkeypatch.setattr(names, "coming_reports", lambda session: {})
+    again = _type(HALF, "run-2")
+    assert {r["option_symbol"] for r in again} == {r["option_symbol"] for r in first}
+    assert {r["run_id"] for r in again} == {"run-2"}, "no name keeps its old rows"
+    for table in derived:
+        rows = _table_rows(table, HALF)
+        assert len(rows) == count[table] and {r["run_id"] for r in rows} == {"run-2"}, table
+    (er,) = _table_rows("er_options", HALF)
+    assert er["report_date"] == date(2026, 12, 28)
+
+
+def test_a_session_typed_again_takes_in_no_new_name(monkeypatch):
+    """BBB joined the watch list after the session: its root was never asked for the cutoff quote, and the row it
+    would get from the end of the day carries no quote time. On a first typing it is served as before."""
+    monkeypatch.setattr(names, "list_names", lambda: ["SPX", "AAA", "BBB", "EEE"])
+    _half_day_raw()
+    first = {r["ticker"] for r in _type(HALF)}
+    oc.typed_path(HALF).unlink()
+    monkeypatch.setattr(alpaca_chain, "watch_earnings_served", lambda session: {"AAA", "BBB", "EEE"})
+    assert {r["ticker"] for r in _type(HALF, "run-2")} == first == {"AAA", "EEE"}
+    assert {r["ticker"] for r in _table_rows("option_eod", HALF)} == {"AAA", "EEE"}
+    tables.partition_path(oc.SOURCE, "option_quote", HALF).unlink()
+    oc.typed_path(HALF).unlink()
+    assert "BBB" in {r["ticker"] for r in _type(HALF, "run-3")}
+
+
+def test_a_name_with_derived_rows_and_no_quote_is_derived_again(monkeypatch):
+    """AAA's cutoff quote never came, so it stands in the derived tables only; then it left the watch list."""
+    _half_day_raw()
+    base.write_raw(oc.answer_path(HALF, "quote", "AAA"), b"")
+    assert {r["ticker"] for r in _type(HALF)} == {"EEE"}
+    assert {r["ticker"] for r in _table_rows("option_daily", HALF)} == {"AAA", "EEE"}
+    oc.typed_path(HALF).unlink()
+    monkeypatch.setattr(alpaca_chain, "watch_earnings_served", lambda session: {"EEE"})
+    _type(HALF, "run-2")
+    for table in ("option_strike", "option_expiry", "option_daily", "option_eod"):
+        assert {(r["ticker"], r["run_id"]) for r in _table_rows(table, HALF)} == {("AAA", "run-2"), ("EEE", "run-2")}, table

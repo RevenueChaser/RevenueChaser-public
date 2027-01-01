@@ -105,18 +105,17 @@ def test_contracts_carry_the_delta_of_their_own_volatility_and_no_quote():
     assert "nbbo_bid" not in call, "no quote on this table: the price is modeled"
 
 
-def test_a_contracts_delta_is_the_stored_one_or_the_same_solved_again():
+@pytest.mark.parametrize("session, expiry", [(SESSION, NEXT), (date(2026, 12, 23), date(2026, 12, 24))],
+                         ids=["full day", "expiry on a half day"])
+def test_a_contracts_delta_is_the_stored_one_or_the_same_solved_again(session, expiry):
     """#3115: every delta solved again on a 24-hour clock moved the 25-delta put of 21 Dec 2026 one strike."""
-    from datetime import datetime
-    from revenuechaser.core import calendar
-    from revenuechaser.rcdata.build.options import alpaca_chain
-    quoted = datetime.combine(SESSION, chain_day.SNAPSHOT_AT, tzinfo=calendar.NY)
-    solved, _ = alpaca_chain.ours(SPOT, 6850.0, NEXT, "C", 12.0, quoted)
+    from revenuechaser.rcdata.build.options import alpaca_chain, thetadata_spx_chain
+    solved, _ = alpaca_chain.ours(SPOT, 6850.0, expiry, "C", 12.0, thetadata_spx_chain.quote_at(session))
 
     def delta(with_greeks, stored):
-        r = {**row(NEXT, 6850.0, 100, 100, 1e9, -1e9, call_iv=solved["iv"], call_delta=stored * 100 * 100),
-             "contracts": 4, "with_greeks": with_greeks}
-        chain = chain_day.raw(SESSION, [r])["target_chain"]["data"]
+        r = {**row(expiry, 6850.0, 100, 100, 1e9, -1e9, call_iv=solved["iv"], call_delta=stored * 100 * 100),
+             "session_date": session, "dte_days": (expiry - session).days, "contracts": 4, "with_greeks": with_greeks}
+        chain = chain_day.raw(session, [r])["option_chain"]["data"]
         return next(c["delta"] for c in chain if c["option_symbol"].endswith("C06850000"))
 
     assert delta(4, 0.31) == pytest.approx(0.31), "every contract has greeks: the stored delta as it is"
@@ -392,3 +391,9 @@ def test_the_report_pin_keeps_calls_plus_puts_and_the_page_says_so():
     assert "charm, calls plus puts," in dict((r[0], r[2]) for r in card["rows"])["Report pin"]
     triggers = [c["trigger"] for c in change_conditions(snap, {}, SESSION.isoformat())]
     assert "The report pin's charm (calls plus puts) changes sign (from plus to minus)" in triggers
+
+
+def test_a_half_days_chain_is_stamped_1315():
+    """#2867: 13:15 and 16:15 New York in one test; the full day alone passes without the fix."""
+    assert [chain_day.snapshot_time(d) for d in (date(2026, 12, 24), date(2026, 12, 23))] == [
+        "2026-12-24T18:15:00Z", "2026-12-23T21:15:00Z"]

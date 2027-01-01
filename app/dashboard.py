@@ -1722,8 +1722,7 @@ def run_spxgamma_history():
     400 on a bad field; 409 inside the US session (the pull runs outside it) or while an SPX job is queued or
     running. The module's own guards repeat the range and session checks when the job starts.
     """
-    from revenuechaser.core import calendar as nyse_calendar
-    from revenuechaser.module_spx_gamma.history_pull import check_range
+    from revenuechaser.module_spx_gamma.history_pull import check_range, session_open
 
     start = (request.values.get("start") or "").strip()
     end = (request.values.get("end") or "").strip()
@@ -1756,12 +1755,12 @@ def run_spxgamma_history():
         if not 0 <= params["sleep_s"] <= _SPX_HISTORY_MAX_SLEEP_S:
             return jsonify({"ok": False, "error": f"sleep must be 0-{_SPX_HISTORY_MAX_SLEEP_S:g} seconds"}), 400
     try:
-        in_session = nyse_calendar.in_us_session_window()
+        in_session = session_open()
     except ValueError:
         in_session = True                 # the clock cannot tell: do not start
     if in_session:
         return jsonify({"ok": False, "error": "the US session is open; the history pull runs outside session "
-                                              "hours (09:30-16:30 New York)"}), 409
+                                              "hours (09:30-16:30 New York, to 13:30 on a half day)"}), 409
     with _SPX_SUBMIT_LOCK:                # the check and the submit are one step (see run_spxgamma)
         refused = _busy(_SPX_JOBS, "An SPX Gamma job is already queued or running.")
         if refused:
@@ -2789,7 +2788,7 @@ def api_build_request(dataset: str):
     JSON body or the query string. 202 with the request id; 400 for an unknown dataset, a bad date or a scope the
     builder could not run; 409 while one is queued or running.
 
-    An attended dataset (``delisted/serving`` alone since #1361: never due on its own, #1219) is queued too, and
+    An attended dataset (never due on its own: ``delisted/serving``, #1219, and #2963's) is queued too, and
     the answer says what it waits for: that runner needs a person at a terminal, so the request waits in the queue
     until ``python -m revenuechaser.rcdata.build attended`` on the server takes it. The hourly builder leaves it
     there (``base.attended_names``). Its mode is the press's own, like every other dataset's: the daily ``fetch``
@@ -3192,6 +3191,19 @@ def api_column_fill():
         return jsonify(ok=False, error=type(exc).__name__)
 
 
+@app.route("/api/store-signs")
+def api_store_signs():
+    """What the stores miss, for home-server's Grafana Home: the kinds whose fetch slot no pass has
+    taken yet (#3182), and the sessions a build brought far fewer names for than the ones before (#3168)."""
+    try:
+        from revenuechaser.rcdata import session_names
+        from revenuechaser.rcdata.build import due
+        return jsonify(ok=True, missed_slots=due.missed_slots(), names_dropped=session_names.named())
+    except Exception as exc:                # noqa: BLE001 - an unreadable ops store is an answer, not a 500
+        logger.warning("store signs: %s", exc)
+        return jsonify(ok=False, error=type(exc).__name__)
+
+
 @app.route("/api/number-check")
 def api_number_check():
     """The boards' numbers that contradict another stored number (``app/number_check/checks.py``, #3026), for home-server's Grafana
@@ -3582,7 +3594,7 @@ def api_sec13f_filer(cik: str):
     name = (data["style"] or {}).get("filer_name") or f"CIK {c.lstrip('0')}"
     arriving = ownership.sec13f_open_periods()
     fig, note = build_filer_fig(name, data["holdings"], arriving, quarters)
-    period, holdings = filer_holdings_view(data["holdings"], arriving, ownership.splits_between)
+    period, holdings = filer_holdings_view(data["holdings"], arriving, ownership.splits_between, data.get("corrected") or ())
     return jsonify({"ok": True, "cik": c, "name": name, "fig": fig, "note": note, "period": period,
                     "holdings": holdings, "style": data["style"], "tags": data["tags"]})
 

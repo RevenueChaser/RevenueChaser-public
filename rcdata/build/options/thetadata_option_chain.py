@@ -10,8 +10,8 @@ names only, 23:32: "A").
    ``plan.json.gz`` at the session's first run, so a resumed pass asks the same roots.
 2. Per **served** root only (``alpaca_chain.watch_earnings_served``, about 220), every expiration at once, ``WORKERS`` in
    flight (the account's four slots):
-   - ``option/at_time/quote`` at its cutoff: 16:15 New York for an ETF in ``my_universe``, else 16:00
-     (``alpaca_chain.close_of``);
+   - ``option/at_time/quote`` at its cutoff: 16:15 New York for an ETF in ``my_universe``, else 16:00;
+     13:15 and 13:00 on a half day (``alpaca_chain.close_of``, #2867);
    - ``option/history/open_interest`` of D (stamped D 06:30: the close of the session before D, M47);
    - ``option/history/greeks/eod`` of D: the day's bar, the closing bid and ask, ThetaData's greeks and IV, and
      ``underlying_price`` (the underlying's last at about 16:04).
@@ -59,12 +59,12 @@ Terms: individual use (F38); no ThetaData row in this public repository.
 """
 from __future__ import annotations
 
-import csv
 import gzip
-import io
+import itertools
 import statistics
 import threading
 import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from datetime import time as dtime
@@ -73,8 +73,10 @@ from pathlib import Path
 import duckdb
 
 from ....core import calendar
+from ....core.config import to_float as _num
 from ... import ops
 from .. import base, thetadata
+from ..thetadata import positive as _pos, stored_rows as _csv
 from . import KIND, alpaca_chain, chain_derived, ibkr_spx_chain, names, tables, thetadata_spx_chain
 from . import thetadata_far_contracts as far
 
@@ -96,6 +98,11 @@ STEMS = ("quote", "oi", "greeks")
 #: At most this many roots, whatever they lack, are kept as no data after the evening (16 Dec 2026: one, BFLR); more
 #: reads as a missing end-of-day report, and the session stays open for a look (PR 2413 review).
 GREEKS_NO_DATA_MAX = 10
+#: ``on_own_strikes``: under this share of contracts on an open-interest strike as it is, a root is in doubt (7 to 24 Dec 2026:
+#: a moved root had 0.64 at most).
+SHIFT_DOUBT = 0.7
+RENAMED, RENAMED_ROWS = 0.7, 5    # ``renamed_roots``: one or two equal rows are chance
+SHIFT_CONTRACTS = 20             # fewer contracts fit an amount by chance (the smallest moved root had 70)
 NO_ANSWER = "no data (472)"
 QUERY = {
     "quote": ("option/at_time/quote", lambda d, cut: {"start_date": d, "end_date": d,
@@ -200,7 +207,8 @@ def by_hand(session: date) -> bool:
 
 
 def cutoff_of(session: date, root: str, etfs: set[str]) -> datetime:
-    """The root's quote cutoff: 16:15 New York for an ETF of ``my_universe``, else 16:00."""
+    """The root's quote cutoff: 16:15 New York for an ETF of ``my_universe``, else 16:00; 13:15 and 13:00 on a half
+    day (#2867)."""
     return alpaca_chain.close_of(session, alpaca_chain.spine_ticker(root) in etfs)
 
 
@@ -216,8 +224,7 @@ def missing(session: date, plan: dict) -> list[tuple[str, str]]:
 def stock_close(session: date, root: str) -> float | None:
     """D's close of ``root`` from its stored ``stock/history/eod`` answer, None without one."""
     path = answer_path(session, "stock", root)
-    text = base.read_raw(path).decode("utf-8") if path.exists() else ""
-    return next((c for r in csv.DictReader(io.StringIO(text)) if (c := _pos(r.get("close")))), None)
+    return next((c for r in _csv(path) if (c := _pos(r.get("close")))), None)
 
 
 def needs_typing(session: date) -> bool:
@@ -243,13 +250,7 @@ def late_count(session: date) -> int:
     return sum(len(far.late_files(session, stem)) for stem in far.STEMS)
 
 
-def _csv(path: Path) -> list[dict[str, str]]:
-    if not path.exists():
-        return []
-    text = base.read_raw(path).decode("utf-8")
-    return [r for r in csv.DictReader(io.StringIO(text)) if r.get("symbol")] if text.strip() else []
-
-
+OI_COLUMNS = ("symbol", "expiration", "strike", "right", "open_interest")
 FAR_COLUMNS = ("symbol", "expiration", "strike", "right", "open", "high", "low", "close", "volume", "count", "bid", "ask")
 
 
@@ -261,54 +262,40 @@ def _has_rows(path: Path) -> bool:
         return bool(f.readline().strip())
 
 
+def _far_files(session: date, stem: str, late_only: bool = False) -> str | None:
+    """The SQL list of ``thetadata/far_contracts``' files of ``session`` that hold rows, late answers included."""
+    own = far.answer_path(session, stem)
+    held = [*([own] if not late_only and _has_rows(own) else []), *far.late_files(session, stem)]
+    return f"[{', '.join(base.sql_path(p) for p in held)}]" if held else None
+
+
 def far_answers(session: date, late_only: bool = False):
     """``(root, answers)`` per root of ``thetadata/far_contracts``' whole-market ``eod`` and ``open_interest`` of
     ``session``, in root order, ``answers`` shaped as ``root_rows`` reads them (the ``eod`` row in the place of the
     greeks/eod row: the same end-of-day fields, no greeks). Read through DuckDB, sorted, a batch at a time: the
     answers hold about two million contracts. ``late_only``: the late answers alone (``far.late_files``)."""
-    def files(stem: str) -> str | None:
-        own = far.answer_path(session, stem)
-        held = [*([own] if not late_only and _has_rows(own) else []), *far.late_files(session, stem)]
-        return f"[{', '.join(base.sql_path(p) for p in held)}]" if held else None
+    def by_root(stem: str, cols: tuple[str, ...]):
+        held = _far_files(session, stem, late_only)
+        if held is None:
+            return
+        known = " AND ".join(f'"{c}" IS NOT NULL' for c in (OI_COLUMNS if stem == "oi" else FAR_COLUMNS[:4]))
+        columns = ", ".join(f'"{c}"' for c in cols)
+        cur = con.cursor().execute(f"SELECT {columns} "
+                                   f"FROM read_csv({held}, all_varchar = true) WHERE {known} ORDER BY symbol")
+        rows = (dict(zip(cols, r)) for batch in iter(lambda: cur.fetchmany(50_000), []) for r in batch)
+        yield from itertools.groupby(rows, key=lambda r: r["symbol"])
 
-    eod, oi = files("eod"), files("oi")
-    if eod is None:
-        return
-    cols = ", ".join(f'e."{c}"' for c in FAR_COLUMNS)
-    join = (f"LEFT JOIN read_csv({oi}, all_varchar = true) o "
-            'USING (symbol, expiration, strike, "right")') if oi else ""
     con = base.scratch_con()
     try:
-        cur = con.execute(f"SELECT {cols}, {'o.open_interest' if join else 'NULL'} "
-                          f"FROM read_csv({eod}, all_varchar = true) e {join} ORDER BY e.symbol")
-        root, eods, ois = None, [], []
-        while batch := cur.fetchmany(50_000):
-            for row in batch:
-                r = dict(zip(FAR_COLUMNS, row))
-                if r["symbol"] != root:
-                    if root is not None:
-                        yield root, {"greeks": eods, "oi": ois}
-                    root, eods, ois = r["symbol"], [], []
-                eods.append(r)
-                if row[-1] is not None:
-                    ois.append({**{k: r[k] for k in ("symbol", "expiration", "strike", "right")},
-                                "open_interest": row[-1]})
-        if root is not None:
-            yield root, {"greeks": eods, "oi": ois}
+        ois = by_root("oi", OI_COLUMNS)
+        at, held = next(ois, (None, ()))
+        for root, eods in by_root("eod", FAR_COLUMNS):
+            while at is not None and at < root:
+                at, held = next(ois, (None, ()))
+            # every open-interest row of the root, matched or not: ``on_own_strikes`` needs them
+            yield root, {"greeks": list(eods), "oi": list(held) if at == root else []}
     finally:
         con.close()
-
-
-def _num(v) -> float | None:
-    try:
-        return float(v)
-    except (TypeError, ValueError):
-        return None
-
-
-def _pos(v) -> float | None:
-    x = _num(v)
-    return x if x is not None and x > 0 else None
 
 
 def _int(v) -> int | None:
@@ -328,6 +315,58 @@ def _key(r: dict[str, str]) -> tuple[str, float, str]:
     return r["expiration"][:10], float(r["strike"]), thetadata.right(r["right"])
 
 
+def on_own_strikes(contracts, ois: dict) -> dict:
+    """``ois`` keyed by the session's own strikes. On the day a cash distribution lowers every strike of a root, D's open
+    interest (stamped 06:30) still has the strikes of the evening before (#3211; 15 Dec 2026: EWZ by 0.17), so no contract
+    finds its own, or on a round amount finds a neighbour's (10 Dec: MUU by 0.50). Moved only when one amount gives every
+    contract its row; when an amount only fits better than none, or the contracts are few, nothing is matched: empty, not a
+    guess. The amount is above 0 only: a new grid beside an old one also fits a negative one. Where most strikes agree as they
+    are (a payout as large as the strike step), it moves only when it pairs the two lists one to one. shortcut: a split that
+    moves strikes by a ratio under the same root (3 for 1) is not seen; one that renames the old contracts is
+    ``renamed_roots``'."""
+    def share(by: float) -> float:
+        return sum((exp, round(strike + by, 3), right) in ois for exp, strike, right in contracts) / len(contracts)
+
+    if not contracts or not ois or (as_is := share(0.0)) == 1.0:
+        return ois
+    ours, theirs = {}, {}
+    for low, keys in ((ours, contracts), (theirs, ois)):
+        for exp, strike, right in keys:
+            low[exp, right] = min(strike, low.get((exp, right), strike))
+    gaps = Counter(round(theirs[g] - low, 3) for g, low in ours.items() if g in theirs)
+    fit, by = max(((share(by), by) for by, _ in gaps.most_common(3) if by > 0), default=(0.0, 0.0))
+    sure = as_is >= SHIFT_DOUBT
+    if fit <= as_is or (sure and len(ois) > len(contracts)):         # the day after, the file holds both strike sets
+        return ois
+    if fit < 1.0 or len(contracts) < SHIFT_CONTRACTS or (sure and len(ois) != len(contracts)):
+        return {}
+    return {(exp, round(strike - by, 3), right): r for (exp, strike, right), r in ois.items()}
+
+
+def renamed_roots(session: date) -> set[str]:
+    """The roots whose open interest of ``session`` is their old contracts': on a split, a spin-off or a large payout those
+    move to ``<ROOT>1`` (``<ROOT>2`` the next time), and the first session that lists new ones under ``<ROOT>`` still serves
+    it the old list (#3227; TECL on 11 Dec 2026: 11,752 where the next session has 504). Seen by its non-zero rows, a copy of
+    one such root's in the same answers: 7 to 24 Dec 2026 0.82 or more of them, at most half in every other such pair.
+    shortcut: a ``<ROOT>1`` whose own answer comes late is not seen when the session is typed; type ``<ROOT>`` again with it
+    if that ever happens."""
+    held = _far_files(session, "oi")
+    if held is None:
+        return set()
+    con = base.scratch_con()
+    try:
+        return {r[0] for r in con.execute(f"""
+            WITH o AS MATERIALIZED (SELECT symbol, expiration, strike, "right" AS side, TRY_CAST(open_interest AS BIGINT) AS n
+                       FROM read_csv({held}, all_varchar = true) WHERE TRY_CAST(open_interest AS BIGINT) > 0),
+                 adjusted AS (SELECT * REPLACE (left(symbol, -1) AS symbol), symbol AS name FROM o
+                              WHERE regexp_matches(symbol, '[1-9]$')),
+                 total AS (SELECT symbol, count(*) AS held FROM o GROUP BY symbol)
+            SELECT DISTINCT symbol FROM o JOIN adjusted USING (symbol, expiration, strike, side, n) JOIN total USING (symbol)
+            GROUP BY symbol, name, held HAVING held >= {RENAMED_ROWS} AND count(*) >= {RENAMED} * held""").fetchall()}
+    finally:
+        con.close()
+
+
 # ── rows ──
 
 def root_rows(session: date, root: str, answers: dict[str, list[dict]], cutoff: datetime,
@@ -337,13 +376,15 @@ def root_rows(session: date, root: str, answers: dict[str, list[dict]], cutoff: 
     16:00 close the Alpaca chain read, when it has the name), else the median ``underlying_price`` (about 16:04:
     after a 16:01 report it is the price after the news, so the close is preferred)."""
     quotes, ois, eods = ({_key(r): r for r in answers.get(s, [])} for s in STEMS)
+    keys = quotes.keys() | eods.keys()
+    ois = on_own_strikes(keys, ois)
     cut = bool(quotes)                        # a served root: the quote at the cutoff; else the closing bid and ask
     spots = [x for x in (_pos(r.get("underlying_price")) for r in eods.values()) if x]
     spot = close or (statistics.median(spots) if spots else None)
     oi_date = thetadata_spx_chain.oi_date_of(session)
     ticker = ticker or alpaca_chain.spine_ticker(root)
     rows = []
-    for key in sorted(quotes.keys() | eods.keys()):
+    for key in sorted(keys):
         exp, strike, right = key
         q, o, e = quotes.get(key, {}), ois.get(key, {}), eods.get(key, {})
         expiry = date.fromisoformat(exp)
@@ -356,7 +397,7 @@ def root_rows(session: date, root: str, answers: dict[str, list[dict]], cutoff: 
                                          or (cutoff - qt).total_seconds() > alpaca_chain.STALE_S))
         got, why = alpaca_chain.ours(spot, strike, expiry, right, mid, cutoff)
         src = "ours" if got else None
-        td = {"iv": _pos(e.get("implied_vol")), "delta": _num(e.get("delta")), "gamma": _num(e.get("gamma"))}
+        td = thetadata_spx_chain.td_greeks(e)
         if got is None and mid is None and expiry > session and td["iv"] is not None:
             got, src = td, "thetadata"
         rows.append({
@@ -453,9 +494,28 @@ def _quote_tickers(session: date) -> set[str] | None:
         con.close()
 
 
+def _derived_before(session: date) -> tuple[set[str], dict[str, tuple[date, str | None]]]:
+    """The names the session's derived rows already hold: the list set (``option_daily``) and the reporters
+    (``er_options``) with their report. Both empty on a first typing."""
+    listed: set[str] = set()
+    reports: dict[str, tuple[date, str | None]] = {}
+    con = base.scratch_con()
+    try:
+        if (part := tables.partition_path(SOURCE, tables.OPTION_DAILY.name, session)).exists():
+            listed = {r[0] for r in con.execute(
+                f"SELECT DISTINCT ticker FROM read_parquet({base.sql_path(part)})").fetchall()}
+        if (part := tables.partition_path(SOURCE, tables.ER_OPTIONS.name, session)).exists():
+            reports = {t: (day, when) for t, day, when in con.execute(
+                f"SELECT ticker, report_date, report_session FROM read_parquet({base.sql_path(part)})").fetchall()}
+    finally:
+        con.close()
+    return listed, reports
+
+
 def _derive(session: date, served: set[str]) -> list[Path] | None:
     """Derive the frozen UW tables of ``session`` for its served names; None when the job list cannot be read now
-    (the session stays un-derived and the next pass tries again)."""
+    (the session stays un-derived and the next pass tries again). A session derived again keeps every name it had:
+    one that left the list, whose report moved or that never had a quote would keep its old rows (#2867)."""
     if tables.partition_path(tables.LIST_SOURCE, tables.OPTION_EOD.name, session).exists():
         return []                     # owner is per session: a UW session keeps all its UW rows (SPX, other names)
     from ... import read
@@ -463,8 +523,9 @@ def _derive(session: date, served: set[str]) -> list[Path] | None:
         listed = set(names.list_names())
     except read.JobListUnreadable:
         return None
-    sets = {"list": set(served) & (listed - {"SPX"})}
-    reports = {t: v for t, v in names.coming_reports(session).items() if t in served}
+    held, held_reports = _derived_before(session)
+    sets = {"list": (set(served) & listed | held) - {"SPX"}}
+    reports = {**held_reports, **{t: v for t, v in names.coming_reports(session).items() if t in served}}
     return chain_derived.derive_session(session, sets, reports)
 
 
@@ -646,7 +707,10 @@ class ThetaDataOptionChain:
             late = late_count(session)
             plan = base.read_raw_json(plan_path(session))
             etfs = set(plan["etfs"])
-            served = alpaca_chain.watch_earnings_served(session)
+            # A session typed again serves the names it had, no fewer and no more (#2867: 24 Dec 2026): the watch list
+            # and the reports move on, a name left out would keep its old rows, and one added since was never asked
+            # for its cutoff quote.
+            served = _quote_tickers(session) or alpaca_chain.watch_earnings_served(session)
             if not served:
                 continue                      # the watch list is unreadable: typed on a later pass, not marked
             a_plan = alpaca_chain.read_plan(session)
@@ -660,8 +724,12 @@ class ThetaDataOptionChain:
             quoted = set(plan.get("quote_roots") or ())
             ticker_of = far.spine_names({*plan["roots"], *quoted})
 
+            renamed = renamed_roots(session)
+
             def typed(root: str, answers: dict[str, list[dict]]) -> None:
                 nonlocal contracts
+                if root in renamed:
+                    answers = {**answers, "oi": []}         # not surely its own: empty, not a guess
                 ticker = ticker_of.get(root)            # None: a root of far_contracts that the plan's list does not hold
                 close = (closes.get(alpaca_chain.alpaca_symbol(ticker or alpaca_chain.spine_ticker(root)))
                          or (None if root in quoted else stock_close(session, root)))

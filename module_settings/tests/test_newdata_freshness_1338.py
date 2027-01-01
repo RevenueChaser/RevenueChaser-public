@@ -36,7 +36,8 @@ def test_the_two_tables_derived_from_the_bars_name_the_source_that_serves_them()
 
 def test_only_the_named_datasets_are_judged_by_a_publication_window():
     assert screen.lag_needs() == {"finra/short_interest": "ownership.short_interest", "sec/ftd": "ownership.ftd",
-                                  "yfinance/estimates": "fundamentals.estimates"}
+                                  "yfinance/estimates": "fundamentals.estimates",
+                                  "thetadata/option_trades": "options.flow"}
     for dataset, need in screen.lag_needs().items():
         assert need in catalog.NEEDS, f"{dataset}: {need} is not a need"
         assert newdata.LAG_NEED[dataset] == need, "the screen owns the map; newdata reads it"
@@ -54,8 +55,8 @@ def test_a_twice_monthly_source_that_has_not_published_is_within_its_cycle():
     assert _status("finra/short_interest", "2026-10-01", result="changed")[0] == "fresh"
 
 
-def test_the_estimates_quiet_days_between_two_weekly_rounds_are_not_late():
-    """#2636: the dataset is checked daily but a company is asked weekly, so most days ask nothing."""
+def test_the_estimates_quiet_days_between_two_rounds_are_not_late():
+    """#2636: the dataset is checked daily but asks in rounds, so some days ask nothing."""
     assert _status("yfinance/estimates", "2026-10-21", result="changed")[0] == "fresh"    # 7 days
     assert _status("yfinance/estimates", "2026-10-14")[0] == "unchanged"                  # 14 days, still inside
     assert _status("yfinance/estimates", "2026-10-13")[0] == "late"                       # 15 days, over the 14

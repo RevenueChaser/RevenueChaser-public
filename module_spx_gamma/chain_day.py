@@ -26,7 +26,7 @@ book are one per strike and side with SPXW's IV and delta (the dealer book: the 
 from __future__ import annotations
 
 import math
-from datetime import date, datetime, time as dtime, timedelta, timezone
+from datetime import date, timedelta, timezone
 
 import numpy as np
 
@@ -39,8 +39,7 @@ from .expected_move import trading_day_iv
 
 ORIGIN = "chain"
 SOURCE = store_reads.CHAIN_DATASET
-SNAPSHOT_AT = dtime(16, 15)        # the chain's quote time on its session, New York
-QUOTED_AFTER_CLOSE = 0.25 / 24     # days: the store solves its IVs from the 16:15 quote to 16:00 on the expiry
+SNAPSHOT_AFTER = timedelta(minutes=15)   # the chain's quote time: 16:15 New York, 13:15 on a half day (#2867)
 LOOK_BACK_SESSIONS = 5             # how far a Fetch walks back for the newest session the chain holds
 MAGNET_BAND = 0.05                 # the magnet is the largest |net gamma| within this share of spot
 MAX_PAIN_EXPIRIES = 12
@@ -80,7 +79,7 @@ def newest_session(asof: date, look_back: int = LOOK_BACK_SESSIONS) -> tuple[dat
 
 def snapshot_time(session: date) -> str:
     """The quote time of ``session`` as the UTC stamp ``api_snapshot_time`` carries."""
-    t = datetime.combine(session, SNAPSHOT_AT, tzinfo=calendar.NY)
+    t = calendar.day_close(session) + SNAPSHOT_AFTER
     return t.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -183,7 +182,7 @@ def _contracts(rows: list[dict], expiry: date) -> dict:
     stored one, except where that is the mean of both classes or leaves out a contract without greeks whose open
     interest still counts (#3115): there it follows from the IV it carries. ``book_iv`` is the IV of the open interest
     it carries, which is both classes': the dealer book sums that."""
-    from ..rcdata.build.options.ibkr_spx_chain import R, occ_symbol
+    from ..rcdata.build.options.ibkr_spx_chain import R, occ_symbol, years_to
 
     data = []
     for r in rows:
@@ -195,7 +194,8 @@ def _contracts(rows: list[dict], expiry: date) -> dict:
                 continue
             own_iv, delta = r.get(f"{side}_pm_iv") or iv, _f(r.get(f"{side}_delta")) / (oi * 100)
             if r.get("with_greeks") != r.get("contracts") or not math.isclose(own_iv, iv, rel_tol=1e-6):
-                years = (r["dte_days"] - QUOTED_AFTER_CLOSE) / 365
+                # the store's clock: from the quote to the expiry's close, each day's own (``alpaca_chain.ours``)
+                years = years_to(expiry - timedelta(days=r["dte_days"]), expiry) - SNAPSHOT_AFTER / timedelta(days=365)
                 own = bs_greeks(float(r["spot"]) * math.exp(R * years), float(r["strike"]), years, own_iv, right)
                 delta = own and own["delta"]
             data.append({"option_symbol": occ_symbol("SPXW", expiry.strftime("%Y%m%d"), right, float(r["strike"])),

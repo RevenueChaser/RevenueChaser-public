@@ -138,7 +138,7 @@ def test_the_current_quarter_row_is_read_from_the_fundamentals_store():
     rows, note = store_reads.estimates(["aapl"])
     assert rows["AAPL"]["eps_trend_current"] == pytest.approx(1.5)
     assert rows["AAPL"]["eps_rev_up_7d"] == pytest.approx(2.0)
-    assert set(rows["AAPL"]) == {*store_reads.ESTIMATE_FIELDS, "quarter_end"}
+    assert set(rows["AAPL"]) == {*store_reads.ESTIMATE_FIELDS, "quarter_end", "source"}
     assert note["stored"] is True
     assert note["source"] == store_reads.ESTIMATES_SOURCE
 
@@ -170,7 +170,7 @@ def test_the_run_warms_the_estimates_from_the_fundamentals_store():
     assert p.input_sources["estimates"] == {"stored": 1, "missing": 0}
 
 
-# ── the estimates' age limit: a snapshot the weekly build has not renewed is "not stored" ──
+# ── the estimates' age limit: a snapshot the build has not renewed is "not stored" ──
 
 TODAY = date(2026, 10, 29)
 

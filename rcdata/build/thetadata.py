@@ -38,6 +38,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+from ...core.config import to_float
 from . import base
 
 try:
@@ -219,7 +220,22 @@ def rows(r: httpx.Response) -> list[dict[str, str]]:
     """The CSV rows of an answer; a 472 is no rows, and the trailing blank line is dropped (M46)."""
     if r.status_code == NO_DATA:
         return []
-    return [row for row in csv.DictReader(io.StringIO(r.text)) if any(v for v in row.values())]
+    return _parsed(r.text)
+
+
+def _parsed(text: str) -> list[dict[str, str]]:
+    return [row for row in csv.DictReader(io.StringIO(text)) if any(row.values())]
+
+
+def stored_rows(path: Path) -> list[dict[str, str]]:
+    """``rows`` of an answer kept as a raw file, none without the file."""
+    return _parsed(base.read_raw(path).decode("utf-8")) if path.exists() else []
+
+
+def positive(v) -> float | None:
+    """A number above 0, else None: ThetaData writes 0 for a price or a volatility it does not have."""
+    x = to_float(v)
+    return x if x is not None and x > 0 else None
 
 
 def right(token: str) -> str:

@@ -11,7 +11,7 @@ from revenuechaser.rcdata.build import base
 from revenuechaser.rcdata.build.options import tables
 
 
-def test_the_options_kind_is_served_at_version_9():
+def test_the_options_kind_is_served_at_version_11():
     """2: the calendar fields on ``option_screener_daily``, ``option_far_print`` and ``earnings_tape`` (#644).
     3: ``option_far_contract``, the far-dated contracts and their next-session open interest (#746).
     4: ``option_expiry_liquidity``, the nightly Alpaca chain's per-expiry sums (the Earnings Radar gate without UW).
@@ -19,8 +19,10 @@ def test_the_options_kind_is_served_at_version_9():
     6: ``option_quote``, the nightly Alpaca chain for the Option watch + earnings names (Implied Probability without UW, #2001).
     7: ``spx_chain_expiry_strike.oi_date``, the close its open interest is of (ThetaData plan v3.2 step 1).
     8: ``vix_chain_expiry_strike``, the evening VIX/VIXW chain by expiry and strike (the v2 VIX board).
-    9: ``spx_chain_expiry_strike.call_pm_iv`` and ``put_pm_iv``, SPXW's own IV (#3015)."""
-    assert serving.SERVING_SCHEMA_VERSION["options"] == 9
+    9: ``spx_chain_expiry_strike.call_pm_iv`` and ``put_pm_iv``, SPXW's own IV (#3015).
+    10: ``option_flow_daily``, the day's option trades by side (#2018).
+    11: ``report_option_day`` and ``report_option_cover``, the option days before past earnings reports (#2963)."""
+    assert serving.SERVING_SCHEMA_VERSION["options"] == 11
     vix = tables.TABLES["vix_chain_expiry_strike"]
     assert vix.schema == tables.TABLES["spx_chain_expiry_strike"].schema
     assert vix.key == ("session_date", "expiry", "strike")
@@ -45,8 +47,9 @@ def test_the_options_kind_is_served_at_version_9():
         assert tables.THETADATA_OPTION_CHAIN_SOURCE in tables.TABLES[name].sources, name
         assert tables.TABLES[name].owner == ("thetadata", "uw"), name
     assert tables.TABLES["er_options"].sources == (tables.SCREENER_SOURCE, tables.THETADATA_OPTION_CHAIN_SOURCE)
-    assert tables.TABLES["option_print"].sources == (tables.LIST_SOURCE, tables.SCREENER_SOURCE)
-    assert tables.TABLES["option_print"].owner is None
+    assert tables.TABLES["option_print"].sources == (tables.LIST_SOURCE, tables.SCREENER_SOURCE,
+                                                      tables.THETADATA_OPTION_TRADES_SOURCE)
+    assert tables.TABLES["option_print"].owner == ("thetadata", "uw")
     assert tables.TABLES["spx_chain_expiry_strike"].key == ("session_date", "expiry", "strike")
     assert tables.TABLES["spx_chain_expiry_strike"].sources == ("ibkr/spx_chain", "thetadata/spx_chain")
     assert tables.TABLES["spx_chain_expiry_strike"].window is None, "every session is served"

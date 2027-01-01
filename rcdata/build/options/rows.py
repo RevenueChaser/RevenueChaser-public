@@ -77,6 +77,9 @@ def eod_rows(session: date, ticker: str, chain: dict, prov: dict, issue: Issue) 
             expiry, option_type, strike = parsed
             side = "call" if option_type == "call" else "put"
             g = greeks.get(strike, {})
+            named = str(g.get(f"{side}_option_symbol") or symbol).replace(" ", "").upper()
+            if named != symbol:             # SPX and SPXW share a strike on a monthly expiry; UW sends SPX's only (#3063)
+                g = {}
             row = {"session_date": session, "ticker": norm_ticker(ticker), "option_symbol": symbol, "expiry": expiry,
                    "strike": strike, "option_type": option_type, "days_to_expiry": (expiry - session).days,
                    "charm": t.to_float(g.get(f"{side}_charm")), "vanna": t.to_float(g.get(f"{side}_vanna")),

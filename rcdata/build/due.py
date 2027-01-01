@@ -98,13 +98,13 @@ CHECK_DATES = {"sec/nport": ((1, 15), (4, 15), (7, 15), (10, 15))}
 #: The last day a dataset's provider answers; past it the dataset is never due again and the rows it last read
 #: stand, instead of a dead endpoint being called on every pass (a failed check is due again at once) and the Settings
 #: row reading "stale" for ever (#1432). Kept here rather than on the dataset for the reason :data:`CHECK_DATES` is.
-#: Empty since 4 Dec 2026: Unusual Whales stays open through a weekly free account (avo, 4 Dec 2026, "haftada bir
-#: free account alacağım"); ``uw/institutions`` is gone since F31 (its last snapshots are frozen Parquet) and
-#: ``uw/screener_analysts`` was removed with the rest of UW's fundamentals code (avo 5 Dec 2026) --
-#: avo swaps the key each week -- and a refused key is a failed check, not an end.
-SOURCE_ENDS: dict[str, date] = {}
+#: No Unusual Whales dataset is here, though its key ended on 6 Dec 2026 (``base.KEY_REFUSED``): their pause on
+#: Settings keeps them from being due.
+#: ``yfinance/float``: avo, 28 Dec 2026 ("Yahoo yu takipten cikalim", #3182). It was only the check of TradingView's
+#: float and took 39 of a pass's 72 minutes. Its stored rows stay served; Yahoo's bars, estimates and earnings go on.
+SOURCE_ENDS: dict[str, date] = {"yfinance/float": date(2026, 12, 28)}
 #: Why such a dataset is not due, and why its Settings row is not stale. One sentence, one home.
-SOURCE_ENDED_WHY = "its source ended {day}: the rows it last read stand (a run a person starts still reads it)"
+SOURCE_ENDED_WHY = "not followed after {day}: the rows it last read stand (a run a person starts still reads it)"
 #: The New York hours a ``CHECK_DATES`` dataset may start in: 20:00-22:59, 02:00-04:59 in Amsterdam.
 NIGHT_HOURS = range(20, 23)
 #: The earliest New York hour a dataset may be due in, where its source publishes on its own clock. Compustat's
@@ -381,7 +381,7 @@ def is_due(ds, mode: str = "full") -> tuple[bool, str]:
 #: (avo, 24 Nov 2026: "fetch timer duckdb bazli olmali"); a kind with no row is fetched every hour at this minute.
 #: There is no second, code-side table of hours: market's ``(7, 22)`` lived in a ``FETCH_HOURS`` constant here until
 #: its row was seeded live on 25 Nov 2026, and a kind's hours now have one home. A fetch that failed tries once more
-#: an hour after its slot, before that kind's build.
+#: an hour after its slot, before that kind's build. A slot no pass started at is taken by the next one (``_missed_slot``).
 FETCH_MINUTE = 45
 #: The quarter hours a row may name (G1, avo 7 Dec 2026: "hourly, daily, weekly ... saatine ve dk sina"). The timer
 #: ticks at each of them once home-server's ``life-rc-store-fetch.timer`` is ``*:00/15``; until then only :45 fires,
@@ -488,11 +488,48 @@ def next_fetch(kind: str, now: datetime | None = None) -> datetime:
     raise ValueError(f"{kind}: no fetch tick within 8 days")
 
 
+#: The storage fetch's name in ``core/automations``, under which its passes stand in ``ops.job_runs2``.
+FETCH_JOB = "RC-Store-Fetch"
+
+
+def _missed_slot(slot: FetchSlot, tick: datetime, skip: str | None = None) -> datetime | None:
+    """The newest tick of ``slot`` before ``tick`` that no pass started at, or None: it lies after the last pass
+    (``skip`` is the asking pass's own run). A pass that ran 90 minutes held the timer over 07:45 on 28 Dec 2026, and
+    the market file's sources waited for 22:45 (#3182); a pass the memory gate stopped, or a server that was off,
+    leaves the same hole. No pass on record is no hole."""
+    last = ops.last_job_run(FETCH_JOB, skip=skip)
+    if last is None:
+        return None
+    since = _tick(datetime.fromtimestamp(float(last["started_at"]), AMS))
+    for _ in range(8 * 24 * 4):                  # a weekly slot is at most 7 days away
+        tick = (tick - timedelta(minutes=15)).astimezone(AMS)
+        if tick <= since:
+            return None
+        if slot.takes(tick):
+            return tick
+    return None
+
+
+def missed_slots(datasets: dict | None = None) -> list[dict]:
+    """``{kind, slot}`` of every serving kind whose fetch slot has passed and that no pass has taken yet, for Home
+    (#3182). A kind with no source on a timer, or held by a switch, misses nothing."""
+    if datasets is None:
+        from . import DATASETS as datasets
+    tick, out = _tick(calendar._now()), []
+    for kind in sorted({ds.kind for ds in datasets.values()}):
+        slot, _ = fetch_slot(kind)
+        at = None if slot.minute is None else _missed_slot(slot, tick)
+        if at is not None and any(ops.dataset_mode(n, kind) != "off" and base.held_by_switch(n) is None
+                                  for n, ds in datasets.items() if ds.kind == kind):
+            out.append({"kind": kind, "slot": at.isoformat()})
+    return out
+
+
 def _fetch_hour(ds) -> str | None:
     """Why the storage fetch leaves ``ds`` for a later tick, or None."""
     slot, source = fetch_slot(ds.kind)
     tick = _tick(calendar._now())
-    if slot.minute is None or slot.takes(tick):
+    if slot.minute is None or slot.takes(tick) or _missed_slot(slot, tick, ops.chain_id()):
         return None
     check = ops.latest_check(ds.name)
     if slot.takes(_tick(tick - timedelta(hours=1))) and check is not None and check["result"] == "failed":
@@ -508,6 +545,10 @@ def _hour_gate_words(ds, stage: str | None) -> str:
     if stage != "fetch":
         return ""
     slot, source = fetch_slot(ds.kind)
+    tick = _tick(calendar._now())
+    missed = None if slot.minute is None or slot.takes(tick) else _missed_slot(slot, tick, ops.chain_id())
+    if missed is not None:
+        return f"; its {missed:%H:%M} slot had no pass, taken now"
     if source != "kind_fetch_hours":
         return ""
     if slot.hours is not None and slot.day is None and slot.minute == FETCH_MINUTE:

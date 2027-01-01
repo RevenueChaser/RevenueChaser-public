@@ -1694,7 +1694,7 @@
        "liquidity": {
         "t": "N/A",
         "tone": "muted",
-        "tip": "No stored options liquidity row for this name in this run: liquidity unknown, not scored as thin.",
+        "tip": "No stored options liquidity row, or no open interest in it, for this name in this run: liquidity unknown, not scored as thin.",
         "badge": true
        },
        "mcap": {
@@ -3105,7 +3105,7 @@
         "R1 · Drivers",
         "reserved 0%",
         "30-day change of the EPS estimate before the report; shown, no vote",
-        "yfinance EPS trend (stored); none once the report is out or where it is of another quarter"
+        "The stored EPS estimates of Alpha Vantage, Yahoo's for a company it has none for; none once the report is out or where it is of another quarter"
        ],
        [
         "R2 · EPS surprise history",
@@ -3625,7 +3625,7 @@
         "R1 · Drivers",
         "reserved 0%",
         "30-day change of the EPS estimate before the report; shown, no vote",
-        "yfinance EPS trend (stored); none once the report is out or where it is of another quarter"
+        "The stored EPS estimates of Alpha Vantage, Yahoo's for a company it has none for; none once the report is out or where it is of another quarter"
        ],
        [
         "R2 · EPS surprise history",

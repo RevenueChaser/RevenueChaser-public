@@ -27,12 +27,17 @@ builder's in every quarter, and a mark it no longer makes leaves.
 Once, the closed quarters are taken again (#2860; avo, 24 Dec 2026): they were stored before the build's fix to doubled
 funds, and part of the older ones with dollars far too high; and once more for share counts filed far too high (#2850;
 avo, 26 Dec 2026: BRK-A, BAC-PL), and for amendments that repeated the first report (#2957: JPMorgan counted twice) and
-reports with no holding shown (#2958: Norges Bank read as a sale of everything) and a replaced share line (#2997: TEVA).
+reports with no holding shown (#2958: Norges Bank read as a sale of everything) and a replaced share line (#2997: TEVA),
+and for dollars and shares filed in the wrong unit or column (#2959, #3128: FLQM).
 ``RETAKE`` names the last such time; a file that has not done it does it in its next ``sync``, and its quarters are closed again after it.
 
 **A company that changed its ticker stands once** (#2998): the build gives the new ticker the whole history, and the
 closed quarters keep the old ticker's cells. ``sync`` finds those copies (``renamed_cells``) and writes their names
 beside the stamp; every reader leaves them out. The stored cells stay, and so does a delisted name with no successor.
+
+**A quarter that only the file has shows no dollars unless a close confirms them** (#3149): no repair of the build reaches
+it, and where there is a close, one in three stood over 1.5 times too high (UTZ 48 times). ``sync`` writes the others
+beside the stamp (``carried_cells``) and every reader gives them without ``value``; shares, holders and the stored row stay.
 
 The counts are kept as filed. The board puts them on today's share basis when it renders, with the split factors
 of the prices store (``enrich.load_inputs``), because a split after a quarter changes that basis but not what was
@@ -46,7 +51,7 @@ import time
 
 import duckdb
 
-from revenuechaser.core import calendar, ownership, rawstore
+from revenuechaser.core import calendar, ownership, prices, rawstore
 from revenuechaser.module_sec_13f.engine import START_QUARTER
 
 logger = logging.getLogger(__name__)
@@ -58,11 +63,13 @@ META = "sec13f_board_meta"
 SOURCE_KEY = "source"
 PAGE_KEY = "page"
 RENAMED_KEY = "renamed"                  # {old ticker: [quarters its successor holds too]} (#2998)
+CARRIED_KEY = "carried"                  # {ticker: [quarters only the file has, dollars not confirmed]} (#3149)
+CONFIRMED = 1.5                          # such dollars stand when they are within this many times shares x close
 RENAME_HOLDERS = 5                       # a pair is one company when a quarter this widely held is equal under both
-RETAKE_KEY, RETAKE = "retake", "#2997"
-# (ticker, closed quarter, holders): a build that still has fewer there was made without the fix, so the retake waits for
-# the next one. TEVA's old line was unnamed (1 holder, 680 in truth).
-RETAKE_WAITS = ("TEVA", "2026-06-30", 100)
+RETAKE_KEY, RETAKE = "retake", "#3149"
+# (ticker, closed quarter, dollars): a build that still has less there was made without the fix, so the retake waits for
+# the next one. FLQM's dollars were filed in thousands ($2 m, $1,321 m in truth).
+RETAKE_WAITS = ("FLQM", "2025-06-30", 100e6)
 DRIFT = 0.10                             # a closed cell this far from the builder's is counted in the log
 
 METRICS = ownership.SEC13F_METRICS
@@ -231,8 +238,36 @@ def renamed_cells(stored: dict, source: dict) -> dict[str, list[str]]:
     return {t: sorted(periods) for t, periods in sorted(out.items())}
 
 
-def _shown_totals(totals: dict, renamed: dict) -> dict:
-    out = {t: {p: c for p, c in periods.items() if p not in renamed.get(t, ())} for t, periods in totals.items()}
+def carried_cells(stored: dict, source: dict, before: dict | None = None) -> dict[str, list[str]] | None:
+    """``{ticker: [period]}``: the closed cells the board shows that only the file has and whose dollars no quarter-end close
+    confirms (#3149), shares and close both on today's share basis. One of ``before`` (the last answer) that the build has
+    again stays while its stored dollars are far from the build's, for the file keeps the stored ones. None when the
+    prices cannot be read: that says nothing about the dollars."""
+    before = before or {}
+    alone = {t: gone for t, periods in stored.items()
+             if (gone := sorted(p for p, c in periods.items() if c.get("closed") is True and p >= START_QUARTER
+                                and (p not in source.get(t, {}) or p in before.get(t, ()))))}
+    if not alone:
+        return {}
+    closes = prices.quarter_end_closes(alone, {p for periods in alone.values() for p in periods})
+    factors = ownership.split_factors_13f(alone)
+    if not closes or not factors:
+        logger.warning("13F board file: no closes or split factors, so the dollars only the file has are not judged")
+        return None
+
+    def confirmed(t: str, p: str) -> bool:
+        value, shares = stored[t][p].get("value"), stored[t][p].get("shares")
+        worth = source.get(t, {}).get(p, {}).get("value") or (
+            (shares or 0) / factors.get(t, {}).get(p, 1.0) * closes.get(t, {}).get(p, 0.0))
+        return bool(value) and worth / CONFIRMED <= value <= worth * CONFIRMED
+
+    out = {t: [p for p in periods if not confirmed(t, p)] for t, periods in alone.items()}
+    return {t: periods for t, periods in sorted(out.items()) if periods}
+
+
+def _shown_totals(totals: dict, renamed: dict, carried: dict) -> dict:
+    out = {t: {p: {**c, "value": None} if p in carried.get(t, ()) else c
+               for p, c in periods.items() if p not in renamed.get(t, ())} for t, periods in totals.items()}
     return {t: periods for t, periods in out.items() if periods}
 
 
@@ -311,16 +346,16 @@ def read_totals() -> dict:
     totals = stored_totals()
     if not is_current():
         totals = merge(totals, ownership.sec13f_totals(), {}, {})[0]
-    return _shown_totals(totals, stored_stamp(key=RENAMED_KEY) or {})
+    return _shown_totals(totals, stored_stamp(key=RENAMED_KEY) or {}, stored_stamp(key=CARRIED_KEY) or {})
 
 
 def read_ticker(ticker: str) -> dict:
     """One ticker's ``{period: cell}`` by the rule of ``read_totals``, reading only that ticker's rows. Whether it was
-    renamed is what the last ``sync`` found."""
+    renamed, and which dollars are left out, is what the last ``sync`` found."""
     totals = stored_totals([ticker])
     if not is_current():
         totals = merge(totals, ownership.sec13f_totals([ticker]), {}, {})[0]
-    return _shown_totals(totals, stored_stamp(key=RENAMED_KEY) or {}).get(ticker, {})
+    return _shown_totals(totals, stored_stamp(key=RENAMED_KEY) or {}, stored_stamp(key=CARRIED_KEY) or {}).get(ticker, {})
 
 
 def read_breaks(tickers) -> dict[str, list[dict]]:
@@ -345,8 +380,9 @@ def sync() -> tuple[dict, dict, bool]:
     # False: this build cannot be retaken from, so the closed quarters stay and the next build is asked again.
     retaken = stamp is None or stored_stamp(strict=True, key=RETAKE_KEY) == RETAKE or _retake()
     renamed = stored_stamp(strict=True, key=RENAMED_KEY)       # None: a file from before #2998, which looks once
-    if stamp is not None and stamp == stored_stamp(strict=True) and renamed is not None:
-        return (_shown_totals(stored_totals(strict=True), renamed),
+    carried = stored_stamp(strict=True, key=CARRIED_KEY)       # the same for #3149
+    if stamp is not None and stamp == stored_stamp(strict=True) and None not in (renamed, carried):
+        return (_shown_totals(stored_totals(strict=True), renamed, carried),
                 _shown_breaks(stored_breaks(strict=True), renamed), False)
     # ``sec13f_totals`` has no catch of its own: a failed read raises, and a missing file is no rows (nothing written).
     src_totals, stored = ownership.sec13f_totals(), stored_totals(strict=True)
@@ -355,9 +391,11 @@ def sync() -> tuple[dict, dict, bool]:
     totals, breaks = merge(stored, src_totals, stored_breaks(strict=True), _builder_breaks(src_totals, stored))
     written = stamp is not None and bool(src_totals)        # no build to take: the file stays as it is
     renamed = renamed_cells(stored, src_totals) if src_totals else renamed or {}
+    found = carried_cells(stored, src_totals, carried) if src_totals else None
+    carried = carried if found is None else found          # still None: not written, so the next sync looks again
     if written:
-        write(totals, breaks, stamp, keep=keep, retaken=retaken, renamed=renamed)
-    totals, breaks = _shown_totals(totals, renamed), _shown_breaks(breaks, renamed)
+        write(totals, breaks, stamp, keep=keep, retaken=retaken, renamed=renamed, carried=carried)
+    totals, breaks = _shown_totals(totals, renamed, carried or {}), _shown_breaks(breaks, renamed)
     # In the file's order, so the draw of the sync and the next one, which reads the file, are the same.
     return dict(sorted(totals.items())), breaks, written
 
@@ -375,8 +413,8 @@ def _retake() -> bool:
         for p, cell in periods.items():
             if p >= START_QUARTER:
                 by_period.setdefault(p, {})[t] = cell
-    ticker, quarter, holders = RETAKE_WAITS
-    if 0 < (by_period.get(quarter, {}).get(ticker, {}).get("holders") or 0) < holders:
+    ticker, quarter, dollars = RETAKE_WAITS
+    if 0 < (by_period.get(quarter, {}).get(ticker, {}).get("value") or 0) < dollars:
         logger.warning("13F board file: the closed quarters wait for a build with %s's fix (%s)", ticker, RETAKE)
         return False
     if not closed:                                          # a new file: ``write`` sets the mark
@@ -428,13 +466,13 @@ def _log_drift(stored: dict, source: dict, closed: set[str]) -> None:
 
 
 def write(totals: dict, breaks: dict, stamp: str, keep: set[str] = frozenset(),
-          retaken: bool = True, renamed: dict | None = None) -> None:
+          retaken: bool = True, renamed: dict | None = None, carried: dict | None = None) -> None:
     """Replace the file's rows of every period not in ``keep`` with ``totals`` and ``breaks``, and set the stamp, in
     one transaction. In a period in ``keep`` (a closed quarter) no stored row changes: a cell is inserted only where its
     key is not stored yet (#2152), and a break only with it, so a second sync that read the file before this one wrote
     cannot restate it. The ``reportable`` marks are replaced in every period. Only rows to write are prepared: a closed
-    quarter's others are in the file (#2782). ``retaken`` False leaves the ``RETAKE`` mark as it is; ``renamed`` is written beside the
-    stamp (``renamed_cells``)."""
+    quarter's others are in the file (#2782). ``retaken`` False leaves the ``RETAKE`` mark as it is; ``renamed`` and ``carried``
+    are written beside the stamp (``renamed_cells``, ``carried_cells``); a ``carried`` of None leaves the stored one."""
     now = time.time()
 
     def cell_rows(wanted) -> list[dict]:
@@ -470,8 +508,9 @@ def write(totals: dict, breaks: dict, stamp: str, keep: set[str] = frozenset(),
         tx.write_rows(CELLS, cells)
         tx.insert_new(BREAKS, brk)
         tx.write_rows(META, [{"key": k, "value": json.dumps(v), "updated_at": now}
-                             for k, v in ((SOURCE_KEY, stamp), (RETAKE_KEY, RETAKE), (RENAMED_KEY, renamed or {}))
-                             if retaken or k != RETAKE_KEY])
+                             for k, v in ((SOURCE_KEY, stamp), (RETAKE_KEY, RETAKE), (RENAMED_KEY, renamed or {}),
+                                          (CARRIED_KEY, carried))
+                             if v is not None and (retaken or k != RETAKE_KEY)])
         return len(cells), len(brk)
 
     logger.info("13F board file: %d cells and %d breaks written, %d closed period(s) kept",

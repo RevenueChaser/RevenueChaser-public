@@ -882,7 +882,9 @@ class Filings:
         # From the served table, not the staging: on a build over the live copy the staging holds only the dirty
         # companies, and every filing-list row is a ``kind = 'item'`` row of ``filing_item`` either way.
         as_of = con.execute("SELECT max(source_as_of) FROM filing_item WHERE kind = 'item'").fetchone()[0]
-        listed = con.execute("SELECT count(DISTINCT cik) FROM filing_item WHERE kind = 'item'").fetchone()[0]
+        # The table also holds the lists of blank checks and past companies, which are not Tier A (#3051).
+        listed = con.execute("SELECT count(DISTINCT cik) FROM filing_item WHERE kind = 'item' "
+                             "AND cik IN (SELECT cik FROM fundamental_company)").fetchone()[0]
         tier_a = con.execute("SELECT count(DISTINCT cik) FROM fundamental_company").fetchone()[0]
         recent = con.execute(f"""SELECT count(DISTINCT c.cik) FROM fundamental_company c
                                  WHERE c.submissions_as_of >= DATE '{(ctx.as_of or self.default_as_of())

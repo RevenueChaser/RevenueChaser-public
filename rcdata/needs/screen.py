@@ -36,7 +36,8 @@ class DatasetCard:
     role: str = "first"
     #: The need whose ``max_lag`` says how old this dataset's newest row may be, for a dataset that is **checked**
     #: every session while its source **publishes** less often: FINRA's short interest and the SEC's fails-to-deliver
-    #: are two releases a month, and Yahoo's estimates are asked weekly per company (#2636), so a card counted in sessions read ``stale`` on a run that had nothing new to find
+    #: are two releases a month, and Yahoo's estimates have days without a round (#2636), so a card counted in sessions
+    #: read ``stale`` on a run that had nothing new to find
     #: and did its job (the data audit of 21 Nov 2026, section 12). None: one session, as every other daily card.
     lag_need: str | None = None
     #: A daily dataset whose newest row is the day of the newest filing or ledger, and whose source has days without one:
@@ -149,7 +150,10 @@ DATASETS: dict[str, DatasetCard] = {
     'ibkr/earnings_straddle': DatasetCard('Earnings straddle: expected move of the coming reporters (IBKR)', coverage_target=0.95, step=11, role='first'),
     'ibkr/spx_chain': DatasetCard('SPX and SPXW evening chain, +-10 % of spot, IBKR model greeks (IBKR)', coverage_target=0.95, step=11, role='first'),
     'thetadata/option_chain': DatasetCard('Whole-market evening chain, cutoff quote, OI, our greeks (ThetaData)', coverage_target=0.95, step=11, role='first'),
+    'thetadata/option_trades': DatasetCard('Every option trade of SPX and the served names, by side (ThetaData)', coverage_target=0.95, step=11, role='first',
+                                             lag_need='options.flow'),
     'thetadata/far_contracts': DatasetCard('Far-dated contracts of the whole market: evening OI and volume (ThetaData)', coverage_target=0.95, step=11, role='first'),
+    'thetadata/report_option_days': DatasetCard('Option days before past earnings reports, loaded once by hand (ThetaData)', cadence='quarterly', step=11, role='only source'),
     'thetadata/iv_history': DatasetCard('A year of 30-day IV before the evening chain, served names (ThetaData)', coverage_target=0.95, step=11, role='first'),
     'thetadata/spx_chain': DatasetCard('SPX and SPXW evening chain, whole, 16:15 quote, our greeks (ThetaData)', coverage_target=0.95, step=11, role='first'),
     'thetadata/vix_chain': DatasetCard('VIX and VIXW evening chain, whole, ThetaData greeks, from 2016 (ThetaData)', coverage_target=0.95, step=11, role='first'),
@@ -195,14 +199,14 @@ DATASETS: dict[str, DatasetCard] = {
                                    about='gvkey, CUSIP, active or delisted, delisting date.',
                                    short='Compustat securities'),
     'wrds/segments': DatasetCard('Compustat segments and customers (WRDS)', step=9, role='fills'),
-    'yfinance/estimates': DatasetCard('Analyst estimates (yfinance)', step=9, role='first',
+    'yfinance/estimates': DatasetCard('Analyst estimates (yfinance)', step=9, role='fills',
                                       lag_need='fundamentals.estimates'),
     'yfinance/earnings': DatasetCard('Reported EPS history (yfinance)', step=9, role='first'),
     'yfinance/fx': DatasetCard('Daily exchange rates for non-USD filers (Yahoo)', step=9, role='fills'),
     'tradingview/float': DatasetCard('Float (TradingView)', step=8, role='first',
                                        about='Free float per name, the served float.', short='TradingView float'),
     'yfinance/float': DatasetCard('Float check (Yahoo)', step=8, role='cross-check',
-                                    about="Float and shares outstanding, the check of TradingView's.",
+                                    about="The old check of TradingView's float, not read since 28 Dec 2026; its rows stay.",
                                     short='Yahoo float'),
     'yfinance/bars': DatasetCard('Daily bars where Compustat has none (Yahoo)', step=8, role='fills',
                                    about="Bars, splits and dividends of the names Compustat does not price.",
@@ -270,6 +274,9 @@ WRITTEN_COLUMN: dict[str, str] = {
     'option_far_contract': 'session_date',
     'option_far_print': 'session_date',
     'option_print': 'session_date',
+    'option_flow_daily': 'session_date',
+    'report_option_day': 'session_date',
+    'report_option_cover': 'session_date',
     'option_screener_daily': 'session_date',
     'option_strike': 'session_date',
     'price_bar_daily': 'session_date',
@@ -277,6 +284,7 @@ WRITTEN_COLUMN: dict[str, str] = {
     'regsho_threshold': 'list_date',
     'etf_holdings_nport': 'report_date',
     'etf_holdings_nport_history': 'report_date',
+    'sec13f_corrected': 'period',
     'sec13f_cusip_map': 'period',
     # The day the SEC's data-set page first listed the set, which is when this row was written; ``last_day`` is the
     # end of the set's own filing window, not a write.
@@ -503,7 +511,7 @@ PROVIDERS: dict[str, ProviderWords] = {
     "tradingview": ProviderWords("TradingView", "the float of every US listing, the US economic calendar",
                                  "one request a run (each)",
                                  "no key, no quota published (the public stock scanner and a public page's endpoint)"),
-    "alphavantage": ProviderWords("Alpha Vantage", "the earnings calendar, the listing status (ETF list)",
+    "alphavantage": ProviderWords("Alpha Vantage", "the earnings calendar, the EPS estimates, the listing status (ETF list)",
                                   "one request a run (calendar) · two (listing status)", "25 a day (free tier)"),
     "finnhub": ProviderWords("Finnhub", "the earnings calendar with the hour (the served day, #1860) and the IPO calendar (#1855)",
                              "one request a run · one shared pacer, 1 a second", "60 a minute (free plan, personal use)"),

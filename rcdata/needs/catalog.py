@@ -10,7 +10,7 @@ the answer counts as stale.
 here too, so the two cannot drift apart.
 
 Each need carries **one number and its unit** (avo, same day): ``sessions`` for anything built per trading day, and
-``days`` for a build with no session of its own — the weekly analyst estimates are 14 calendar days old by their own
+``days`` for a build with no session of its own — the analyst estimates are 14 calendar days old by their own
 reckoning, and converting that to sessions would make the number mean something else. The numbers below are the
 defaults chosen with this PR except where a board already measured one; they are written here so that changing one
 is a one-line change in one file.
@@ -140,10 +140,10 @@ _NEEDS = (
          ask_param="security_ids", providers=("alpaca",)),
     Need("prices.shares", "shares", "shares_class", "as_of", "security_id", 65,
          ask_param="security_ids", providers=("sec",)),
-    # ── The weekly analyst estimates: their build has no session of its own, so their age is calendar days
+    # ── The analyst estimates: their build has no session of its own, so their age is calendar days
     # (PR 285 measured 14). Earnings rule R1 reads this number from here, not from its own reader.
     Need("fundamentals.estimates", "estimates", "estimate_latest", "source_as_of", "ticker", 14,
-         max_lag_unit=DAYS, ask_param="tickers", normalize=TICKER, providers=("yfinance",)),
+         max_lag_unit=DAYS, ask_param="tickers", normalize=TICKER, providers=("alphavantage", "yfinance")),
     # ── The analyst rating counts (#1856): a company is asked every 30 days and a whole sweep takes about five
     # daily runs, so the newest row of a company may be 45 calendar days old before it is late.
     Need("fundamentals.recommendation_trend", "recommendation_trend", "recommendation_trend", "source_as_of",
@@ -393,8 +393,14 @@ _NEEDS = (
          ask_param="ticker", ask_list=False, normalize=TICKER, providers=("thetadata", "uw")),
     Need("options.daily", "option_daily", "option_daily", "session_date", "ticker", 1,
          ask_param="tickers", normalize=TICKER, providers=("thetadata", "uw")),
-    Need("options.prints", "option_prints", "option_print", "session_date", "ticker", 1,
-         ask_param="ticker", ask_list=False, normalize=TICKER, providers=("uw",)),
+    # 2: a session's trades are asked the next morning and served by the build after it (#2018)
+    Need("options.prints", "option_prints", "option_print", "session_date", "ticker", 2,
+         ask_param="ticker", ask_list=False, normalize=TICKER, providers=("thetadata", "uw")),
+    Need("options.flow", "option_flow", "option_flow_daily", "session_date", "ticker", 2,
+         ask_param="tickers", normalize=TICKER, providers=("thetadata",)),
+    # A finished history (#2963): present or absent, never stale, as ``market.delisted_security``.
+    Need("options.report_days", "report_option_days", "report_option_cover", None, "security_id", 0,
+         ask_param="security_ids", providers=("thetadata",)),
     Need("options.iv", "iv_history", "iv_daily", "session_date", "ticker", 1,
          ask_param="tickers", normalize=TICKER, providers=("uw", "ibkr", "thetadata")),
     Need("options.screener", "option_screener", "option_screener_daily", "session_date", "ticker", 1,
