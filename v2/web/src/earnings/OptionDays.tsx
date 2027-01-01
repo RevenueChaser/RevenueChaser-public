@@ -11,14 +11,14 @@ const GROUPS = [['short', 'Short-dated'], ['leaps', 'LEAPS']] as const;
 const [W, H, ROW, HALF] = [320, 128, 57, 19];
 const dollars = (v: number) => (v === 0 ? '$0' : compact(v, '$'));
 
-export function OptionDaysStrip({ flow, past }: { flow: readonly OptionDays[]; past: readonly string[] }) {
+export function OptionDaysStrip({ flow, unlisted, past }: { flow: readonly OptionDays[]; unlisted: boolean; past: readonly string[] }) {
   const [picked, setPicked] = useState('');
   const held = flow.filter((r) => past.includes(r.day));
   const report = held.find((r) => r.day === picked) ?? held[0];
   const missing = past.filter((day) => !held.some((r) => r.day === day)).length;
   return (
     <div className="rc-er-flow" data-rc="earnings-option-days">
-      {report === undefined ? <p className="rc-er-quiet">No option days could be read for these reports.</p> : (
+      {report === undefined ? <p className="rc-er-quiet">{unlisted ? 'No listed options were found for this company before these reports.' : 'No option days could be read for these reports.'}</p> : (
         <>
           <label>
             Big option trades before the report of

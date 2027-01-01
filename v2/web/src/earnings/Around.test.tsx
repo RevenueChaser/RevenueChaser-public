@@ -149,6 +149,11 @@ it('option days: when none of the reports on screen has them, the part says so',
   expect(strip().textContent).toBe('No option days could be read for these reports.');
 });
 
+it('option days: a company without listed options is told from days that could not be read', async () => {
+  await open({ ...sample.options, flow: { failed: false, unlisted: true, reports: [] } });
+  expect(strip().textContent).toBe('No listed options were found for this company before these reports.');
+});
+
 it('option days: a failed read says so and leaves the prices, and a report without one short-dated trade says why that can be', async () => {
   const { unmount } = await open({ ...sample.whole, flow: { reports: [], failed: true } });
   expect(part().textContent).toContain('The option days could not be read.');

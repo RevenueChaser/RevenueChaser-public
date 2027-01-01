@@ -78,7 +78,7 @@ function Panel({ a, window }: { a: Answer; window: Window }) {
       {a.why !== '' && <p className="rc-er-quiet">{a.why}</p>}
       {a.flow !== null && (a.flow.failed
         ? <p className="rc-er-quiet">The option days could not be read. Refresh the board to try again.</p>
-        : <OptionDaysStrip flow={a.flow.reports} past={d.past.map((r) => r.day)} />)}
+        : <OptionDaysStrip flow={a.flow.reports} unlisted={a.flow.unlisted === true} past={d.past.map((r) => r.day)} />)}
       <Table a={a} d={d} basis={basis} />
       <p className="rc-er-quiet">
         {basis === 'rel' && a.sector !== null && `The company's move minus the move of ${a.sector.fund} (${a.sector.name}) over the same days. `}
