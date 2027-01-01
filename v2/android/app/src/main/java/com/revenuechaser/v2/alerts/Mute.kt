@@ -34,27 +34,31 @@ object Mute {
     fun until(ctx: Context, nowMs: Long = System.currentTimeMillis()): Long? =
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(UNTIL, 0).takeIf { it > nowMs }
 
-    /** [untilMs] null turns the sound on. What stands in the notification bar shows it at once. */
+    /** [untilMs] null turns the sound on. What stands in the notification bar shows it at once. On the lock of
+     * [AlertNotices], so that [expire] takes away no mute that was just set. */
     fun set(ctx: Context, untilMs: Long?) {
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { if (untilMs == null) remove(UNTIL) else putLong(UNTIL, untilMs) }
-        AlertNotices.redraw(ctx)
+        synchronized(AlertNotices) {
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { if (untilMs == null) remove(UNTIL) else putLong(UNTIL, untilMs) }
+            AlertNotices.redraw(ctx)
+        }
         AlertWatch.redraw()
     }
 
     /** A mute that has run out is taken away, so that what stands offers Mute again. */
-    fun expire(ctx: Context, nowMs: Long = System.currentTimeMillis()) {
+    fun expire(ctx: Context, nowMs: Long = System.currentTimeMillis()) = synchronized(AlertNotices) {
         if (ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(UNTIL, 0) in 1..nowMs) set(ctx, null)
     }
 
-    fun choices(ctx: Context, nowMs: Long): List<MuteFor> = muteChoices(AlertNotices.known(ctx)?.let { (it.close * 1000).toLong() }, nowMs)
+    /** Today's close, for a button: after it the next one may be days away, which its words cannot say at letter size 1.15. */
+    fun today(ctx: Context, nowMs: Long): Long? =
+        AlertNotices.known(ctx)?.let { (it.close * 1000).toLong() }?.takeIf { it - nowMs in 1..12 * HOUR_MS }
 
     /** The buttons under a price notification. Android shows three at most, so the other times are on the Alerts screen. */
     fun buttons(ctx: Context, b: NotificationCompat.Builder, nowMs: Long = System.currentTimeMillis()): NotificationCompat.Builder {
         b.clearActions()
         if (until(ctx, nowMs) != null) return b.addAction(0, "Unmute", AlertReceiver.mute(ctx, null))
-        val all = choices(ctx, nowMs)
-        b.addAction(0, "Mute 1 h", AlertReceiver.mute(ctx, all.first()))
-        all.firstOrNull { it.untilMs in 1..<MUTE_OPEN_END }?.let { b.addAction(0, "Mute ${it.words.lowercase()}", AlertReceiver.mute(ctx, it)) }
+        b.addAction(0, "Mute 1 h", AlertReceiver.mute(ctx, MuteFor("1 hour", spanMs = HOUR_MS)))
+        today(ctx, nowMs)?.let { b.addAction(0, "Mute until ${stamp(it, nowMs)}", AlertReceiver.mute(ctx, MuteFor("", untilMs = it))) }
         return b.addAction(0, "More…", AlertNotices.open(ctx))
     }
 }

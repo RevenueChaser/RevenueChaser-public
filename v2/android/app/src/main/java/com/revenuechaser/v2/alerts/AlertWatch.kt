@@ -170,6 +170,7 @@ class AlertWatch : Service() {
             val due = known?.let { hold(if (price) armed else 0, it.open, it.close, now) } ?: before?.let { hold(if (price) it.armed else 0, it.open, it.close, now) }
             // A look ends with its awake tries: asleep it would last until the next alarm and use that one up.
             if (due != Hold.Now && (known != null || look && misses >= AWAKE_TRIES || now - began > GIVE_UP_MS)) {
+                holding = false // an alert set from here on needs a start of its own
                 before?.let { arrange(this, it) } // never older than the line's own: every look stores its answer
                 return
             }

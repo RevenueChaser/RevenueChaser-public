@@ -353,6 +353,43 @@ class AlertNoticesTest {
         assertFalse(heard(shown("a")))
     }
 
+    @Test fun `after the close a notification offers no day it cannot name, and today's old button mutes nothing`() {
+        val now = System.currentTimeMillis()
+        AlertNotices.know(ctx, Known(1, now / 1000.0 + 17 * 3600, now / 1000.0 + 24 * 3600))
+        AlertNotices.take(ctx, emptyList())
+        fired("a", ""","price":150.02""")
+        assertEquals(listOf("Mute 1 h", "More…"), buttons(shown("a")))
+        AlertReceiver().onReceive(ctx, Intent(AlertReceiver.MUTE).putExtra("until", now - 60_000))
+        assertNull(Mute.until(ctx))
+    }
+
+    @Test fun `while muted the phone still says that it cannot be reached, and a mute ends without the door`() {
+        val now = System.currentTimeMillis()
+        AlertNotices.know(ctx, Known(1, now / 1000.0 - 60, now / 1000.0 + 7200))
+        AlertNotices.take(ctx, emptyList())
+        fired("a", ""","price":150.02""")
+        Mute.set(ctx, System.currentTimeMillis() + 3_000)
+        assertEquals(listOf("Unmute"), buttons(shown("a")))
+        AlertNotices.missed(ctx, door, now)
+        assertTrue(heard(manager.allNotifications.single { it.channelId == AlertNotices.PROBLEMS }))
+        while (Mute.until(ctx) != null) Thread.sleep(20)
+        server.enqueue(MockResponse().setResponseCode(503))
+        AlertNotices.look(ctx, door, "work")
+        assertEquals(3, buttons(shown("a")).size)
+    }
+
+    @Test fun `a price alert counts as shown while only its channel is off`() {
+        AlertNotices.take(ctx, emptyList())
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.getNotificationChannel(AlertNotices.CHANNEL).importance = NotificationManager.IMPORTANCE_NONE
+        fired("a", ""","price":150.02""")
+        assertFalse(AlertNotices.canShowPrice(ctx))
+        nm.cancelAll()
+        nm.getNotificationChannel(AlertNotices.CHANNEL).importance = NotificationManager.IMPORTANCE_HIGH
+        fired("a", ""","price":150.02""")
+        assertEquals("no flood when it is turned on again", 0, manager.size())
+    }
+
     private fun arrange(armed: Int, opensInS: Int): Pair<Int, Boolean> {
         val now = System.currentTimeMillis() / 1000.0
         AlertWatch.arrange(ctx, Known(armed, now + opensInS, now + opensInS + 3600))
@@ -457,10 +494,14 @@ class AlertNoticesTest {
         val alarm = shadowOf(alarms().single().operation)
         assertTrue(alarm.isForegroundService)
         shadowOf(ctx.getSystemService(AlarmManager::class.java)).scheduledAlarms.clear()
+        Mute.set(ctx, MUTE_OPEN_END)
         val service = Robolectric.buildService(AlertWatch::class.java, alarm.savedIntent).create()
         try {
             synchronized(AlertNotices) { // the service's own look cannot end meanwhile
                 service.startCommand(0, 1)
+                val line = shadowOf(service.get()).lastForegroundNotification
+                assertEquals("Price alerts · Muted", line.extras.getString("android.title"))
+                assertEquals(listOf("Unmute"), buttons(line))
                 assertEquals("the next look", 1, alarms().size)
                 while (started() != null) Unit
                 AlertWatch.arrange(ctx, AlertNotices.known(ctx)!!)
