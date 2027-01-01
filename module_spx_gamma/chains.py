@@ -12,7 +12,7 @@ import math
 from datetime import date as _date
 from datetime import datetime
 
-from revenuechaser.core.calendar import NY, SESSION_CLOSE
+from revenuechaser.core.calendar import NY, SESSION_OPEN, day_close
 from revenuechaser.core.options import parse_option_symbol
 
 from .config import to_float
@@ -42,30 +42,30 @@ def black_scholes_mid(spot: float, strike: float, years: float, iv: float, cp: s
 
 
 YEAR_SECONDS = 365.0 * 86400.0
-SESSION_SECONDS = 6.5 * 3600.0     # 09:30-16:00 New York
+SESSION_SECONDS = 6.5 * 3600.0     # 09:30-16:00 New York, a full day
 MIN_SECONDS_LEFT = 5 * 60.0        # a fetch at or after the close still leaves a sliver, not zero
 
 
 def _years_left(expiry: str, dte: int | None, snapshot_time: str | None) -> float:
     """Time to expiry in years for the model price.
 
-    A same-day contract (review N2) runs to 16:00 New York on its expiry: the time left after the fetch, floored at
-    five minutes. Without a fetch time it gets one full session, the most it can have; a 0DTE contract used to get a
-    whole calendar day and was priced like the next day's contract. Later expiries count calendar days as before.
-    shortcut: early-close days (13:00) are treated as 16:00 closes, like core.calendar.session_close; upgrade when
-    the calendar carries early closes.
+    A same-day contract (review N2) runs to its expiry day's close (16:00 New York, 13:00 on a half day, #2867): the
+    time left after the fetch, floored at five minutes. Without a fetch time it gets that day's whole session, the
+    most it can have; a 0DTE contract used to get a whole calendar day and was priced like the next day's contract.
+    Later expiries count calendar days as before.
     """
     if dte is not None and dte > 0:
         return dte / 365.0
     seconds = SESSION_SECONDS
-    if snapshot_time:
-        try:
+    try:
+        close = day_close(_date.fromisoformat(expiry))
+        seconds = session = (close - datetime.combine(close.date(), SESSION_OPEN, tzinfo=NY)).total_seconds()
+        if snapshot_time:
             fetched = datetime.fromisoformat(str(snapshot_time).replace("Z", "+00:00"))
-            close = datetime.combine(_date.fromisoformat(expiry), SESSION_CLOSE, tzinfo=NY)
             if fetched.tzinfo is not None:
-                seconds = min(SESSION_SECONDS, (close - fetched).total_seconds())
-        except ValueError:
-            seconds = SESSION_SECONDS
+                seconds = min(session, (close - fetched).total_seconds())
+    except ValueError:
+        pass
     return max(seconds, MIN_SECONDS_LEFT) / YEAR_SECONDS
 
 
@@ -119,6 +119,7 @@ def normalize_option_chain(payload: dict | None, spot: float | None = None,
             "mid": mid,
             "price_source": price_source,
             "iv": iv,
+            "book_iv": to_float(r.get("book_iv")),
             "delta": to_float(r.get("delta")),
             "gamma": to_float(r.get("gamma")),
             "theta": to_float(r.get("theta")),

@@ -52,6 +52,18 @@ const cut = (page: Page) =>
       // A line for the screen reader alone stands in a box of one pixel.
       .filter((el) => !el.matches('.rc-visually-hidden') && el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0)
       .map((el) => el.textContent));
+/** What lies on top of the open window, seen on a grid of points over the whole page. */
+const onWindow = (page: Page) =>
+  page.evaluate(() => {
+    const found = new Set<string>();
+    for (let x = 4; x < window.innerWidth; x += 20) {
+      for (let y = 4; y < window.innerHeight; y += 20) {
+        const el = document.elementFromPoint(x, y);
+        if (el && !el.closest('.rc-scrim')) found.add(el.className);
+      }
+    }
+    return [...found];
+  });
 const sideways = (page: Page) => page.evaluate(() => (document.scrollingElement?.scrollWidth ?? 0) - window.innerWidth);
 
 for (const theme of ['light', 'dark'] as const) {
@@ -70,6 +82,8 @@ for (const theme of ['light', 'dark'] as const) {
     await page.screenshot({ path: join(SHOTS, `sec13f-row-${theme}.png`) });
     await page.getByRole('button', { name: 'Expand the charts' }).click();
     await expect(page.locator('[data-rc="13f-charts"] canvas')).toHaveCount(4);
+    // Nothing of the page lies on the open window: not the table's sticky header, not the top bar (#3413).
+    expect(await onWindow(page)).toEqual([]);
     await page.screenshot({ path: join(SHOTS, `sec13f-charts-${theme}.png`) });
     expect(await page.evaluate(() => (window as unknown as { __csp: string[] }).__csp)).toEqual([]);
   });

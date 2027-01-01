@@ -1694,7 +1694,7 @@
        "liquidity": {
         "t": "N/A",
         "tone": "muted",
-        "tip": "No stored options liquidity row for this name in this run: liquidity unknown, not scored as thin.",
+        "tip": "No stored options liquidity row, or no open interest in it, for this name in this run: liquidity unknown, not scored as thin.",
         "badge": true
        },
        "mcap": {

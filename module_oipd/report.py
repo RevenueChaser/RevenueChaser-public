@@ -29,7 +29,7 @@ from revenuechaser.core.reporting_common import (
     watchlist_html,
 )
 
-from . import config
+from . import config, uw_chain
 
 CSS = """
 :root{--panel:var(--card);--panel2:var(--card-2);--text:var(--fg);--green:var(--pos);--neon:var(--pos);
@@ -486,7 +486,7 @@ def _source_line(payload: dict) -> str:
 
 def banner(payload: dict) -> list[tuple[str, str, str]]:
     """The four boxes over the charts: value, label and the line under it."""
-    close_label = "16:00 close" if _is_alpaca(payload) else "last close"
+    close_label = f"{uw_chain.close_ny(payload.get('asof'))} close" if _is_alpaca(payload) else "last close"
     return [
         ((payload.get("ticker") or "").strip().upper() or "—", "Ticker", _source_line(payload)),
         (_share_price(payload.get("spot")), "Share price", f"{close_label} · {payload.get('asof') or '—'}"),
@@ -513,11 +513,14 @@ BUTTONS = ("<b>Fetch</b> and <b>Refresh</b> do the same here: "
 def help_body(payload: dict, buttons: str = BUTTONS) -> str:
     """The help's markup."""
     if _is_alpaca(payload):
-        source_help = ("ThetaData quotes at the close cutoff; spot is the 16:00 close"
+        close = uw_chain.close_ny(payload.get("asof"))
+        source_help = (f"ThetaData quotes at the close cutoff; spot is the {close} close"
                        if payload.get("chain_source") == "thetadata" or "ThetaData" in str(payload.get("source") or "")
-                       else "Alpaca indicative quotes; spot is the 16:00 close")
-        if payload.get("quote_cutoff_ny") == "16:15" or "option quotes to 16:15" in str(payload.get("source") or ""):
-            source_help += ", option quotes to 16:15"
+                       else f"Alpaca indicative quotes; spot is the {close} close")
+        longer = re.search(r"option quotes to (\d\d:\d\d)", str(payload.get("source") or ""))
+        cutoff = longer[1] if longer else payload.get("quote_cutoff_ny")
+        if cutoff and cutoff > close:
+            source_help += f", option quotes to {cutoff}"
     else:
         source_help = "Unusual Whales, after the close"
     return (
