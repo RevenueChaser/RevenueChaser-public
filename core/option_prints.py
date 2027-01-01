@@ -12,8 +12,8 @@ are UW's tag only (a print without one has no side) and the strict rule. The 59 
 ``exht``, so for those the tag is the only side. The print's ``price``, ``nbbo_bid`` and ``nbbo_ask`` stay stored, so
 another rule can be read from them at any time.
 
-Package: the print's OPRA trade condition (``upstream_condition_detail``) is a multi-leg (``ml*``, ``mesl``),
-stock-tied (``tl*``, ``tasl``) or older spread, straddle, buy-write or combo code.
+Package: the print's OPRA trade condition (``upstream_condition_detail``) is a multi-leg (``ml*``, ``m*sl``),
+stock-tied (``tl*``, ``t*sl``) or older spread, straddle, buy-write or combo code.
 
 Sweep and block are the two rules lane D of #1431 asked for, at the bottom of this file: sweep from OPRA's
 intermarket-sweep marker (measured, UW carries it twice and the two agree), block from the size cut, because
@@ -27,7 +27,11 @@ from decimal import Decimal, InvalidOperation
 
 SIDE_TAGS = {"ask_side": "ask", "bid_side": "bid", "mid_side": "mid"}
 PACKAGE_CODES = frozenset({"mlet", "mlat", "mlct", "mlft", "mesl", "tlet", "tlat", "tlct", "tlft", "tasl",
-                           "sprd", "stdl", "bwrt", "cmbo"})
+                           "masl", "mfsl", "tesl", "tfsl", "sprd", "stdl", "bwrt", "cmbo", "cbmo"})
+# ThetaData sends OPRA's condition as a number: spread, straddle, buy-write and combo (35-38), multi-leg and
+# stock-tied (130-144). A cancel record (40-44) is no trade.
+THETADATA_PACKAGE_CODES = frozenset(map(str, (*range(35, 39), *range(130, 145))))
+THETADATA_CANCEL_CODES = frozenset(map(str, range(40, 45)))
 
 
 def _decimal(value) -> Decimal | None:
@@ -62,7 +66,7 @@ def print_side(item: dict) -> str | None:
 def is_package(item: dict) -> bool | None:
     """True for a package's trade condition, False for any other condition, None when the print has none."""
     code = str(item.get("upstream_condition_detail") or "").strip().lower()
-    return None if not code else code in PACKAGE_CODES
+    return None if not code else code in PACKAGE_CODES or code in THETADATA_PACKAGE_CODES
 
 
 # ── Sweep and block (lane D of #1431) ─────────────────────────────────────────────────────────────────

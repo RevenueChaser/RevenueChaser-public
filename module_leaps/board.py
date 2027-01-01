@@ -181,7 +181,8 @@ def payload(session_date=None, tickers=None) -> dict | None:
         "sessions": [{"date": s["session_date"].isoformat(), "contracts": s["contracts"],
                       "source": s.get("source") if s.get("source") in SOURCES else "uw"} for s in sessions],
         "counts": {"contracts": info["contracts"], "names": info["tickers"], "matched": info["matched"],
-                   "pending": info["pending"], "stale": info["stale"] + info["missing"]},
+                   "pending": info["pending"], "no_own": info.get("no_own") or 0,
+                   "stale": info["stale"] + info["missing"] - (info.get("no_own") or 0)},
         "rows": rows, "prints": prints, "print_default": PRINT_DEFAULT,
     }
 
@@ -222,7 +223,8 @@ HELP_TEXT = (
     "<p><b>From 7 Dec 2026, ThetaData:</b> every contract 183 days or more from expiry with volume on the day, every "
     "name that lists one. Each session's open interest and volume are read that evening from 17:20 New "
     "York; the next session's evening read gives the open interest after it. <b>Stale</b> means that read did not "
-    "come in time, <b>missing</b> that it came without the contract, so no share is shown. ThetaData gives no premium, "
+    "come in time, <b>missing</b> that it came without the contract, so no share is shown. A contract without open "
+    "interest on the day itself has no share either. ThetaData gives no premium, "
     "no side and no multi-leg split, so those cells show –, and the list is ordered by volume.</p>"
     "<p><b>Before, Unusual Whales</b> (the session picker marks each session UW or ThetaData): contracts with $50k "
     "premium or more, open interest read the next trading morning. UW ended on 6 Dec 2026; its sessions stay as "
@@ -381,11 +383,13 @@ var LP_NOTES = LP_IBKR ? {
   pending: ['', 'Open interest is read on the next session\'s evening (' + LP_TAG + ').', 'Read next evening'],
   stale: ['warn', 'Stale: the next session\'s evening passed without reading this contract, so no share is shown.', 'Stale: not read in time'],
   missing: ['warn', 'Missing: the next evening\'s snapshot finished without this contract, so no share is shown.', 'Missing from next read'],
+  noown: ['', 'No open interest for this day from the provider, so no share is shown.', 'No open interest that day'],
   noshare: ['', 'Open interest was read, but the day has no volume to divide by, so no share is shown.', 'No volume: no share'],
   unread: ['', 'The next evening\'s snapshot had the contract without an open interest, so no share is shown.', 'Open interest not read']} : {
   pending: ['', 'Open interest is read the next trading morning from 07:30 New York (UW).', 'Read next morning, 07:30 NY'],
   stale: ['warn', 'Stale: the next-morning read did not line up with this session, so no share is shown.', 'Stale: read did not match'],
   missing: ['warn', 'Missing: the contract was not in the next-morning chain, so no share is shown.', 'Missing from next chain'],
+  noown: ['', 'No open interest for this day from the provider, so no share is shown.', 'No open interest that day'],
   noshare: ['', 'Open interest was read, but the day has no volume to divide by, so no share is shown.', 'No volume: no share'],
   unread: ['', 'The contract was in the next-morning chain without an open interest, so no share is shown.', 'Open interest not read']};
 function lpCard(r){
@@ -395,7 +399,7 @@ function lpCard(r){
       lpShare(r.share) + ' on a scale from minus 1 to plus 1"><s></s><i style="' + lpBar(r.share) + '"></i></div>' +
       '<b class="val">' + lpShare(r.share) + '</b></div>';
   } else {
-    var n = LP_NOTES[r.st !== 'matched' ? r.st : r.next == null ? 'unread' : 'noshare'] || LP_NOTES.pending;
+    var n = LP_NOTES[r.st !== 'matched' ? (r.oi == null ? 'noown' : r.st) : r.next == null ? 'unread' : 'noshare'] || LP_NOTES.pending;
     mid = '<div class="note ' + n[0] + '" title="' + e(n[1]) + '"><i aria-hidden="true"></i><span>' + e(n[2]) +
       '</span></div>';
   }
@@ -481,17 +485,17 @@ function lpCounts(rows){
   document.querySelectorAll('.lp-prod button').forEach(function(b){
     b.querySelector('span').textContent = lpInt(LP_COUNT[b.getAttribute('data-product')] || 0); });
   document.getElementById('lp-index').querySelector('b').textContent = lpInt(LP_COUNT.index);
-  var st = {matched: 0, pending: 0, stale: 0}, names = {};
+  var st = {matched: 0, pending: 0, noown: 0, stale: 0}, names = {};
   if(LP.view === 'prints'){
     rows.forEach(function(r){ names[r.t] = 1; });
     document.getElementById('lp-counts').innerHTML = '<span><b>' + lpInt(rows.length) + '</b> prints</span><span><b>' +
       lpInt(Object.keys(names).length) + '</b> names</span><span>Source: Unusual Whales (ended 6 Dec 2026)</span>';
     return;
   }
-  rows.forEach(function(r){ names[r.t] = 1; var k = r.st === 'missing' ? 'stale' : r.st; st[k] = (st[k] || 0) + 1; });
+  rows.forEach(function(r){ names[r.t] = 1; var k = r.st !== 'matched' && r.oi == null ? 'noown' : r.st === 'missing' ? 'stale' : r.st; st[k] = (st[k] || 0) + 1; });
   document.getElementById('lp-counts').innerHTML = [[rows.length, 'contracts'], [Object.keys(names).length, 'names'],
-    [st.matched, 'matched'], [st.pending, 'waiting for open interest'], [st.stale, 'stale or missing', st.stale]]
-    .filter(function(c){ return c[1] !== 'waiting for open interest' || c[0]; })
+    [st.matched, 'matched'], [st.pending, 'waiting for open interest'], [st.noown, 'without open interest that day'], [st.stale, 'stale or missing', st.stale]]
+    .filter(function(c){ return (c[1] !== 'waiting for open interest' && c[1] !== 'without open interest that day') || c[0]; })
     .map(function(c){ return '<span' + (c[2] ? ' class="warn"' : '') + '><b>' + lpInt(c[0]) + '</b> ' + c[1] + '</span>'; })
     .join('') + '<span>' + rcEsc(LP_DATA.source_line || '') + '</span>';
 }
@@ -600,8 +604,9 @@ def render_html(data: dict) -> str:
         f'<span{cls}><b>{n:,}</b> {label}</span>'
         for n, label, cls in ((c["contracts"], "contracts", ""), (c["names"], "names", ""),
                               (c["matched"], "matched", ""), (c["pending"], "waiting for open interest", ""),
+                              (c.get("no_own"), "without open interest that day", ""),
                               (c["stale"], "stale or missing", ' class="warn"' if c["stale"] else ""))
-        if label != "waiting for open interest" or n) + f'<span>{e(src["line"])}</span>'
+        if n or label not in ("waiting for open interest", "without open interest that day")) + f'<span>{e(src["line"])}</span>'
     # Nothing is ranked by the measure itself until it is collected and tested (#746 step 6).
     floors = "".join(f'<option value="{v}"{" selected" if v == data.get("print_default") else ""}>'
                      f'Prints: ${v // 1_000_000}M and up</option>' if v >= 1_000_000 else
