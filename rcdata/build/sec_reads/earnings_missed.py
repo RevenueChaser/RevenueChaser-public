@@ -2,8 +2,9 @@
 :mod:`rcdata.call_missed`; no board shows the points yet.
 
 **The scope** is the watch lists' companies whose newest call was read under the prompt of today (avo, 2 Jan 2027: the watch lists
-first, the rest when ten new companies are counted). The first pass waits for a request's ``reread``, like every question's; after
-it a new call is asked about in the run that read it. Written by the writer of ``earnings.call`` (one Settings job for the two).
+first, the rest when ten new companies are counted). The first pass waits for a request's ``reread``, like every question's. Once it
+has one answer, later runs finish it, at most ``reads.NEW_COMPANY_LIMIT`` companies each, and a new call is asked about in the run
+that read it. Written by the writer of ``earnings.call`` (one Settings job for the two).
 
 **The hash** is the call's text with the first prompt's version, not the summary made from the stored answer: when the check of the
 first answer changes, its summary does too, and the same call would be asked about again for nothing.

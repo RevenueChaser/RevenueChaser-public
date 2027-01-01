@@ -31,7 +31,8 @@ TOLD = "told already"
 #: A point that says an item moved an adjusted figure: such a figure leaves one-time items out, so the quote has to say it too. On
 #: the trial's calls the model read the sign of a reconciliation table wrongly (Cisco's tax item and its investment gains).
 _MOVED_ADJUSTED = re.compile(r"\b(?:add(?:ed|s)?|lift(?:ed|s)?|boost(?:ed|s)?|help(?:ed|s)?|flatter(?:ed|s)?|rais(?:ed|es)|increas(?:ed|es)|cut|hurt|"
-                             r"reduc(?:ed|es)|lower(?:ed|s))\b(?:[^.;,]|[.,]\d){0,60}?\b(?:non-gaap|adjusted)\b", re.I)
+                             r"reduc(?:ed|es)|lower(?:ed|s))\b"
+                             r"(?:(?!exclud|left out|outside|\bwithout|\bnot\b|(?<!non-)\bgaap\b)(?:[^.;,]|[.,]\d)){0,60}?\b(?:non-gaap|adjusted)\b", re.I)
 
 #: The text that was tried, word for word: another word is another trial and another version.
 SYSTEM = (
@@ -76,7 +77,7 @@ SYSTEM = (
 
 
 def _n(v) -> str:
-    return "" if v is None else f"{v:.10g}"
+    return "" if v is None else f"{v:.10f}".rstrip("0").rstrip(".")
 
 
 def summary(answer: dict) -> str:
@@ -119,6 +120,11 @@ def build_user(answer: dict, text: str) -> str:
     return f"{text}\n{SUMMARY_HEAD}\n{summary(answer)}"
 
 
+def _known(v) -> str:
+    """ "yes" when the model says the summary tells the point already, as a word or as a JSON boolean."""
+    return "yes" if v is True or str(v).strip().lower().startswith("yes") else "no"
+
+
 def parse(raw) -> dict | None:
     """``{"points": [...]}`` in the model's order, or None for a reply that cannot be used (never raises)."""
     from .sec_locator import strip_fence
@@ -133,18 +139,18 @@ def parse(raw) -> dict | None:
         p = p if isinstance(p, dict) else {}
         points.append({"kind": call_read._choice(p.get("kind"), KINDS), "source": call_read._source(p.get("source")),
                        "quote": call_read.quote_text(p.get("quote")), "point": call_read._text(p.get("point"), 300),
-                       "weight": call_read._choice(p.get("weight"), WEIGHTS), "known": call_read._choice(p.get("known"), ("yes", "no"))})
+                       "weight": call_read._choice(p.get("weight"), WEIGHTS), "known": _known(p.get("known"))})
     return {"points": points}
 
 
 def _never_written(point: str, text: str) -> bool:
     """Whether ``point`` carries a number ``text`` writes nowhere, neither as it stands nor in thousands, millions or more, rounded
     as the point rounds it: "$41.8M" is the 41,774 of a table in thousands."""
-    have = set(call_read.numbers_in(text))
+    have = set(call_read.numbers_in(text)) | {float(n) for n, word in enumerate(call_read._WORDS) if re.search(rf"\b{word}\b", text, re.I)}
     for m in call_read._NUMBER.finditer(call_read._PERIOD.sub(" ", point)):
-        digits = len(m[0].partition(".")[2])
+        half = 0.5 * 10.0 ** -len(m[0].partition(".")[2]) * (1 + 1e-9)        # 12.5 is told as 13 and as 12
         value = float(m[0].replace(",", ""))
-        if not any(round(h * scale, digits) == value for scale in (1, 1e-3, 1e-6, 1e3, 1e6) for h in have):
+        if not any(abs(h * scale - value) <= half for scale in (1, 1e-3, 1e-6, 1e3, 1e6) for h in have):
             return True
     return False
 
@@ -176,7 +182,8 @@ def check(answer: dict, message: str) -> dict:
     """The points that stand, each with the speaker of its turn, ``from`` and ``in_quote`` (False when the point names a number its
     quote does not carry: the call writes it elsewhere, and a card has to say so); the others beside their reason in ``dropped``."""
     src, who = call_read.said(call_read.sources(message.rpartition(f"\n{SUMMARY_HEAD}\n")[0]))
-    whole = " ".join(text for _role, text in src.values())
+    # Not the promises of the previous call and the 8-K lines: they ride outside the hash, so a recheck would find others.
+    whole = " ".join(text for role, text in src.values() if role not in ("promise", "filing"))
     points, dropped = [], []
     for i, p in enumerate(answer["points"]):
         why = _why_not(p, src, whole) or (call_read.OVER if len(points) >= MAX_POINTS else "")

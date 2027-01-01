@@ -26,7 +26,7 @@ MESSAGE = cr.build_user("ACME", "2026Q3", TURNS, RELEASE)
 FIRST = {"guide_direction": {"value": "raise"}, "not_in_guide": [{"item": "the Ohio deal"}], "tone_prepared": {"value": "mixed"},
          "guide": [{"metric": "revenue", "period": "FY2027", "low": 90.0, "high": 95.5, "unit": "USD million", "words": "", "quote": "q" * 300},
                    {"metric": "margin", "period": "Q4", "low": None, "high": None, "unit": "%", "words": "stable", "quote": "stable"}],
-         "key_numbers": [{"name": "sales", "period": "quarter", "value": 88.0, "unit": "USD million", "prior": 80.7, "change": 9.0, "change_unit": "%", "quote": "Sales rose 9%"}],
+         "key_numbers": [{"name": "sales", "period": "quarter", "value": 26461000000.0, "unit": "USD million", "prior": 80.7, "change": 9.0, "change_unit": "%", "quote": "Sales rose 9%"}],
          "cause": [{"subject": "sales", "direction": "up", "reason": "prices"}], "unanswered": [{"topic": "dividend", "question_source": "T1"}],
          "promises": [{"promise": "close two plants", "due": "June"}]}
 SAID = {"kind": "danger", "source": "T0", "quote": "We used 16.2 million of cash", "in_summary": "nothing", "known": "no",
@@ -56,7 +56,7 @@ Guide:
 Left out of the guide:
 - the Ohio deal
 Main numbers:
-- sales (quarter): 88 USD million, last year 80.7, change 9 % | "Sales rose 9%"
+- sales (quarter): 26461000000 USD million, last year 80.7, change 9 % | "Sales rose 9%"
 Reasons:
 - sales up: prices
 Risks: none
@@ -80,10 +80,13 @@ def test_a_point_that_stands_carries_its_speaker_and_whether_its_quote_has_its_n
 
 @pytest.mark.parametrize("change, why", [
     ({"known": "yes"}, cm.TOLD),
+    ({"known": True}, cm.TOLD),
     ({"source": "T9"}, "unknown source"),
     ({"kind": "gossip"}, "not the asked shape"),
     ({"quote": "We used 99 million of cash"}, "quote not in its source"),
     ({"point": "The company used 16.2 million of cash, 7.7 million more than it said."}, "a number the call never writes"),
+    ({"point": "It closes 2 plants and used 16 million of cash."}, ""),          # two in words, 16.2 rounded
+    ({"point": "It used 16.3 million of cash."}, "a number the call never writes"),
     ({"source": "T1", "quote": "What about the dividend?", "point": "An analyst asked about the dividend."}, "source is analyst"),
     ({"kind": "dodged", "source": "T1", "quote": "What about the dividend?", "point": "The dividend question stays open."}, ""),
     ({"kind": "people", "source": "T1", "quote": "Congratulations on your CFO appointment.", "point": "Jane Roe is the new CFO."}, ""),
@@ -92,7 +95,9 @@ def test_a_point_that_stands_carries_its_speaker_and_whether_its_quote_has_its_n
     # The sign of a reconciliation table read wrongly (Cisco): an adjusted figure leaves the item out.
     ({"kind": "one_time", "source": "R5", "quote": "Gain on investments (73) (195)", "point": "Gains of $73 million added to non-GAAP EPS."},
      "moves an adjusted figure, the quote does not say so"),
-    ({"kind": "one_time", "source": "R5", "quote": "Gain on investments (73) (195)", "point": "Gains were $73 million."}, "")])
+    ({"kind": "one_time", "source": "R5", "quote": "Gain on investments (73) (195)", "point": "Gains were $73 million."}, ""),
+    ({"kind": "one_time", "source": "R5", "quote": "Gain on investments (73) (195)",
+      "point": "A $73 million gain increased net income and is excluded from adjusted EPS."}, "")])
 def test_what_does_not_stand_is_dropped_with_its_reason(change, why):
     assert _why(**change) == why
 
@@ -101,6 +106,14 @@ def test_six_points_stay_in_the_models_order_and_one_told_already_takes_no_place
     got = _points({"known": "yes"}, *({"weight": "detail"} if n % 2 else {} for n in range(8)))
     assert [p["weight"] for p in got["points"]] == ["must_know", "detail"] * 3
     assert [got["checked"][k] for k in ("kept", "dropped", "told", "capped")] == [6, 0, 1, 2]
+
+
+def test_what_the_hash_leaves_out_lends_a_point_no_number():
+    message = cr.build_user("ACME", "2026Q3", TURNS, RELEASE, [{"promise": "open 77 stores", "due": "2027", "quote": "77 stores"}],
+                            [{"filing_date": "2026-10-01", "accession": "0001-26-000063"}])
+    for number in (77, 63):
+        answer = cm.parse(json.dumps({"points": [{**SAID, "point": f"Sales fell {number}%."}]}))
+        assert [d["why"] for d in cm.check(answer, cm.build_user(FIRST, message))["dropped"]] == ["a number the call never writes"]
 
 
 def test_a_quote_from_the_summary_is_no_source():

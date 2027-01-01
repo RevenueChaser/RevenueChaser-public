@@ -62,7 +62,7 @@ from .questions import QUESTIONS, Question, backup_of
 NAME = "sec/reads"
 TABLE = "read_answer"
 PARTITION = "answers.parquet"
-#: How often the build reads the answers before it fails. A long read replaces a file every ``asker.KEEP_S`` beside the build, and
+#: How many times in all the build reads the answers before it fails. A long read replaces a file every ``asker.KEEP_S`` beside the build, and
 #: DuckDB opens a file more than once in one read: a read that meets the replacement fails, 3 in 100 in a loop (#3504).
 LOAD_TRIES = 3
 #: Unusable replies on one key before the company waits for a new filing or prompt (the Relatedness rule).
