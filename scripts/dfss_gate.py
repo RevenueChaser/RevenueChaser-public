@@ -39,11 +39,13 @@ import re
 import subprocess
 import sys
 
+if __package__:
+    from . import pr_body
+else:                   # run as a script: this folder is on the path
+    import pr_body
+
 VERSION_LINE = re.compile(r"^([A-Z_]*SCHEMA_VERSION[A-Z_]*(?:\[[^\]]+\])?)\s*(?::[^=]+)?=\s*(.+?)\s*(?:#.*)?$")
-PLACEHOLDER = re.compile(r"^(tbd|todo|n/?a|-+|\?+|)[.:;!]*$", re.I)  # "TBD." is still a placeholder
 HEADER_WORDS = ("criterion", "today", "target", "measured")
-DFSS_LINE = re.compile(r"^\s*(?:[-*]\s*)?\**DFSS\**\s*:\s*(.+?)\s*$", re.I | re.M)
-NA = re.compile(r"^n/?a\s*[-:–—]\s*(\S.*)$", re.I)
 RULE_ROW = re.compile(r"^\|?[\s|:-]+\|?$")
 DATASET_MARK = re.compile(r"^(?:DATASET|NAME|SOURCE|PROVIDER)\s*(?::[^=]+)?=|^\s*register\(", re.M)
 
@@ -118,7 +120,7 @@ def _cells(line: str) -> list[str]:
 
 def table_problem(body: str) -> str | None:
     """None when the text holds a filled acceptance table; else what is wrong with it ('no table' when none)."""
-    lines = (body or "").splitlines()
+    lines = pr_body.visible(body).splitlines()
     worst = "no table"
     for at, line in enumerate(lines):
         low = line.lower()
@@ -135,7 +137,7 @@ def table_problem(body: str) -> str | None:
             continue
         header = [cell.lower() for cell in _cells(line)]
         must = [at_ for at_, cell in enumerate(header) if "target" in cell or "measured" in cell]
-        empty = [row for row in rows for at_ in must if at_ >= len(row) or PLACEHOLDER.match(row[at_].strip("*` "))]
+        empty = [row for row in rows for at_ in must if at_ >= len(row) or pr_body.PLACEHOLDER.match(row[at_].strip("*` "))]
         if empty:
             worst = "the acceptance table has a placeholder Target or How-measured cell (TBD, TODO, n/a, - or empty)"
             continue
@@ -148,11 +150,10 @@ def body_state(body: str) -> tuple[str, str]:
     problem = table_problem(body)
     if problem is None:
         return "table", "acceptance table in the body"
-    for found in DFSS_LINE.finditer(body or ""):
-        value = found.group(1).strip().strip("`")
-        escape = NA.match(value)
+    for value in pr_body.lines("DFSS", body):
+        escape = pr_body.reason(value)
         if escape:
-            return "n/a", escape.group(1).strip()
+            return "n/a", escape
         path = value.split()[0].strip("`<>()") if value else ""
         if path.endswith(".md") and "/" in path:
             return "plan", path
@@ -174,7 +175,7 @@ def verdict(why: list[str], body: str) -> dict:
 # ---- the checked-out pull request ------------------------------------------------------------------------------
 
 def _git(*args: str) -> str:
-    return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout
+    return subprocess.run(["git", "-c", "core.quotePath=false", *args], check=True, capture_output=True, text=True).stdout
 
 
 def _show(rev: str, path: str) -> str | None:
@@ -266,7 +267,7 @@ def main(argv: list[str]) -> int:
         result = from_checkout(argv[0], os.environ.get("PR_BODY", ""))
     except Exception as error:  # the gate must never hide the test results of the same run
         result = {"dfss": "fail", "scope": [], "table": "", "note": f"dfss_gate.py could not read the diff: {error}"}
-    print(json.dumps(result))
+    pr_body.say(json.dumps(result))
     out = os.environ.get("GITHUB_OUTPUT")
     if out:
         with open(out, "a", encoding="utf-8") as handle:
