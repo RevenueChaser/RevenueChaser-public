@@ -150,9 +150,12 @@ def check(answer: dict, message: str) -> dict | None:
 
 def settle(answer: dict, second: dict | None) -> dict:
     """The first reading's ``answer`` as the second look leaves it: only the reasons it confirms, and the guide's direction only
-    when both readings name the same one. Without a second look neither stands."""
+    when both readings name the same one. Without a second look neither stands. A reason it confirmed before the check read a
+    direction from the quote (#3481) is the same reason."""
     said = {(r["subject"], r["reason"], r["quote"]) for r in (second or {}).get("reasons") or [] if r["verdict"] == KEEPS}
     direction = answer.get("guide_direction") or {}
     same = second is not None and direction.get("value") and direction["value"] == second.get("direction")
-    return {**answer, "cause": [c for c in answer.get("cause") or [] if (_subject(c), str(c.get("reason")), c.get("quote") or "") in said],
+    return {**answer, "cause": [c for c in answer.get("cause") or []
+                                if any((subject, str(c.get("reason")), c.get("quote") or "") in said
+                                       for subject in (_subject(c), _subject({**c, "direction": ""})))],
             "guide_direction": direction if same else {"value": "", "source": "", "quote": ""}}
