@@ -681,10 +681,11 @@ class EarningsPipeline:
             to_score[t] = (opt_vol, None if oi_unknown else oi, dollar_opt_vol, None if em_unknown else em)
             scored.append((t, 0.0))
 
-        # Pre-score. What nobody knows counts neither for a name nor against it (#3405). An unknown open interest is left
-        # out and the other three carry its weight. An unknown move is not: the terms are not on one scale (the move's
-        # log is 2.8 to 5.5 within the gates, the others start at 5.3 to 10.8), so sharing its weight out would put every
-        # name whose report is out above the same name with a 25 % move. It counts as the day's median known move.
+        # Pre-score. An unknown is not 0 (#3405). An unknown open interest is left out and the other three carry its
+        # weight. An unknown move is not left out: the terms are not on one scale (the move's log is 2.8 to 5.5 within
+        # the gates, the others start at 5.3 to 10.8), so sharing its weight out would put every name whose report is
+        # out above the same name with a 25 % move. It counts as the median known move of this run's names past the
+        # gates; with none known, all of them stay at 0 and the rest orders them.
         known = [em for *_, em in to_score.values() if em is not None]
         typical = statistics.median(known) if known else 0.0
         for i, (t, _) in enumerate(scored):
