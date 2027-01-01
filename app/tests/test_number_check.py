@@ -85,7 +85,7 @@ def facts() -> None:
         """``derived``: the last quarter is the year less nine months, as the store works it out."""
         return [fact(cik, field, "annual", end, whole, days=days),
                 *(fact(cik, field, "quarterly", end - timedelta(days=91 * n), part, derived=derived and not n) for n, part in enumerate(parts))]
-    us = {"ZQAA": 1, "ZQBB": 2, "ZQCC": 3, "ZQDD": 5, "ZQEE": 6, "ZQFF": 7, "ZQHH": 9, "ZQII": 10, "ZQJJ": 11, "ZQKK": 12}
+    us = {"ZQAA": 1, "ZQBB": 2, "ZQCC": 3, "ZQDD": 5, "ZQEE": 6, "ZQFF": 7, "ZQHH": 9, "ZQII": 10, "ZQJJ": 11, "ZQKK": 12, "ZQLL": 13}
     companies = [{"ticker": t, "cik": str(cik), "is_us": True, "source": "test"} for t, cik in us.items()]
     companies.append({"ticker": "ZQGG", "cik": "8", "is_us": False, "source": "test"})
     rows = [*year("1", "revenue", 1.5e6, 9.3e6, 10e6, 10e6, 10e6, derived=True), *year("2", "revenue", 4e8, 1e8, 1e8, 1e8, 1.01e8),
@@ -114,6 +114,7 @@ def facts() -> None:
             results(2, date(2026, 12, 21), datetime(2026, 12, 21, 22, 17), event=date(2026, 12, 17)),
             results(3, date(2026, 12, 17), datetime(2026, 12, 17, 12, 35)), results(5, date(2026, 12, 17), datetime(2026, 12, 17, 21, 15)),
             results(9, date(2026, 12, 17), datetime(2026, 12, 17, 22, 13)), results(10, date(2026, 12, 18), datetime(2026, 12, 18, 22, 6)),
+            {**results(13, date(2026, 12, 16), event=date(2026, 9, 30)), "form": "10-Q", "item": None},
             {**results(99, CHRISTMAS_EVE), "item": "8.01"}])
     finally:
         con.close()
@@ -131,7 +132,8 @@ CARDS = {
     "ZQHH": (17, "AM"),      # the right day, reported after the close
     "ZQII": (15, ""),        # the 10-K came on the day, the 8-K on the 18th
     "ZQJJ": (17, ""),        # nothing filed, and the card says "unconfirmed"
-    "ZQKK": (17, "")}        # no 8-K, but its result is stored for the day; the 10-Q came later
+    "ZQKK": (17, ""),        # no 8-K, but its result is stored for the day; the 10-Q came later
+    "ZQLL": (16, "")}        # its 10-Q is in the list of filings only: the figures are not read yet
 
 
 def pages(points: float = 60.0) -> None:
@@ -204,7 +206,7 @@ WRONG = {
     "spx": [("24 Dec", "60 points", "50 points")],
     "radar": [("ZQAA", "15 Dec", "17 Dec"), ("ZQDD", "16 Dec", "17 Dec"), ("ZQEE", "17 Dec", "no report at the SEC")],
     "funds": [("2026q2", "$4B", "about $10B")]}
-COMPARED = {"market_cap": 5, "year": 3, "price_delta": 2, "spx": 1, "radar": 8, "funds": 3}
+COMPARED = {"market_cap": 5, "year": 3, "price_delta": 2, "spx": 1, "radar": 9, "funds": 3}
 
 
 def test_each_wrong_number_is_named_with_the_right_one_and_no_right_number_is(world, capsys):
