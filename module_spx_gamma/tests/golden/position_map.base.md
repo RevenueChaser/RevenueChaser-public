@@ -302,7 +302,7 @@ Bands derive from this week's levels only — spot below the gamma flip (negativ
 
 ## Iron Butterfly — Pin Harvest
 
-**Signal: `BEARISH_BREAKOUT`** — Cancel pin; long put / bear debit spread into the short-gamma breakdown → target 7,650
+**Signal: Bearish breakout** — Cancel pin; long put / bear debit spread into the short-gamma breakdown → target 7,650
 
 Center pin: **7,800** · Wing width: **35** (EM 37 pts @ IV 0.08)
 

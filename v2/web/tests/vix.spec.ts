@@ -100,6 +100,8 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(page.locator('[data-rc="vix-term-atm-sentence"]')).toHaveText(
       'Front expiry 23 Dec: ATM IV 81.2% · farthest expiry 17 Mar: 75.2%.',
     );
+    // The legend names the line and gives no value: its last point is the farthest expiry, not today (#3452).
+    await expect(page.locator('[data-rc="vix-term"] [data-rc="legend"]').first()).toHaveText('ATM IV');
     await expect(page.locator('[data-rc="vix-term-oi-sentence"]')).toHaveText(
       'All expiries: Calls 242,700 · Puts 268,100 contracts.',
     );

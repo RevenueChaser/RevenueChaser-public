@@ -56,6 +56,13 @@ def test_a_failed_read_says_so_and_is_not_kept(client, monkeypatch):
     assert client.get(f"{ROUTE}?ticker=ZQAA").status_code == 200
 
 
+def test_an_answer_whose_option_days_failed_is_shown_and_read_again(client, monkeypatch):
+    flows = [{"reports": [], "failed": True}, None]
+    monkeypatch.setattr(around, "answer", lambda ticker, card: {"ticker": ticker, "flow": flows.pop(0)})
+    got = [client.get(f"{ROUTE}?ticker=ZQAA").get_json()["flow"] for _ in range(3)]
+    assert got == [{"reports": [], "failed": True}, None, None], "the good answer is kept, the failed one is not"
+
+
 def test_a_bad_ticker_another_site_and_a_write_are_refused(client, asked):
     assert client.get(ROUTE).status_code == 400 and client.get(f"{ROUTE}?ticker=no such").status_code == 400
     assert client.get(f"{ROUTE}?ticker=ZQAA", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403

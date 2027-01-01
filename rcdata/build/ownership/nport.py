@@ -751,8 +751,10 @@ def _foreign_leis(con: duckdb.DuckDBPyConnection, holdings: Path) -> list[dict]:
     the funds' name for its other lines fits the spine's. Each alone is not enough: GLEIF keeps an old name for years
     (72 tickers with bonds, Labcorp's $19.8bn among them) and lists only some ISINs. So a ticker with no spine name keeps
     its LEI, and so does a pair that GLEIF's own ISIN list gives (``_lei_tickers``): that ties the LEI to the security,
-    whatever the names say. A one-word company fits every longer name with that word, a subsidiary's most often: measured
-    on 2026q3 (#3171), asking for more took QXO its $2.2bn of bonds and Avantor its $0.8bn, and found no wrong LEI."""
+    whatever the names say. A translated name fits where its first word stays: IRSA Inversiones y Representaciones is IRSA
+    Investments & Representations, whose bonds before 2022q4 carry an LEI and no CUSIP (#3460). A one-word company fits
+    every longer name with that word, a subsidiary's most often: measured on 2026q3 (#3171), asking for more took QXO its
+    $2.2bn of bonds and Avantor its $0.8bn, and found no wrong LEI."""
     g = partitions(gleif.parquet_dir(), "date")[-1:]
     if not g:
         return []
@@ -776,7 +778,11 @@ def _foreign_leis(con: duckdb.DuckDBPyConnection, holdings: Path) -> list[dict]:
 
     def fits(name: str | None, ticker: str) -> bool:
         own = names.get(ticker)
-        return not _name_words(name) or not own or _same_company(name, own) or _same_company(own, name)
+        # the company's own first word is enough to keep the LEI: a translated name can share no more (IRSA, #3460). An
+        # initial is no word: the "a" of A. O. Smith stands in every "... S.A."
+        first = {w for w in private_names.company_key(own).split()[:1] if len(w) > 1}
+        return (not _name_words(name) or not own or _same_company(name, own) or _same_company(own, name)
+                or bool(first & _name_words(name)))
     # with no other line held there is no bond to name wrong, and no second name to judge by
     return [{"lei": lei, "ticker": t} for lei, t, legal, nums, other in rows
             if other and not numbers.get(t, set()) & set(nums) and not fits(legal, t) and not fits(other, t)]
@@ -810,30 +816,37 @@ def _lei_tickers(con: duckdb.DuckDBPyConnection, holdings: Path) -> None:
 
 
 def _parent_leis(con: duckdb.DuckDBPyConnection) -> None:
-    """Temp table ``_np_parent (lei, parent_lei, kind, start_date)`` (#1925) from the newest
-    ``gleif/lei`` ``parent.parquet``: each child LEI's one ACTIVE ultimate (``IS_ULTIMATELY_CONSOLIDATED_BY``,
+    """Temp table ``_np_parent (lei, parent_lei, kind, start_date, until)`` (#1925) from ``gleif/lei``'s
+    ``parent.parquet``: each child LEI's one ACTIVE ultimate (``IS_ULTIMATELY_CONSOLIDATED_BY``,
     ``kind = 'ultimate'``) or direct (``IS_DIRECTLY_CONSOLIDATED_BY``, ``kind = 'direct'``) parent, with the first
     relationship period's start date; a child two parents of one kind claim has no row, and no
-    ``parent.parquet`` makes an empty table. shortcut: the newest Relationship Record snapshot only (today's
-    ACTIVE statuses); an inactive relationship names no quarter."""
-    g = partitions(gleif.parquet_dir(), "date", "parent.parquet")[-1:]
-    if not g:
+    ``parent.parquet`` makes an empty table. A child's rows are those of the newest file that has any: GLEIF leaves an
+    LEI out while it moves to another issuer (TD Securities, 31 Dec 2026, #3465). One that the newest file leaves out
+    names the reports up to the day it was last seen (``until``) and no later one. shortcut: that file's ACTIVE
+    statuses only; an inactive relationship names no quarter."""
+    files = partitions(gleif.parquet_dir(), "date", "parent.parquet")
+    if not files:
         con.execute("CREATE OR REPLACE TEMP TABLE _np_parent (lei TEXT, parent_lei TEXT, kind TEXT, "
-                    "start_date DATE)")
+                    "start_date DATE, until DATE)")
         return
+    rows = " UNION ALL ".join(f"SELECT DATE '{day}' AS seen, upper(trim(child_lei)) AS lei, parent_lei, "
+                              f"relationship_type, relationship_status, start_date "
+                              f"FROM read_parquet({base.sql_path(path)})" for day, path in files)
     con.execute(f"""
         CREATE OR REPLACE TEMP TABLE _np_parent AS
-        WITH r AS (
-            SELECT upper(trim(child_lei)) AS lei, upper(trim(parent_lei)) AS parent_lei,
-                   CASE upper(trim(relationship_type))
+        WITH a AS ({rows}),
+             last AS (SELECT lei, max(seen) AS seen FROM a GROUP BY lei),
+             r AS (
+            SELECT lei, upper(trim(a.parent_lei)) AS parent_lei,
+                   CASE upper(trim(a.relationship_type))
                        WHEN 'IS_ULTIMATELY_CONSOLIDATED_BY' THEN 'ultimate'
-                       WHEN 'IS_DIRECTLY_CONSOLIDATED_BY' THEN 'direct' END AS kind,
-                   start_date
-            FROM read_parquet({base.sql_path(g[0][1])})
-            WHERE upper(trim(relationship_status)) = 'ACTIVE'
-              AND upper(trim(relationship_type)) IN ('IS_ULTIMATELY_CONSOLIDATED_BY',
-                                                     'IS_DIRECTLY_CONSOLIDATED_BY'))
-        SELECT lei, min(parent_lei) AS parent_lei, kind, min(start_date) AS start_date
+                       WHEN 'IS_DIRECTLY_CONSOLIDATED_BY' THEN 'direct' END AS kind, a.start_date,
+                   CASE WHEN seen < DATE '{files[-1][0]}' THEN seen ELSE DATE '9999-12-31' END AS until
+            FROM a JOIN last USING (lei, seen)
+            WHERE upper(trim(a.relationship_status)) = 'ACTIVE'
+              AND upper(trim(a.relationship_type)) IN ('IS_ULTIMATELY_CONSOLIDATED_BY',
+                                                       'IS_DIRECTLY_CONSOLIDATED_BY'))
+        SELECT lei, min(parent_lei) AS parent_lei, kind, min(start_date) AS start_date, min(until) AS until
         FROM r WHERE kind IS NOT NULL
         GROUP BY lei, kind HAVING count(DISTINCT parent_lei) = 1""")
 
@@ -1338,14 +1351,14 @@ class Nport:
         (claude-coordinator ``store_ownership/notes/2026-12-11_1636_1925-nport-debt-vs-tickerinside.md``).
         shortcut: the funds' own category decides what is mortgage-backed. A mortgage REIT's own trusts go too (MFA,
         ADAM), and some mortgage pools stay under another ``ABS-*`` kind; upgrade if a board needs either name exact.
-        shortcut: today's CUSIP-6 and LEI maps name every quarter, and the newest GLEIF Relationship Record's ACTIVE
-        rows stand in for dated relationships (a child with two parents of one kind names none, and a relationship
+        shortcut: today's CUSIP-6 and LEI maps name every quarter, and the last GLEIF Relationship Record's ACTIVE
+        rows of a child stand in for dated relationships (a child with two parents of one kind names none, and a relationship
         later marked INACTIVE stops naming older reports); the parent's LEI must be one ``_np_lei`` gives a ticker.
         Upgrade to dated periods if an inactive parent is seen to be needed by older quarters."""
         # the parent's name when the relationship had started by the report: ultimate, else direct (#1925)
         def pt(name: str) -> str:
-            return (f"coalesce(CASE WHEN pu.start_date <= fw.report_date THEN lu.{name} END, "
-                    f"CASE WHEN pd.start_date <= fw.report_date THEN ld.{name} END)")
+            return (f"coalesce(CASE WHEN fw.report_date BETWEEN pu.start_date AND pu.until THEN lu.{name} END, "
+                    f"CASE WHEN fw.report_date BETWEEN pd.start_date AND pd.until THEN ld.{name} END)")
         common.create_table(con, DEBT, DEBT_SERVED)
         con.execute(f"""
             CREATE OR REPLACE TEMP TABLE _np_c6 AS

@@ -390,3 +390,34 @@ def test_a_night_also_writes_the_per_expiry_sums_the_radar_gate_reads(alpaca):
     assert aaa["call_volume"] == 300, "the 110 call last traded on 22 Oct: no volume of the session"
     assert aaa["atm_strike"] == 100.0 and aaa["atm_call_mid"] is not None and aaa["atm_put_mid"] is not None
     assert set(got) == {"AAA", "SPY"}
+
+
+# ── half days (#2867) ──
+
+HALF_DAY, FULL_DAY = date(2026, 12, 24), date(2026, 12, 23)
+
+
+def test_a_half_day_closes_at_1300_and_an_etfs_options_at_1315():
+    for session, etf, want in ((HALF_DAY, False, "13:00"), (HALF_DAY, True, "13:15"), (FULL_DAY, False, "16:00"),
+                               (FULL_DAY, True, "16:15"), (date(2024, 12, 24), False, "16:00")):  # no table for 2024
+        assert f"{ac.close_of(session, etf):%Y-%m-%d %H:%M}" == f"{session} {want}"
+
+
+def test_a_contract_that_expires_on_a_half_day_runs_to_1300():
+    at_ = datetime(2026, 12, 24, 13, 0, tzinfo=calendar.NY)
+    assert ac.ours(100.0, 100.0, HALF_DAY, "C", 0.5, at_) == (None, "expired at the quote time")
+    # one hour left on either day: the same price is the same volatility
+    half, _ = ac.ours(100.0, 100.0, HALF_DAY, "C", 0.2, datetime(2026, 12, 24, 12, 0, tzinfo=calendar.NY))
+    full, _ = ac.ours(100.0, 100.0, FULL_DAY, "C", 0.2, datetime(2026, 12, 23, 15, 0, tzinfo=calendar.NY))
+    assert half["iv"] == pytest.approx(full["iv"])
+
+
+def test_a_half_days_rows_age_from_1300():
+    """A quote of 13:00:30 is of the close on 24 December and three hours old on the 23rd."""
+    listed = {"X": {"expiration_date": "2027-01-15", "type": "call", "strike_price": "100"}}
+    for session, close, etf, want in ((HALF_DAY, "13:00", False, False), (HALF_DAY, "13:15", True, False),
+                                      (FULL_DAY, "16:00", False, True), (FULL_DAY, "16:15", True, True)):
+        snap = {"X": {"latestQuote": {"bp": 2.0, "ap": 2.2, "t": f"{session}T18:00:30Z"}}}
+        (row,), dropped = ac.rows_of(session, "AAA", [snap], listed, 100.0, etf, {})
+        assert (row["quote_stale"], dropped) == (want, 0), session
+        assert ac.quote_cutoff_of(session, "AAA", {"AAA"} if etf else set()) == f"{session}T{close}:00-05:00"

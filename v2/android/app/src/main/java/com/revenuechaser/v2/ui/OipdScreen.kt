@@ -372,7 +372,7 @@ private fun MapRow(name: String, value: String, tone: Color, cell: OipdCell? = n
         val said = if (cell?.lead == true) Modifier.semantics { contentDescription = "$value, largest of its expiry" } else Modifier
         Text(
             if (cell?.lead == true) "★ $value" else value, color = tone, fontSize = 12.5.sp, fontWeight = if (cell == null || cell.lead) FontWeight.SemiBold else FontWeight.Normal, style = Tabular,
-            textAlign = TextAlign.End, modifier = said.width(130.dp).background(soft).padding(horizontal = 8.dp, vertical = 5.dp),
+            textAlign = TextAlign.End, modifier = said.width(130.letters).background(soft).padding(horizontal = 8.dp, vertical = 5.dp),
         )
     }
     HorizontalDivider(color = c.border)

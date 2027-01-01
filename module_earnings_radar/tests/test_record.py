@@ -86,6 +86,32 @@ def test_a_run_writes_every_rule_and_result_of_every_report(board):
     assert card["option_premium"] == 700000 and card["calendar"]["source"] == "Finnhub"
 
 
+def test_a_row_whose_quarter_no_calendar_named_can_be_found_from_the_record_alone(board, monkeypatch):
+    """#3314: both days stand as the run had them, and an empty one stays empty."""
+    ends = {"T05": date(2026, 9, 30), "T06": date(2026, 9, 30)}
+    real, warm = runners._fetch_calendar_days, EarningsPipeline._warm_estimates
+
+    def fetch(days):
+        events, meta = real(days)
+        meta["T05"]["awaited_period"] = date(2026, 9, 26)
+        return events, meta
+
+    def estimates(self):
+        warm(self)
+        self._estimates = {t: {"eps_trend_current": 1.2, "eps_trend_30d": 1.0, "eps_rev_up_30d": 4, "eps_rev_down_30d": 0, "quarter_end": end}
+                           for t, end in ends.items()}
+        return self._estimates
+    monkeypatch.setattr(runners, "_fetch_calendar_days", fetch)
+    monkeypatch.setattr(EarningsPipeline, "_warm_estimates", estimates)
+    runners.run_earnings_record()
+    kept = {t: _metrics(t)["calendar"] for t in ("T05", "T06", "T07")}
+    assert {t: (c["awaited_period"], c["estimate_quarter_end"]) for t, c in kept.items()} == {
+        "T05": ("2026-09-26", "2026-09-30"), "T06": (None, "2026-09-30"), "T07": (None, None)}
+    unnamed = [r["subject"] for r in _rows("component = 'card'")
+               if (c := _metrics(r["subject"])["calendar"])["estimate_quarter_end"] and not c["awaited_period"]]
+    assert unnamed == ["T06"]
+
+
 def test_a_name_a_gate_threw_out_is_scored_and_recorded_with_the_gates_reason(board):
     runners.run_earnings_record()
     card = _metrics("T00")

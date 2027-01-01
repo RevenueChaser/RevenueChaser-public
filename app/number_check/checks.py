@@ -311,7 +311,7 @@ class Truth(NamedTuple):
 
 TRUTHS = (
     Truth("market_cap", "All boards", "Market cap", _market_cap, ("prices", "spine"), .01, .10, 2400, 5),
-    Truth("year", "Fundamentals", "Year against its quarters", _year, ("fundamentals", "spine"), .05, .5, 200, None, open_issue=2992),
+    Truth("year", "Fundamentals", "Year against its quarters", _year, ("fundamentals", "spine"), .05, .5, 200, None, open_issue=3442),
     # No age: the page is drawn when somebody opens it, and until then these are the numbers it shows.
     Truth("price_delta", "SEC 13F", "Price Δ", _price_delta, ("ownership",), 10, .05, PRICE_DELTAS, None),
     Truth("spx", "SPX Gamma", "One-day range", _spx, (), .10, 1, 1, 5),

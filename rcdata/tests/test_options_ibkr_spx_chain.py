@@ -285,6 +285,21 @@ def test_the_strike_rows_use_uws_two_conventions_and_sum_the_classes(gateway):
     assert (5000.0 not in {k for _, k in rows}) and (7000.0 not in {k for _, k in rows})
 
 
+def test_a_shared_strike_keeps_spxws_own_iv_beside_the_weighted_one():
+    """#3015: on the eve of a third Friday SPX (settled at the open) and SPXW (at the close) carry different IVs."""
+    session, expiry = date(2026, 12, 17), date(2026, 12, 18)
+
+    def contract(cls, right, strike, iv, oi):
+        return {"trading_class": cls, "expiry": expiry, "right": right, "strike": strike, "iv": iv, "open_interest": oi,
+                "volume": 1, "gamma": 0.001, "delta": 0.5}
+    rows = {r["strike"]: r for r in spx.strike_rows(session, [
+        contract("SPX", "C", 6000.0, 0.10, 800), contract("SPXW", "C", 6000.0, 0.20, 200),
+        contract("SPXW", "P", 6000.0, 0.22, None), contract("SPX", "C", 6100.0, 0.11, 10)], SPOT, {})}
+    assert rows[6000.0]["call_iv"] == pytest.approx(0.12) and rows[6000.0]["call_pm_iv"] == 0.20
+    assert rows[6000.0]["put_pm_iv"] == 0.22, "an IV needs no open interest"
+    assert rows[6100.0]["call_iv"] == pytest.approx(0.11) and rows[6100.0]["call_pm_iv"] is None, "SPX alone"
+
+
 def test_a_contract_without_open_interest_adds_no_exposure(gateway):
     chain(gateway, strikes=(6000.0,))
     for t in gateway.option_ticks.values():
