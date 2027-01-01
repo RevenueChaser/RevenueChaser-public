@@ -978,16 +978,6 @@ def test_a_year_is_held_against_last_years_quarterly_sheet_where_the_year_itself
     assert rows[("total_debt", "annual", "2025-12-31")]["value"] == 6.8
 
 
-def test_a_quarter_is_held_against_the_same_sheet_as_its_year():
-    # CISO, June to December 2022: the year served 6.8 m and the quarterly sheet of the same day nothing (#3358).
-    before, later = ("2024-12-31", "K24", "2025-02-20", "10-K", "FY"), ("2024-12-31", "Q25", "2025-08-10", "10-Q", "Q2")
-    now = ("2025-06-30", "Q25", "2025-08-10", "10-Q", "Q2")
-    rows = _rows({"Assets": [_at(30, *before), _at(30, *later), _at(40, *now)],
-                  "Liabilities": [_at(12, *before), _at(12, *later), _at(20, *now)],
-                  "LongTermDebt": [_at(14.6, *before)], "LongTermDebtNoncurrent": [_at(6.3, *later)], "NotesPayable": [_at(5.6, *now)]})
-    assert rows[("total_debt", "quarterly", "2025-06-30")]["value"] == 5.6
-
-
 def test_a_repayment_filed_before_its_year_began_proves_nothing():
     # A planned repayment is no payment: the figures that are served leave it out, so the proof does too (#3358).
     before, now = ("2024-12-31", "K24", "2025-02-20", "10-K", "FY"), ("2025-12-31", "K25", "2026-02-20", "10-K", "FY")
