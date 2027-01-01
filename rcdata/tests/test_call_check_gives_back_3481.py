@@ -63,6 +63,12 @@ def test_the_place_that_proves_it_is_named_and_shown():
     ("Diluted EPS was $1.22, compared with $1.05", {"name": "diluted EPS", "unit": "USD", "value": 1.22, "prior": 1.05}, "Interest expense $ 1,220 $ 1,050"),
     ("Net charge-off rate was 1.25%, compared with 1.13%", {"name": "net charge-off rate", "unit": "%", "value": 1.25, "prior": 1.13},
      "Diluted earnings per share were $1.25, compared to $1.13 in the third quarter of 2025."),
+    # a neighbour's row, or the other basis, whose own words the number's name has not
+    ("Net income of $1.2 billion versus $1.1 billion", {"name": "net income", "unit": "USD billion", "value": 1.2, "prior": 1.1}, "Operating income $ 1,180 $ 1,120"),
+    ("Revenue of $1.2 billion versus $1.1 billion", {"name": "revenue", "unit": "USD billion", "value": 1.2, "prior": 1.1}, "Cost of revenue $ 1,180 $ 1,120"),
+    ("Adjusted net income of $1.2 billion versus $1.1 billion", {"name": "adjusted net income", "unit": "USD billion", "value": 1.2, "prior": 1.1},
+     "GAAP net income $ 1,180 $ 1,120"),
+    ("Net income of $1.2 billion versus $1.1 billion", {"name": "net income", "unit": "USD billion", "value": 1.2, "prior": 1.1}, "Adjusted net income $ 1,180 $ 1,120"),
     # the quote itself compares with the quarter before
     ("Free cash flow was $1.25 billion, up from $1.13 billion in the second quarter of 2026",
      {"name": "free cash flow", "unit": "USD billion", "value": 1.25, "prior": 1.13}, "Free cash flow $ 1,249 $ 1,131"),
@@ -129,6 +135,7 @@ def test_another_partys_deal_is_no_promise(quote):
 
 @pytest.mark.parametrize(("quote", "change"), [
     ("Congrats on the great quarter. I heard Tony is the new CFO.", "appointment"),
+    ("Congrats on the strong cash position. I heard Tony is the new CFO.", "appointment"),
     ("Congratulations on the results, and will Tony stay on as CFO through 2027?", "appointment"),
     ("On the first call this year you said Tony would be CFO.", "appointment"),
     ("Congratulations on your role, and good luck to Tony who leaves as CFO.", "departure"),
@@ -162,6 +169,18 @@ def test_a_risk_told_by_its_quote_is_trouble_told_once_and_takes_a_free_place():
     assert [r["risk"] for r in got["risks"]] == [weak] and sorted(why(got)) == ["a number is not in the quote", "told already"]
     full = said(" ".join([weak, *costs]), risks=[{**row, "risk": "Demand fell 12%", "quote": weak}, *({**row, "risk": q[12:-1], "quote": q} for q in costs)])
     assert [r["quote"] for r in full["risks"]] == costs and why(full) == [cr.OVER]
+
+
+def test_a_risk_the_model_wrote_word_for_word_keeps_its_place():
+    told = [f"{w} costs may rise next year." for w in ("Steel", "Labor", "Freight", "Energy", "Copper", "Water")]
+    got = said(" ".join(told), risks=[{"risk": q if i == 0 else q[:-1], "new": True, "source": "T1", "quote": q} for i, q in enumerate(told)])
+    assert [r["quote"] for r in got["risks"]] == told[:5]
+
+
+@pytest.mark.parametrize("quote", ["We see no headwinds from tariffs.", "We saw the loss ratio improve across every line."])
+def test_good_news_does_not_become_a_risk(quote):
+    got = said(quote, risks=[{"risk": "tariffs cost 5%", "new": True, "source": "T1", "quote": quote}])
+    assert got["risks"] == [] and why(got) == ["a number is not in the quote"]
 
 
 def test_a_guide_whose_quote_is_too_long_for_a_line_is_not_cut_to_another_measure():

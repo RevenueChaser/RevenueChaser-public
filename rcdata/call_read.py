@@ -88,7 +88,7 @@ UNANSWERED_LABELS = ("no_number", "range_only", "follow_up", "deflected", "uncle
 _DEAL = r"(?:acqui(?:re|sitions?)|mergers?|transactions?|deals?|divestitures?|sale|investment)"
 _DEAL_CLOSES = re.compile(rf"\b{_DEAL}\b[^.;]{{0,200}}\bclos(?:e|es|ing)\b(?! to\b)|\bclos(?:e|es|ing)\b(?! to\b)[^.;]{{0,200}}\b{_DEAL}\b"
                           r"|\bcomplet(?:e|es|ing|ion)\b[^.;]{0,60}\b(?:sale|acquisition|merger|divestiture)\b", re.I)
-_OTHERS_DEAL = re.compile(rf"\b(?:customer|competitor|supplier|vendor|peer|rival|government|tenant)s?\b|\b(?:their|its) (?:\w+ )?{_DEAL}\b", re.I)
+_OTHERS_DEAL = re.compile(rf"\b(?:customer|competitor|supplier|distributor|vendor|peer|rival|government|tenant)s?\b|\b(?:their|its) (?:\w+ )?{_DEAL}\b", re.I)
 #: What the model says an item is before it writes it. A number's parts, praise, a worry management waves off, a question that
 #: was settled and another company's plan are told apart there, and :func:`_shape` takes them out.
 KINDS = {"cause": ("kind", ("event", "one_off", "price", "volume", "demand", "mix", "product", "customer", "cost", "efficiency",
@@ -878,9 +878,10 @@ _ROLES = {"guide": _COMPANY, "guide_direction": _COMPANY, "not_in_guide": _COMPA
           "call_format": ("operator", "ir", "management", "release"), "promises": ("release", "management"),
           "promise_status": ("release", "management"), "roles_differ": ROLES}
 #: An analyst who greets a new officer tells a change that is done ("congratulations on your CFO appointment"), not one they ask for.
-_POST = r"(?:roles?|appointments?|promotions?|positions?|capacit(?:y|ies)|C[EFOT]O|chief|president|chair\w*)"
-_GREETS_AN_OFFICER = re.compile(rf"\bcongrat\w*[^.?!]{{0,40}}\bon (?:your|the|his|her|their|being|becoming)\b[^,.?!]{{0,50}}\b{_POST}\b"
-                                rf"|\b(?:step|mov)(?:s|e|es|ed|ped|ing|ping)? into (?:the|your|this)\b[^,.?!]{{0,40}}\b{_POST}\b", re.I)
+_POST = r"(?:C[EFOT]O|chief|president|chair\w*)"
+_GREETS_AN_OFFICER = re.compile(rf"\bcongrat\w*[^.?!]{{0,40}}\bon (?:(?:your|his|her|their|being|becoming)\b[^,.?!]{{0,50}}\b(?:{_POST}|roles?|appointments?|promotions?|capacit(?:y|ies))"
+                                rf"|the\b[^,.?!]{{0,30}}\b(?:{_POST}|new (?:role|position|job)|appointment|promotion))\b"
+                                rf"|\b(?:step|mov)(?:s|e|es|ed|ped|ing|ping)? into (?:the|your|this)\b[^,.?!]{{0,40}}\b(?:{_POST}|role|position)\b", re.I)
 _NUMS = {"guide": ("low", "high", "spread"), "key_numbers": ("value", "value_high", "change")}
 
 
@@ -978,6 +979,9 @@ _TROUBLE = re.compile(r"\b(?:risks?|headwinds?|pressur\w*|declin\w*|slow\w*|weak
                       r"concern\w*|dilut\w*|disrupt\w*|loss(?:es)?|worse\w*|tough\w*|difficult\w*|constrain\w*|inventory|hurt\w*|cut(?:s|ting)?)\b", re.I)
 
 
+_NO_TROUBLE = re.compile(r"\b(?:no|without|despite|improv\w*|eas(?:ed|ing))\b", re.I)
+
+
 def _retold(words: str, quote: str) -> bool:
     """Whether a guide told only in words is the quote's in other words ("significant growth year over year" of "significant
     growth for the memory business year over year"): most of its own words, every figure among them, stand in the quote."""
@@ -996,7 +1000,7 @@ def _as_written(field: str, item: dict, src: dict[str, tuple[str, str]]) -> dict
         text = src.get(item["source"], ("", ""))[1]
         parts = item[key].split("; ")
         kept = [part for part in parts if _line_stands(part, quote, text)]
-        if not kept and field == "risks" and len(quote) <= 200 and _TROUBLE.search(quote):
+        if not kept and field == "risks" and len(quote) <= 200 and _TROUBLE.search(quote) and not _NO_TROUBLE.search(quote):
             return {**item, key: quote}                     # a figure of the sentence before: the quote tells the risk itself
         return {**item, key: "; ".join(kept)} if kept and len(kept) < len(parts) else item
     if field == "guide":
@@ -1546,6 +1550,10 @@ def _release_rows(src: dict[str, tuple[str, str]]) -> list[tuple[int, str]]:
 
 #: Words that many numbers' names share, so they do not say that a row is the number's own.
 _ANY_NUMBERS = frozenset("net total gross adjusted gaap non and per for the from company consolidated quarter third second first fourth".split())
+#: Words that make a row another number's when the number's own name has none of them ("Operating income" for "net income").
+_RIVAL = re.compile(r"\b(costs?|expenses?|tax(?:es)?|deferred|operating|interest|other|dividends?|margins?|gross|basic)\b", re.I)
+_ADJUSTED = re.compile(r"\badjusted\b|\bnon-?\s?gaap\b", re.I)
+_GAAP = re.compile(r"(?<!non-)(?<!non)(?<!non )\bgaap\b", re.I)
 #: Pairs of figures tried in one row at most.
 PAIRS = 12
 
@@ -1569,7 +1577,8 @@ def _elsewhere(it: dict, prior: float | None, change: float | None, percent: boo
         label = src[f"R{n - 1}"][1] if not re.search("[a-z]{3}", row, re.I) and f"R{n - 1}" in src else ""
         for line in _SENTENCE.split(row) if re.search(r"[a-z]{3,} [a-z]{2,} [a-z]{2,}", row) else [row]:
             if len(own & _words(f"{label} {line}")) < min(2, len(own)) and not (
-                    "share" in own and re.search(r"\bdiluted\b|\bper (?:\w+ )?share\b", f"{label} {line}", re.I)):
+                    "share" in own and re.search(r"\bdiluted\b|\bper (?:\w+ )?share\b", f"{label} {line}", re.I)) or _anothers(
+                    it, f"{label} {line}"):
                 continue
             figures = {float(m[0].replace(",", "")) for m in _NUMBER.finditer(line)
                        if bool(re.match(r"\)?\s?(?:%|percent)", line[m.end():])) == ("%" in unit)}
@@ -1586,8 +1595,17 @@ def _elsewhere(it: dict, prior: float | None, change: float | None, percent: boo
                     above = " ".join(src[k][1] for m in range(n - 120, n) if (k := f"R{m}") in src)
                     got = _last_years(it["name"], math.copysign(x, value), then, "", line, call, _list_heading(f"R{n}", src), above)
                     if got is not None:
-                        return math.copysign(prior if prior is not None else round(then / scale, 6), got), x, then, f"R{n}", line
+                        return math.copysign(prior if prior is not None else round(then / scale, 6), got), x, then, f"R{n}", f"{label} {line}".strip()
     return None
+
+
+def _anothers(it: dict, row: str) -> bool:
+    """Whether the words of a ``row`` make it a neighbouring number's, or the same number on the other basis."""
+    own = {w.lower().rstrip("s") for w in _RIVAL.findall(it["name"])}
+    if any(w.lower().rstrip("s") not in own for w in _RIVAL.findall(row)):
+        return True
+    return bool(_ADJUSTED.search(row) and not _ADJUSTED.search(f"{it['name']} {it['quote']}")
+                or _ADJUSTED.search(it["name"]) and _GAAP.search(row) and not _ADJUSTED.search(row))
 
 
 def _works(worked: float, change: float) -> bool:
@@ -1607,7 +1625,7 @@ def _given_back(it: dict, told: tuple[float | None, float | None, str], call: Ca
             found := _elsewhere(it, prior, change, percent, call, src, rows)):
         return it
     then, x, x_then, at, line = found
-    out = {**it, "prior": then if prior is not None else None, "compared_at": at, "compared_quote": line[:300]}
+    out = {**it, "prior": then if prior is not None else None, "compared_at": at, "compared_quote": line if len(line) <= 300 else ""}
     if change and value > 0 and then > 0:
         points = 100 if re.search(r"\bbps?\b|basis", unit, re.I) else 1
         pairs, scale = ((value, then), (x, x_then)), x / value
@@ -2014,8 +2032,8 @@ def check(answer: dict | None, message: str) -> dict | None:
         kept = []
         items = [(i, _as_written(field, item, src) if field in ("guide", "key_numbers", "risks", "cause") else item)
                  for i, item in enumerate(answer.get(field) or [])]
-        if field == "risks":                                # one told by its quote takes a free place, never another's
-            items.sort(key=lambda x: x[1]["risk"] == x[1]["quote"])
+        retold = {i for i, item in items if field == "risks" and item["risk"] == item["quote"] != answer[field][i]["risk"]}
+        items.sort(key=lambda x: x[0] in retold)            # one told by its quote takes a free place, never another's
         for i, item in items:
             told = (item["prior"], item["change"], item["change_unit"]) if field == "key_numbers" else None
             if field == "key_numbers":      # a comparison the model worked out goes; the level still stands
@@ -2032,7 +2050,7 @@ def check(answer: dict | None, message: str) -> dict | None:
                 since, item = item.get("since"), {k: v for k, v in item.items() if k != "since"}
                 if _KNOWN.search(item["quote"]) or not since and _GOES_ON.search(item["quote"]):
                     item["new"] = False
-                if not why and item["risk"] == item["quote"] and any(k["quote"] == item["quote"] for k in kept):
+                if not why and i in retold and any(k["quote"] == item["quote"] for k in kept):
                     why = "told already"
             if not why and field == "key_numbers":
                 why = _mark_number(item, when, src)
