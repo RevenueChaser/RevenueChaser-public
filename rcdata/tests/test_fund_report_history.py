@@ -381,6 +381,17 @@ def test_a_release_on_two_quarters_compustat_days_stays_with_the_later_one():
         (date(2026, 4, 6), wrds_fund.FUNDQ.name), (date(2026, 4, 6), "sec/filings")]
 
 
+def test_compustats_day_is_served_where_the_nearest_release_is_another_quarters():
+    """#3418, the shape of CODI and RILY live: two late 10-Qs, the June one with a release in December, September's own
+    release after the next quarter's end. An older release in between is not September's either."""
+    con = _con([("012141", "2025-06-30", "2025-12-15"), ("012141", "2025-09-30", "2026-01-14"),
+                ("012141", "2025-12-31", "2026-03-31")], [])
+    for day in ("2025-11-06", "2025-12-15", "2026-01-14", "2026-03-31"):
+        _release(con, MSFT, day, day)
+    tables._report_history(con)
+    assert dict((r[1], r[2]) for r in _served(con))[date(2025, 9, 30)] == date(2026, 1, 14)
+
+
 def test_a_quarter_compustat_dates_a_day_past_the_window_keeps_its_release():
     """#3418, GBC live: the release 120 days after the quarter's end, Compustat's day for it, and for the quarter before,
     one day later and so past ``SEC_REPORT_DAYS``."""
