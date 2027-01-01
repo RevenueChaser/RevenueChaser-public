@@ -74,9 +74,10 @@
 .rc-chip-value { color: var(--bright); }
 /* A toned chip's words carry its tone, so pass and fail are told apart at a glance (VD7). */
 .rc-chip:is([data-tone='pos'], [data-tone='neg'], [data-tone='amber'], [data-tone='sky']) > .rc-chip-label { color: inherit; }
-.rc-chip[data-tone='pos'] { background: var(--pos-soft); color: var(--pos); }
+/* A little of the bright ink: the green alone reads 4.4, the amber 4.1 on the page's own light ground (AA asks 4.5). */
+.rc-chip[data-tone='pos'] { background: var(--pos-soft); color: color-mix(in srgb, var(--pos) 85%, var(--bright)); }
 .rc-chip[data-tone='neg'] { background: var(--neg-soft); color: var(--neg); }
-.rc-chip[data-tone='amber'] { background: var(--amber-soft); color: var(--amber); }
+.rc-chip[data-tone='amber'] { background: var(--amber-soft); color: color-mix(in srgb, var(--amber) 75%, var(--bright)); }
 .rc-chip[data-tone='sky'] { background: var(--accent-soft); color: var(--sky); }
 
 .rc-badge {
@@ -169,6 +170,8 @@
   background: var(--scrim);
   z-index: 40;
 }
+/* A sticky rail ranks its dialog among its own children only: while one is open the rail takes the dialog's level (#3413). */
+.rc-detail-rail:has(.rc-scrim) { z-index: 40; }
 .rc-dialog {
   width: min(520px, calc(100% - var(--sp-6)));
   padding: var(--sp-4);
@@ -214,7 +217,7 @@
 .rc-sheet-row[data-new='true'] { color: var(--accent); }
 .rc-sheet-tick { flex: 0 0 var(--sp-4); color: var(--accent); }
 .rc-sheet-row[aria-disabled='true'] { color: var(--muted); cursor: progress; }
-.rc-sheet-group { margin: var(--sp-2) 0 0; padding: 0 var(--sp-2); color: var(--muted); font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+.rc-sheet-group { margin: var(--sp-2) 0 0; padding: 0 var(--sp-2); color: var(--bright); font-size: var(--fs-sm); font-weight: 600; }
 .rc-sheet-empty { margin: 0; padding: var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
 .rc-sheet-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rc-sheet-count { color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
@@ -248,7 +251,7 @@
   font-size: var(--fs-xs);
   cursor: pointer;
 }
-.rc-segment[aria-pressed='true'] { background: var(--nav-on); color: var(--bright); }
+.rc-segment[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 /* A choice that cannot be pressed now keeps its place; its title says why. */
 .rc-segment[aria-disabled='true'] { opacity: .5; cursor: not-allowed; }
 
@@ -278,10 +281,8 @@
 .rc-panel-title {
   margin: 0;
   color: var(--bright);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-base);
   font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
 }
 .rc-panel-scope { color: var(--muted); font-weight: 400; }
 .rc-panel-spacer { flex: 1; }
@@ -323,8 +324,8 @@
   border: 1px solid var(--border);
   border-radius: var(--r-md);
 }
-.rc-tile-label { color: var(--muted); font-size: var(--fs-xs); letter-spacing: 0.08em; text-transform: uppercase; }
-.rc-tile-value { color: var(--bright); font-size: var(--fs-xl); line-height: 1.1; }
+.rc-tile-label { color: var(--muted); font-size: var(--fs-xs); }
+.rc-tile-value { color: var(--bright); font-size: var(--fs-lg); font-weight: 600; line-height: 1.2; }
 .rc-tile-comparison { color: var(--muted); font-size: var(--fs-xs); }
 .rc-tile[data-tone='warn'] { border-color: var(--amber); }
 .rc-tile[data-tone='warn'] .rc-tile-value { color: var(--amber); }
@@ -345,7 +346,7 @@
 .rc-judgement[data-tone='neg'] .rc-judgement-rule { background: var(--neg); }
 .rc-judgement[data-tone='amber'] .rc-judgement-rule { background: var(--amber); }
 .rc-judgement[data-tone='sky'] .rc-judgement-rule { background: var(--sky); }
-.rc-judgement-title { color: var(--muted); font-size: var(--fs-xs); letter-spacing: 0.08em; text-transform: uppercase; }
+.rc-judgement-title { color: var(--bright); font-size: var(--fs-base); font-weight: 600; }
 .rc-judgement-verdict { color: var(--bright); font-size: var(--fs-xl); line-height: 1.1; }
 .rc-judgement[data-tone='pos'] .rc-judgement-verdict { color: var(--pos); }
 .rc-judgement[data-tone='neg'] .rc-judgement-verdict { color: var(--neg); }
@@ -518,7 +519,11 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
    44 px sort target at every step. */
 .rc-tr { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; min-height: var(--row); }
 .rc-tr:hover:not(.rc-tr-head) { background: var(--hover-faint); }
+/* A thin line keeps the eye on a row across a wide table. An inset shadow takes no height, so a windowed row keeps its step. */
+.rc-tr:not(.rc-tr-head, .rc-tr-group) { box-shadow: inset 0 -1px 0 var(--grid); }
 .rc-tr[data-clickable='true'] { cursor: pointer; }
+/* The open name's row: the accent's bar on the card's ground, where every tone reads (4.5); a tinted ground took green under it. */
+.rc-tr[data-open='true'], .rc-tr[data-open='true']:hover { background: linear-gradient(90deg, var(--accent) 3px, var(--card) 3px); }
 /* The head stays on screen while the page scrolls the rows under it, on the background it sits on. */
 .rc-tr-head { position: sticky; top: 0; z-index: 1; min-height: var(--touch); background: var(--frame-bg); border-bottom: 1px solid var(--border); }
 .rc-panel .rc-tr-head { background: var(--card); }
@@ -529,9 +534,9 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 /* `contain`: a row that spans every track must not widen the tracks it spans (grid gives a spanning item's size to them). */
 .rc-tr-group { display: block; min-height: 0; background: var(--card-2); contain: inline-size; }
 .rc-tr-group:hover { background: var(--card-2); }
-.rc-group-cap { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: var(--sp-6); padding: 0 var(--sp-2); border: 0; background: none; color: var(--muted); font: inherit; font-size: var(--fs-xs); font-weight: 600; text-align: left; cursor: pointer; }
-.rc-group-cap:hover { color: var(--fg); }
-.rc-group-count { margin-left: var(--sp-1); font-weight: 400; }
+.rc-group-cap { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: var(--sp-6); padding: 0 var(--sp-2); border: 0; background: none; color: var(--bright); font: inherit; font-size: var(--fs-base); font-weight: 600; text-align: left; cursor: pointer; }
+.rc-group-cap:hover { color: var(--accent); }
+.rc-group-count { margin-left: var(--sp-1); color: var(--muted); font-size: var(--fs-xs); font-weight: 400; }
 .rc-td-group { display: flex; align-items: center; gap: var(--sp-1); padding-left: var(--sp-1); }
 .rc-td-group .rc-group-cap { width: auto; flex: 1 1 auto; }
 /* A hand-ordered row or header: where a dragged one would land is a line along its top. */
@@ -554,8 +559,11 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 .rc-td .rc-chip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .rc-row-cards { display: grid; gap: var(--sp-2); grid-template-columns: minmax(0, 1fr); }
 .rc-th-cell, .rc-th { display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; padding: var(--sp-1) var(--sp-2); }
+/* The table nests one in the other: padded once, so a head starts where its figures do. */
+.rc-table .rc-th-cell > .rc-th { padding: 0; }
 .rc-th[data-align='right'], .rc-th-cell[data-align='right'] { align-items: flex-end; }
 .rc-th[data-align='center'] { align-items: center; }
+.rc-th[data-align='left'] > .rc-th-label { text-align: left; }
 .rc-th-button, .rc-th-sub {
   display: inline-flex;
   align-items: center;
@@ -566,14 +574,13 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
   color: var(--muted);
   border: 0;
   font: inherit;
-  font-size: var(--fs-xs);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: var(--fs-sm);
+  font-weight: 500;
   cursor: pointer;
 }
-.rc-th-sub { min-height: var(--sp-4); text-transform: none; }
+.rc-th-sub { min-height: var(--sp-4); font-size: var(--fs-xs); font-weight: 400; }
 /* A header that does not sort (Period) reads like the sortable ones beside it (avo 10 Dec 2026). */
-.rc-th[data-rc='header-cell'] > .rc-th-label { color: var(--muted); font-size: var(--fs-xs); letter-spacing: 0.06em; text-transform: uppercase; }
+.rc-th[data-rc='header-cell'] > .rc-th-label { color: var(--muted); font-size: var(--fs-sm); font-weight: 500; }
 .rc-th-button:hover, .rc-th-sub:hover { color: var(--bright); }
 /* A header with no room for its words on one line takes two (VD7: "FCF MARG…"); one long word still ends in …. */
 .rc-th-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: center; line-height: 1.2; }
@@ -581,6 +588,8 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 .rc-th-cell, .rc-th { overflow: hidden; }
 .rc-th-button { max-width: 100%; min-width: 0; }
 .rc-th-caret { color: var(--accent); }
+/* An idle caret takes no gap: the head ends where its figures do. */
+.rc-th-caret:empty { display: none; }
 .rc-th-second { display: inline-flex; align-items: center; color: var(--muted); font-size: var(--fs-xs); }
 .rc-th-split { width: 1px; height: var(--sp-3); margin: 0 var(--sp-1); background: var(--border); }
 .rc-td {
@@ -607,6 +616,8 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 .rc-tr[data-muted='true'] .rc-td-figure { color: var(--muted); }
 /* `max-width`: a centred figure with no room ends in "…"; without it, it was clipped on both sides. */
 .rc-td-figure { max-width: 100%; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The name beside its tile is what a row is found by. */
+.rc-td:has(.rc-symbol-hit) + .rc-td .rc-td-figure { font-weight: 600; }
 .rc-td-code { color: var(--muted); }
 /* W16: a figure a board tones by its own value (the screener's negative FY0 EBIT margin). */
 .rc-td-tone[data-tone='neg'] { color: var(--neg); }
@@ -669,7 +680,7 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
   border-radius: var(--r-md);
 }
 .rc-row-card-head { display: flex; align-items: center; gap: var(--sp-2); }
-.rc-row-card-title { color: var(--bright); font-size: var(--fs-md); }
+.rc-row-card-title { color: var(--bright); font-size: var(--fs-md); font-weight: 600; }
 .rc-row-card-body { display: grid; gap: var(--sp-1); margin: 0; }
 .rc-row-card-line { display: flex; justify-content: space-between; gap: var(--sp-3); font-size: var(--fs-sm); }
 .rc-row-card-line dt { color: var(--muted); }
@@ -708,7 +719,7 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 
 .rc-settings-rail { display: flex; flex-direction: column; gap: var(--sp-3); }
 .rc-settings-group { display: flex; flex-direction: column; }
-.rc-settings-group-name { margin: 0 0 var(--sp-1); color: var(--muted); font-size: var(--fs-xs); letter-spacing: 0.08em; text-transform: uppercase; }
+.rc-settings-group-name { margin: 0 0 var(--sp-1); color: var(--bright); font-size: var(--fs-sm); font-weight: 600; }
 .rc-settings-item {
   min-height: var(--touch);
   padding: 0 var(--sp-2);
@@ -777,6 +788,10 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 .rc-rules tr[data-rc='rule-row'] td:first-child { font-weight: 600; }
 .rc-rules tr[data-rc='subrule-row'] td:first-child { padding-left: var(--sp-5); }
 .rc-thresholds > summary { cursor: pointer; list-style: none; }
+.rc-thresholds > summary::-webkit-details-marker { display: none; }
+.rc-thresholds > summary::before { content: '\25B8'; color: var(--muted); }
+.rc-thresholds[open] > summary::before { content: '\25BE'; }
+.rc-thresholds:not([open]) > summary { border-bottom: 0; }
 
 /* Fundamentals' upper panels, compact (avo 10 Dec 2026: "more compact for upper panels, similar to Fincept"):
    the SCAN strip is one thin line, and the tabs, filters and search share one row of 28 px controls
@@ -795,13 +810,15 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 }
 .rc-scan-strip .rc-panel-tick { min-height: var(--sp-3); }
 .rc-scan-strip .rc-chip { min-height: 0; padding: 0 var(--sp-2); }
-.rc-scan-label { color: var(--muted); letter-spacing: 0.08em; text-transform: uppercase; }
+.rc-scan-label { color: var(--muted); }
 .rc-scan-value { color: var(--bright); font-weight: 600; font-variant-numeric: tabular-nums; }
-/* The note is the line's rightmost box, so its text is right-aligned (ui-design.md "Cell grid"). */
-.rc-scan-note { flex: 1 1 0; min-width: 0; margin-left: auto; color: var(--muted); text-align: right; }
+/* The note is the line's rightmost box, so its text is right-aligned (ui-design.md "Cell grid"). Beside an
+   open name it takes the next line when it has no room for the whole of it. */
+.rc-shell:has(.rc-detail-rail) .rc-scan-note { flex-basis: max-content; }
+.rc-scan-note { flex: 1 1 160px; min-width: 0; margin-left: auto; overflow: hidden; color: var(--muted); text-align: right; white-space: nowrap; text-overflow: ellipsis; }
 .rc-scan-note > summary { overflow: hidden; color: var(--amber); white-space: nowrap; text-overflow: ellipsis; cursor: pointer; list-style: none; }
 .rc-scan-note > summary::-webkit-details-marker { display: none; }
-.rc-scan-note[open] { flex-basis: 100%; text-align: left; }
+.rc-scan-note[open], .rc-shell:has(.rc-detail-rail) .rc-scan-note[open] { flex-basis: 100%; text-align: left; white-space: normal; }
 .rc-scan-note[open] > summary { white-space: normal; }
 /* Chart Setups (#68): the open tab's rule, its state and its example, one box of three cells. */
 .rc-setup {
@@ -820,7 +837,7 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 .rc-setup > p:nth-child(2) { text-align: center; }
 .rc-setup > p:nth-child(3) { text-align: right; }
 @media (max-width: 640px) { .rc-setup { grid-template-columns: minmax(0, 1fr); } .rc-setup > p:nth-child(n) { text-align: left; } }
-[data-rc="screener"] > .rc-filter-bar, [data-rc="screener"] > .rc-segmented { --touch: 28px; }
+[data-rc="screener"] > :is(.rc-filter-bar, .rc-segmented, .rc-button) { --touch: 28px; }
 .rc-filter-bar .rc-segmented { margin-right: var(--sp-2); }
 .rc-filter-search { display: inline-flex; flex: 1 1 110px; justify-content: flex-end; min-width: 0; }
 .rc-filter-search .rc-input { flex: 0 1 180px; min-width: 110px; }
@@ -849,7 +866,7 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 /* Thresholds (avo 11 Dec 2026: "daha compact", then "3 column"): one column per rule from 900 px. The profile bar is
    a filter bar of the list (class rc-filter-bar), so its controls are 28 px under contract 6 §5.1 exception 3. */
 .rc-threshold-bar { display: flex; flex-direction: row; flex-wrap: wrap; --touch: 28px; gap: var(--sp-2); align-items: center; margin-bottom: var(--sp-2); }
-.rc-threshold-bar .rc-input { flex: 0 1 200px; min-width: 120px; }
+.rc-threshold-bar .rc-input { flex: 0 1 240px; min-width: 120px; }
 /* Save for the scan (live-funnel PR 5): the board's own filters, the save line and the change history. */
 .rc-scan-settings { border-bottom: 1px solid var(--border); margin-bottom: var(--sp-2); font-size: var(--fs-sm); }
 .rc-scan-settings .rc-check { display: inline-flex; white-space: nowrap; align-items: center; gap: var(--sp-1); color: var(--muted); }
@@ -864,7 +881,7 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 .rc-sliders { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3) var(--sp-5); font-size: var(--fs-sm); }
 @media (min-width: 900px) { .rc-sliders { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .rc-slider-group { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
-.rc-slider-rule { margin: 0; color: var(--muted); font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+.rc-slider-rule { margin: 0; color: var(--bright); font-size: var(--fs-sm); font-weight: 600; }
 /* One slider: a 28 px line (label, value, count); a click opens the track under it (avo: "click to expand"). */
 .rc-slider > summary { list-style: none; }
 .rc-slider > summary::-webkit-details-marker { display: none; }
@@ -887,6 +904,26 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 /* The detail rail's labels: small, side by side. */
 .rc-rail-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); }
 .rc-rail-chips .rc-chip { min-height: 0; }
+/* The detail rail: a section's name stands over its lines, a rule reads mark, rule, figure. */
+.rc-rail-section { padding: var(--sp-3) 0; border-top: 1px solid var(--grid); font-size: var(--fs-sm); }
+.rc-rail-section:first-of-type { border-top: 0; }
+.rc-rail-section > p { margin: var(--sp-1) 0 0; }
+.rc-rail-section > .rc-chip { min-height: 0; margin: 0 var(--sp-1) var(--sp-1) 0; }
+.rc-rail-section input[type='range'] { width: 100%; min-height: 28px; margin: 0; accent-color: var(--accent); }
+.rc-rail-section .rc-button { --touch: 28px; min-height: 28px; align-self: flex-start; font-size: var(--fs-xs); }
+.rc-rail-title { margin: 0 0 var(--sp-2); color: var(--bright); font-size: var(--fs-base); font-weight: 600; }
+.rc-rail-item + .rc-rail-item { margin-top: var(--sp-3); }
+.rc-gate-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.rc-gate-name { color: var(--bright); font-weight: 600; }
+.rc-gate-score, .rc-rule-threshold { color: var(--muted); font-size: var(--fs-xs); }
+.rc-rule-line { display: grid; grid-template-columns: 1em minmax(0, 1fr) auto; column-gap: var(--sp-2); }
+.rc-rule-actual { color: var(--bright); font-variant-numeric: tabular-nums; text-align: right; }
+/* What a side list is, and the Rules tab's panels apart from each other. */
+[data-rc='turn-note'] { max-width: 100ch; margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; }
+[data-rc='rules-section'] { display: grid; gap: var(--sp-3); }
+.rc-about { color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; }
+.rc-about > summary { color: var(--fg); cursor: pointer; }
+.rc-about > :is(p, ul) { max-width: 80ch; }
 /* A table of sentences: every column reads from the left. */
 .rc-geo.rc-methodology :is(th, td) { text-align: left; vertical-align: top; }
 .rc-slider-count { color: var(--bright); font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }

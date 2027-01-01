@@ -2,7 +2,7 @@
  *
  * English, every string (contract §3). Turkish is only what Claude writes to avo, never what a screen shows.
  */
-import type { SortDirection, Value } from '../board/envelope';
+import type { FooterSpec, SortDirection, Value } from '../board/envelope';
 
 /** A currency is its symbol, not its code, and it is said once (contract §3). */
 export const CURRENCY_SYMBOLS: Record<string, string> = {
@@ -144,6 +144,34 @@ export function parseAsof(asof: string | null): number | null {
   return Number.isFinite(ms) ? ms : null;
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** Every ISO day in a sentence as a reader writes it: `filed 2026-11-03` is `filed 3 Nov 2026`, `04 Jan` is `4 Jan` and `02-06 Nov` `2-6 Nov`. A day
+ * inside a file name or a link is part of that name and stays. */
+export const plainDays = (text: string): string =>
+  text
+    .replace(/(?<![\w/=-])(\d{4})-(0[1-9]|1[0-2])-(\d{2})(?![\w-])/g, (_, y: string, m: string, d: string) => `${Number(d)} ${MONTHS[Number(m) - 1]} ${y}`)
+    .replace(/(?<![.\w])0(\d)(?=(?:[-–]\d{1,2})? (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b)/g, '$1');
+
+/** `RISK-ON` as `Risk-on`, `PASS` as `Pass`: a code word is drawn as a word. */
+export const codeWord = (code: string): string => (/^[A-Z][A-Z-]+$/.test(code) ? code.charAt(0) + code.slice(1).toLowerCase() : code);
+
+/** A whole answer with every sentence through `say`; the fields named in `keep` hold ids, not words, and stay. */
+export function wordsOf<T>(answer: T, keep: readonly string[], say: (text: string) => string = plainDays): T {
+  const walk = (v: unknown): unknown => {
+    if (typeof v === 'string') return say(v);
+    if (Array.isArray(v)) return typeof v[0] === 'number' ? v : v.map(walk);
+    if (v === null || typeof v !== 'object') return v;
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, keep.includes(k) ? x : walk(x)]));
+  };
+  return walk(answer) as T;
+}
+
+/** A run's own time as the status bar says it: `23 Dec 00:10` in Amsterdam, a bare day as `22 Dec 2026`, other words as they are. */
+export const asofWords = (asof: string): string => {
+  const ms = /^\d{4}-\d{2}-\d{2}T/.test(asof) ? parseAsof(asof) : null;
+  return ms === null ? plainDays(asof) : `${AMSTERDAM_DAY.format(ms)} ${amsterdamTime(ms)}`;
+};
+
 /** A data day with no clock time (`2026-12-10`): a daily close, a weekly print, a filing date. */
 export const DAY_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -163,13 +191,14 @@ export function asofText(asof: string | null, nowMs: number): string {
 }
 
 /** `source · as of 23:36 · 44m ago · build 1f2c9ab` — contract §7, in that exact order; a day-only as-of prints
- * `as of 10 Dec · 1d ago`. */
-export function footerLine(spec: { source: string; asof: string | null; nowMs: number; build: string }): string {
+ * `as of 10 Dec · 1d ago`, one nobody knows says so once. `dated` puts the day before
+ * a clock time too. */
+export function footerLine(spec: FooterSpec): string {
   const ms = parseAsof(spec.asof);
   return [
     spec.source,
-    `as of ${asofText(spec.asof, spec.nowMs)}`,
-    age(ms, spec.nowMs),
+    `as of ${spec.dated === true && spec.asof !== null ? asofWords(spec.asof) : asofText(spec.asof, spec.nowMs)}`,
+    ...(ms === null ? [] : [age(ms, spec.nowMs)]),
     spec.build,
   ].join(' · ');
 }

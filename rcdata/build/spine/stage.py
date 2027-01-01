@@ -97,22 +97,4 @@ def compare_live(con: duckdb.DuckDBPyConnection, select_new: str, table: str, co
                  where: str = "") -> tuple[int, int]:
     """``(added, removed)``: rows of ``select_new`` (over the build connection) against ``table`` of the live
     ``spine.duckdb`` on ``columns``, the live rows filtered by ``where``. No live file or table: all added."""
-    cols = ", ".join(f'"{c}"' for c in columns)
-    new_rows = int(con.execute(f"SELECT count(*) FROM ({select_new})").fetchone()[0])
-    from ... import serving
-    live = serving.live_path(KIND)
-    if not live.exists():
-        return new_rows, 0
-    con.execute(f"ATTACH {base.sql_path(live)} AS live_spine (READ_ONLY)")
-    try:
-        known = {r[0] for r in con.execute(
-            "SELECT table_name FROM duckdb_tables() WHERE database_name = 'live_spine'").fetchall()}
-        if table not in known:
-            return new_rows, 0
-        old = f'SELECT {cols} FROM live_spine."{table}"' + (f" WHERE {where}" if where else "")
-        new = f"SELECT {cols} FROM ({select_new})"
-        added = con.execute(f"SELECT count(*) FROM ({new} EXCEPT ALL {old})").fetchone()[0]
-        removed = con.execute(f"SELECT count(*) FROM ({old} EXCEPT ALL {new})").fetchone()[0]
-        return int(added), int(removed)
-    finally:
-        con.execute("DETACH live_spine")
+    return base.compare_with_live(con, KIND, table, columns, select_new, where)

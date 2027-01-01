@@ -12,7 +12,7 @@ from datetime import date, timedelta
 import pytest
 
 from revenuechaser.rcdata.build.prices import stage as prices_stage, wrds_history
-from revenuechaser.rcdata.build.spine import etf
+from revenuechaser.rcdata.build.spine import etf, my_universe
 
 PROVENANCE = {"source_as_of": date(2026, 11, 2), "fetched_at": 1.0, "run_id": "test"}
 
@@ -157,6 +157,64 @@ def test_shares_times_close_ignores_a_series_that_carried_the_ticker_long_ago_an
 def test_two_live_series_on_one_ticker_leave_the_larger_figure_and_a_dot_is_a_dash():
     put_secd(series("131855", "01", "BRK.B", 3, 1.0, cshoc=1e9) + series("222222", "02", "BRK.B", 3, 1.0, cshoc=1e6))
     assert etf.shares_x_close(["BRK-B"]) == {"BRK-B": (1e11, date(2026, 11, 2))}
+
+
+def _counted(tic: str, *newest_first: tuple[float, float]) -> list[dict]:
+    """One series' newest days as ``(share count in millions, close)``, 2 Nov 2026 first."""
+    return [_row("131855", "01", date(2026, 11, 2) - timedelta(days=i), tic, close, 1000.0, cshoc=m * 1e6)
+            for i, (m, close) in enumerate(newest_first)]
+
+
+COUNTS = (
+    ([(4, 33), (2, 33), (2, 33), (2, 33), (2, 33)], 66e6),       # PBJA on 22 Dec 2026: the first doubled day
+    ([(4, 33), (4, 33), (2, 33), (2, 33), (2, 33)], 66e6),       # ... on 23 Dec: the second
+    ([(2, 33), (4, 33), (4, 33), (2, 33), (2, 33)], 66e6),       # ... on 24 Dec, corrected: today's count at once
+    ([(4, 33), (4, 33), (4, 33), (2, 33), (2, 33)], 132e6),      # a creation that stays: used from its third session
+    ([(1, 33), (4, 33), (4, 33), (4, 33), (4, 33)], 132e6),      # a count that falls away waits as well
+    ([(2.9, 33), (2, 33), (2, 33), (2, 33), (2, 33)], 95.7e6),   # under 1.5 times: a day's creations
+    ([(4, 16.5), (2, 33), (2, 33), (2, 33), (2, 33)], 66e6),     # a 2-for-1 split: count doubles, size does not
+    ([(4, 16.5), (4, 33), (2, 33), (2, 33), (2, 33)], 66e6),     # ... with the count a day before the price
+    ([(4, 16.5), (2, 16.5), (2, 33), (2, 33), (2, 33)], 66e6),   # ... with the price a day before the count
+    ([(4, 33)], 132e6),                                          # a first day has nothing to be compared with
+    ([(3.1, 33), (1, 33), (1, 33), (1, 33), (1, 33)], 33e6),     # small before, but the new count would let it in
+    ([(.39, 20), (.03, 20), (.03, 20), (.03, 20), (.03, 20)], 7.8e6),    # too small for either count to let it in
+    ([(.39, 20), (.03, 20), (.39, 20), (.03, 20), (.03, 20)], 7.8e6),    # ... swinging: never three sessions the same
+    ([(.03, 20), (.39, 20), (.39, 20), (.39, 20), (.39, 20)], 0.6e6))    # ... and down
+
+
+def test_a_share_count_that_jumps_waits_for_its_third_session():
+    """#3005: Compustat gave twice the shares of nine funds on 22 and 23 Dec 2026 and took them back on 24 Dec; five
+    entered ``my_universe`` on the doubled size. One test: the cases the rule must leave alone pass without it too."""
+    for days, aum in COUNTS:
+        put_secd(_counted("PBJA", *days))
+        assert etf.shares_x_close(["PBJA"]) == {"PBJA": (pytest.approx(aum), date(2026, 11, 2))}, days
+
+
+SHORT = (
+    ([(1, 33), (2, 33)], 66e6),                                  # halved on its second day: waits, as a double does
+    ([(4, 33), (2, 33)], 66e6),
+    ([(1, 33), (2, 33), (2, 33), (2, 33)], 66e6),                # four days: the first day of a jump ...
+    ([(4, 33), (2, 33), (2, 33), (2, 33)], 66e6),
+    ([(1, 33), (1, 33), (2, 33), (2, 33)], 66e6),                # ... and the second, down and up
+    ([(4, 33), (4, 33), (2, 33), (2, 33)], 66e6),
+    ([(1, 33), (1, 33), (1, 33), (2, 33)], 33e6),                # the third session: taken
+    ([(4, 33), (4, 33), (4, 33), (2, 33)], 132e6),
+    ([(2, 33), (4, 33), (4, 33), (4, 33), (2, 33)], 132e6),      # a three-session fault holds its correction back ...
+    ([(2, 33), (2, 33), (4, 33), (4, 33), (4, 33)], 132e6),
+    ([(2, 33), (2, 33), (2, 33), (4, 33), (4, 33)], 66e6))       # ... until the correction's own third session
+
+
+def test_a_fund_with_few_counts_believes_a_halved_count_no_sooner_than_a_doubled_one():
+    """#3137: of two or four counts the lower middle let a wrong half in at once while a wrong double waited. The last
+    three cases are the rule's known limit (``COUNT_JUMP``'s ``shortcut``), written down so that a change is seen."""
+    for days, aum in SHORT:
+        put_secd(_counted("PBJA", *days))
+        assert etf.shares_x_close(["PBJA"]) == {"PBJA": (pytest.approx(aum), date(2026, 11, 2))}, days
+
+
+def test_a_share_count_waits_wherever_it_could_decide_who_is_in_my_universe():
+    """Under ``COUNT_HOLD_USD`` a jump is taken at once, so it must not lie over the floor a member leaves at."""
+    assert etf.COUNT_HOLD_USD <= my_universe.load_rules().etf_aum_exit_floor
 
 
 def test_the_window_and_the_recency_rule_are_the_numbers_the_plan_names():

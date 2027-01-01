@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  boardOrder, canSort, columnsOf, detailIn, detailKey, isBoard, linesOf, money, moreText, newestSettled, olderPeriod, ordered, panelsOf, quarterLines, quarterOf, shares,
+  boardOrder, canSort, columnsOf, detailIn, detailKey, isBoard, isFixed, linesOf, money, moreText, newestSettled, olderPeriod, ordered, panelsOf, quarterLines, quarterOf, shares,
   staleText, statsOf, tableRow, type BoardData, type Detail, type Pack,
 } from './data';
 import sample from './sec13f.sample.json';
@@ -27,6 +27,19 @@ describe('the rows', () => {
   it('of a run from before this screen are not read as a board', () => {
     expect(isBoard(data)).toBe(true);
     for (const old of [null, {}, { rows: [], updated: 'x' }, { head: {} }]) expect(isBoard(old)).toBe(false);
+  });
+});
+
+describe('a number the build corrected (#3167)', () => {
+  it('is known by its column and its row; a run from before has none', () => {
+    const marked = (key: string) => lines.filter((l) => isFixed(l, key)).map((l) => l.ticker);
+    expect([marked('sh_2026-09-30'), marked('value'), marked('sh_2026-03-31'), marked('pct_out')]).toEqual([['BRIO'], ['BRIO'], ['DUNE'], []]);
+    expect(lines.some((l) => l.pack === (parts['ix-000'] as Pack) && isFixed(l, 'value'))).toBe(false);
+  });
+
+  it('has its lines in the opened row, and a row without one has an empty list', () => {
+    expect(full('BRIO').corrected?.map((c) => [c.title, c.rows.length])).toEqual([['Corrected lines, 2026 Q3', 3]]);
+    expect([full('KELP').corrected, full('CASK').corrected]).toEqual([[], []]);
   });
 });
 
@@ -95,7 +108,7 @@ describe('an opened row (OF5)', () => {
     expect(period).toBe('as of 2026 Q3');
     expect(stats.map((s) => `${s.label}: ${s.text}`)).toEqual([
       'Value ($): $3.14B', '% Out: 52.4%', 'Holders: 300', 'New/Exit: +7/−4', 'Breadth: 5.00% (+0.12)', 'Top10%: 41.2%', 'HHI: 612', 'Net flow: +7.80%', 'Streak: 5',
-      'Accel: -403.0pp', 'Price Δ: -34.4%', 'Short%: 6.4%', 'Insider buys 90d: $1.25M · 3 ✱',
+      'Accel: -403.0pp', 'Price Δ: +31.2%', 'Short%: 6.4%', 'Insider buys 90d: $1.25M · 3 ✱',
     ]);
     const note = Object.fromEntries(stats.map((s) => [s.key, s.note]));
     expect([note.value, note.netflow]).toEqual(['', '+39,000,000 shares']);

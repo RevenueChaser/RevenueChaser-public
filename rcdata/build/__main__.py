@@ -45,9 +45,9 @@
     --no-build                          the old name of --no-duckdb, kept so that a queued request and a runbook
                                         line keep working (#498). Deprecated; it does the same thing
 
-    attended [--dataset X]              drain the queued requests of the attended datasets (today only
-                                        ``delisted/serving``, which stays off the hourly pass by its own
-                                        declaration, #1219) and stop. The only runner that may take someone
+    attended [--dataset X]              drain the queued requests of the attended datasets
+                                        (``delisted/serving`` and ``thetadata/report_option_days``, off the hourly
+                                        pass by their own declaration, #1219, #2963) and stop. The only runner that may take someone
                                         else's request for one of them, so a Fetch press waits in the queue for
                                         this terminal instead of being refused; --dataset limits it to one of them
     --wait SECONDS                      how long to wait for the store's writer turn when a job lock is held or
@@ -77,7 +77,7 @@ import time
 from pathlib import Path
 
 from ...core import config, job_lock, rawstore
-from .. import ops, serving
+from .. import ops, serving, session_names
 from . import DATASETS, base, due
 
 POLL_S = 30.0
@@ -284,7 +284,8 @@ def _build_line(batch: list[dict], rows: list[dict], seconds: float) -> str | No
 
 def _run_queue(dataset: str | None, once: bool, *, skip=(), only=None, by=None,
                attended_ok: bool = False, fetch_only: bool = False, lock_fetch: bool = False,
-               or_by: str | None = None, reasons: list[str] | None = None, own_timer: bool = False) -> int:
+               or_by: str | None = None, reasons: list[str] | None = None, own_timer: bool = False,
+               ran_heavy: list[str] | None = None) -> int:
     """Drain the queue: one batch per turn, and **one heavy dataset per process** (#812).
 
     ``lock_fetch`` is the hourly ``--fetch-only`` pass, which holds no builder lock: each batch is run under one
@@ -300,11 +301,12 @@ def _run_queue(dataset: str | None, once: bool, *, skip=(), only=None, by=None,
     is heavy.
 
     ``own_timer`` is a kind's own daily build (``--build-only --kind``): ``base.run_batch`` then lets a whole build
-    of that kind run, which the hourly pass leaves for a person (#1413 P-A).
+    of that kind run, which the hourly pass leaves for a person (#1413 P-A). ``ran_heavy`` is an empty list this
+    drain puts the heavy datasets it ran in, for a caller that drains again.
     """
     worst = 0
     said = reasons if reasons is not None else []     # what the pass says it failed on (#1119)
-    ran_heavy: list[str] = []                   # the heavy datasets this process has run (#812)
+    ran_heavy = [] if ran_heavy is None else ran_heavy    # the heavy datasets this drain has run (#812)
     while True:
         # ``next_request`` takes skip or only, never both. A kind's own timer (``--kind``) claims with ``only``, so
         # the heavy datasets leave that list instead (#2273 item 20): the second heavy dataset of the kind waits for
@@ -389,6 +391,21 @@ def _run_queue(dataset: str | None, once: bool, *, skip=(), only=None, by=None,
             line = _build_line(batch, rows, time.monotonic() - started)
             if line:
                 print(line, flush=True)
+                session_names.after_build(registry[batch[0]["dataset"]].kind)       # #3168: never raises
+
+
+def _queue_due(reasons: list[str], **step) -> tuple[set[str], int]:
+    """``due.enqueue_due``, its lines printed: the datasets it queued, and 1 when one could not be asked."""
+    queued, failed = set(), 0
+    for name, why, rid, error in due.enqueue_due(**step):
+        print(f"{name}: {why}", file=sys.stderr, flush=True)
+        if error:
+            # The one reason that can fail the pass on its own, with every dataset run ok (#1119).
+            reasons.append(f"due {name}: {why}")
+            failed = 1
+        if rid:
+            queued.add(name)
+    return queued, failed
 
 
 #: How much of the summary line a failed pass prints. ``homeops/runs.py`` keeps a job's last line as its
@@ -645,12 +662,7 @@ def main(argv: list[str] | None = None) -> int:
             ops.enqueue(args.dataset, params or None, by="cli")
         due_failed = 0
         if not args.dataset:
-            for name, why, _, error in due.enqueue_due(stage=stage, kinds=kinds):
-                print(f"{name}: {why}", file=sys.stderr, flush=True)
-                if error:
-                    # The one reason that can fail the pass on its own, with every dataset run ok (#1119).
-                    reasons.append(f"due {name}: {why}")
-                due_failed = due_failed or int(error)
+            _, due_failed = _queue_due(reasons, stage=stage, kinds=kinds)
             # The prunes delete ops rows, so only the pass that checked the backup runs them (not --fetch-only).
             if not fetch_pass:
                 try:
@@ -680,11 +692,27 @@ def main(argv: list[str] | None = None) -> int:
         skip = () if kinds else skip
         # The storage fetch also takes the schedule's own requests (a full one from before the split included) and
         # stages them only; a person's full Fetch waits for the storage build (avo, 24 Nov 2026)
-        code = max(_run_queue(args.dataset, args.once, skip=skip, only=only, by=mine,
+        def drain(only=only, skip=skip, ran_heavy=None) -> int:
+            return _run_queue(args.dataset, args.once, skip=skip, only=only, by=mine,
                               fetch_only=fetch_only, lock_fetch=fetch_pass,
                               or_by=due.REQUESTED_BY if fetch_pass else None, reasons=reasons,
-                              own_timer=bool(kinds)),
-                   due_failed)
+                              own_timer=bool(kinds), ran_heavy=ran_heavy)
+        heavy_run: list[str] = []
+        code = max(drain(ran_heavy=heavy_run), due_failed)
+        if stage == "build" and not args.dataset:
+            # #3197: a fetch request still in the queue is drained here, after the due step had found nothing staged
+            # (sec/forms, 28 Dec 2026), so what this drain staged is asked for once more. The second drain takes
+            # only that, and after a heavy dataset no other heavy one: that waits for a fresh process (#812), also when
+            # a fetch beside this build staged it meanwhile.
+            wait = base.heavy_names() - set(heavy_run) if heavy_run else ()
+            try:
+                staged = {n: d for n, d in DATASETS.items() if (not kinds or d.kind in kinds) and n not in wait
+                          and due._staged(ops.read_latest_check(n))}
+            except ops.BUSY_ERRORS as e:                 # what was built stands; the next pass finds the stage
+                print(f"second look skipped, ops store busy: {e}", file=sys.stderr, flush=True)
+                staged = {}
+            again, failed = _queue_due(reasons, datasets=staged, stage=stage, kinds=kinds) if staged else (set(), 0)
+            code = max(code, failed, drain(sorted(again), ()) if again else 0)
         if code:
             _say_failed(reasons)
         return code

@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react';
 
 import type { ColumnSpec, PriceCell, Row, Tone, Value } from '../board/envelope';
 import { Chip, PriceStack, RangeBar } from '../components';
-import { isMissing, MISSING, signTone } from '../format/format';
+import { isMissing, MISSING, plainDays, signTone } from '../format/format';
 import type { Payload, ScreenKit } from './kit';
 import { DISCLAIMER, LOADING_TEXT, noDataText, provenance } from './scan';
 import { FunnelList, GateBlock, RailList, ScanStrip } from './ScanParts';
@@ -43,11 +43,11 @@ import {
 
 const GATE_TONE: Record<string, Tone> = { pass: 'pos', fail: 'neg' };
 
-/** A method's chip words, `M 7/8`; undefined on every other column. */
+/** A method's chip words, `7/8`; undefined on every other column. The column's heading names the method. */
 export function methodLabel(column: ColumnSpec, row: Row): string | undefined {
   if (!METHODS.some((k) => k === column.key)) return undefined;
   const score = row.cells[`score.${column.key}`] as Value;
-  return `${column.label} ${isMissing(score) ? MISSING : String(score)}`;
+  return isMissing(score) ? MISSING : String(score);
 }
 
 /** The table's own cells: the price stack, the bar from stop to target, the 1M change by its sign, the gate chips. */
@@ -119,7 +119,7 @@ export function SwingRail({ row, rules, head }: { row: Payload | null; rules: Pa
     'Themes and indexes': orNull([...strings(c.themes).slice(0, 3), ...strings(c.index)].map((t) => <Chip key={t} label={t} />)),
     Flags: orNull([
       ...marks.chips.map((f) => <Chip key={f.text} label={f.text} tone="amber" title={f.title} />),
-      ...(marks.holders === null ? [] : [<p key="13f" title={marks.holders.title}>{marks.holders.text}</p>]),
+      ...(marks.holders === null ? [] : [<p key="13f" title={plainDays(marks.holders.title)}>{marks.holders.text}</p>]),
     ]),
   };
   return <RailList titles={RAIL_SECTIONS} body={body} />;
@@ -133,7 +133,7 @@ export function SwingAbout({ head }: { head: Payload | null }) {
     <details className="rc-about" data-rc="about">
       <summary>About these figures</summary>
       <p>{SUB_LINE}</p>
-      {from !== null && <p>{from}</p>}
+      {from !== null && <p>{plainDays(from)}</p>}
       <p>{summaryProse(head)}</p>
       {head?.scan_line ? <p data-rc="scan-line">{String(head.scan_line)}</p> : null}
       <FunnelList steps={head?.funnel_steps} />

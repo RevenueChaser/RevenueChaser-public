@@ -40,7 +40,7 @@ TONES = {
 }
 #: Classes that say what an element is, not how it is meant.
 SHAPES = {"badge", "bd-A", "bd-B", "bd-C", "bd-I", "bd-L", "bd-W", "bd-LG", "bd-IM", "bd-bull", "bd-bear", "bd-neutral", "ticker", "num",
-          "tw-pct", "score-meter", "pips", "on", "hi", "mid", "lo", "spark", "spark-col", "spark-track", "spark-pct", "bm", "bmw", "bm-cut", "bm-run",
+          "tw-pct", "score-meter", "pips", "on", "hi", "mid", "lo", "spark", "spark-col", "spark-track", "spark-pct", "bm", "bmw", "bm-cut", "bm-nf", "bm-run",
           "bm-tag", "gex-track-wrap", "gex-cap", "gex-track", "gex-labels", "gex-lbl", "k", "strike", "m", "put", "magnet", "spot", "flip",
           "call"}
 
@@ -204,7 +204,7 @@ def _beats(td: Node) -> dict:
     if box is None:
         return _simple(td)
     run, tag = td.one(cls="bm-run"), td.one(cls="bm-tag")
-    chips = [_said(n, cut="bm-cut" in n.classes) for n in box.all(cls="bm")]
+    chips = [_said(n, cut="bm-cut" in n.classes, nofile="bm-nf" in n.classes) for n in box.all(cls="bm")]
     return {"t": " ".join(c["t"] for c in chips), "tip": box.get("title"), "chips": chips, "sub": run.text() if run else "", "tag": tag.text()}
 
 
@@ -352,7 +352,7 @@ def _revenue(v) -> str:
 def _tiles(d: dict) -> list[dict]:
     """``renderDecision``: the three cards."""
     act, bias, conf = d["action"] or "—", d["bias"] or "—", d["confidence"]
-    act_tone = ("pos" if act.startswith(("OPTIONS_BULL", "SHARES_BULL")) else "neg" if act.startswith(("OPTIONS_BEAR", "SHARES_BEAR"))
+    act_tone = ("pos" if act.startswith("TRADE_BULL") else "neg" if act.startswith("TRADE_BEAR")
                 else "amber" if act.startswith("WATCH") else "muted")
     bias_tone = "pos" if bias.startswith("BULL") else "neg" if bias.startswith("BEAR") else "muted"
     grade = {"value": "N/A", "tone": "muted", "note": "—"}
@@ -400,10 +400,10 @@ def _rules(d: dict) -> list[dict]:
 
 
 def _radar(d: dict) -> list[dict]:
-    """``renderRuleWeb``: an axis per rule that returned data, -1 to +1. R5 is a tag and R6 a warning: they stand at 0."""
+    """``renderRuleWeb``: an axis per rule that returned data, -1 to +1. R5 is a tag and R6 a warning: they stand at 0. R4 has no score."""
     by = {r["r"]: r for r in d["rules"] if not r["no_data"]}
     axes = []
-    for key in ("R2", "R3", "R4", "R5", "R6", "R7", "R8"):
+    for key in ("R2", "R3", "R5", "R6", "R7", "R8"):
         if key in by:
             score = by[key]["score"] or 0
             axes.append({"label": f"{key} {'tag' if key == 'R5' else _signed(score)}", "v": 0 if key in ("R5", "R6") else max(-1, min(1, score / 100))})
@@ -525,12 +525,12 @@ def read_page(html: str) -> dict:
             for row in section["rows"]:
                 row["card"] = _card(decision[row["ticker"]], detail.get(row["ticker"]) or [])
         about = helped.one(cls="body").text()
-        no_card = board.by_id("er-empty")
+        no_card, sync = board.by_id("er-empty"), head.one(cls="sync")
         views = _block(html, "const VIEWS = ")
         folds = [_fold(box) for box in board.kids if isinstance(box, Node) and box.tag == "details" and "names-closed" not in box.classes]
         return {
             "state": "page" if sections else "empty", "message": no_card.text() if no_card else "", "hint": "",
-            "sub": head.one(cls="sub").text(), "last_sync": head.one(cls="sync").text(), "asof": _asof(head.one(cls="sync").text()),
+            "sub": head.one(cls="sub").text(), "last_sync": sync.text(), "asof": sync.get("data-asof") or _asof(sync.text()),
             "notices": _notices(root),
             "help": about.split(FETCH_WORDS)[0] + REFRESH_WORDS,
             "gates": next((_toned_lines(box) for box in board.kids if isinstance(box, Node) and "formula" in box.classes and box is not no_card), []),

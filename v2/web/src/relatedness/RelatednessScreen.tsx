@@ -293,7 +293,7 @@ export default function RelatednessScreen() {
         {health !== null && <Notice tone="amber">{health}</Notice>}
         {env !== null && head === null && (
           <Notice tone="amber">
-            {stored === null ? 'The totals of this run are not stored. Press REFRESH to write them.' : 'The totals of this run did not load. Reload the page.'}
+            {stored === null ? 'The totals of this run are not stored. Press Refresh to write them.' : 'The totals of this run did not load. Reload the page.'}
           </Notice>
         )}
         {head && (
@@ -379,7 +379,7 @@ export default function RelatednessScreen() {
         )}
         {env !== null && (
           <p className="rc-panel-footer" data-rc="panel-footer">
-            {footerLine({ source: 'SEC annual reports · Relatedness job', asof: env.data_asof, nowMs, build })}
+            {footerLine({ source: 'SEC annual reports · Relatedness job', asof: env.data_asof, nowMs, build, dated: true })}
           </p>
         )}
       </div>

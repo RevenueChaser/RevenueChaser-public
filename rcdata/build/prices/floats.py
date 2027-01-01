@@ -18,7 +18,10 @@ part-0.parquet`` keyed on the ticker. ``_lookup`` is the one function that talks
 **``tradingview/float``** asks TradingView's public stock scanner (``TV_URL``, no key) once a run for every US listing
 and keeps the asked names (``asked``): the main float. It replaced Unusual Whales' ``total_float`` (#1473, avo 23 Nov
 2026). A ticker on two venues keeps the row that is not OTC. Raw: ``raw/tradingview/float/<as_of>.json.gz``. Parquet:
-``parquet/tradingview/float/date=<as_of>/part-0.parquet`` keyed on the ticker.
+``parquet/tradingview/float/date=<as_of>/part-0.parquet`` keyed on the ticker. A second request brings the EPS estimate
+of the quarter a company reports next (#3290), once the float is stored: ``raw/tradingview/estimates/<as_of>.json.gz`` and
+``parquet/tradingview/estimates/date=<as_of>/part-0.parquet``. No build reads it, the source test (``app/source_test``) holds
+Alpha Vantage's and Yahoo's one feed against it. Whatever goes wrong with it is a note: it never fails the float's run.
 """
 from __future__ import annotations
 
@@ -26,7 +29,7 @@ import hashlib
 import logging
 import math
 import re
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import duckdb
@@ -39,6 +42,7 @@ YAHOO = "yfinance/float"
 TV = "tradingview/float"
 TV_URL = "https://scanner.tradingview.com/america/scan"
 TV_COLUMNS = ("name", "float_shares_outstanding", "total_shares_outstanding", "exchange", "type")
+TV_ESTIMATE_COLUMNS = ("earnings_per_share_forecast_next_fq", "earnings_release_next_date", "fiscal_period_end_fq", "fundamental_currency_code")
 TV_RANGE = 25_000                 # every US listing in one answer (20,390 rows on 23 Nov 2026)
 BATCH = 50
 FIELDS = ("floatShares", "sharesOutstanding", "impliedSharesOutstanding", "quoteType", "currency", "exchange")
@@ -51,6 +55,10 @@ YAHOO_SCHEMA = [("ticker", "TEXT"), ("cik", "TEXT"), ("security_id", "TEXT"), ("
 TV_SCHEMA = [("ticker", "TEXT"), ("cik", "TEXT"), ("security_id", "TEXT"), ("tv_symbol", "TEXT"),
              ("float_shares", "DOUBLE"), ("total_shares", "DOUBLE"), ("exchange", "TEXT"), ("type", "TEXT"),
              ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
+# ``last_period_end``: the quarter reported last, so the estimate is of the one after it.
+TV_ESTIMATE_SCHEMA = [("ticker", "TEXT"), ("cik", "TEXT"), ("eps_estimate", "DOUBLE"), ("currency", "TEXT"),
+                      ("last_period_end", "DATE"), ("next_report_date", "DATE"), ("source_as_of", "DATE"),
+                      ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
 
 
 class _Logged(logging.Handler):
@@ -78,7 +86,10 @@ def heard(ask):
     finally:
         log.removeHandler(seen)
     refused = [m for m in seen.messages if STOP.search(m) and "continuing without crumb" not in m]
-    return answer, refused[-1][:300] if refused else None
+    if not refused:
+        return answer, None
+    # The 300 characters that hold what ``STOP`` found: the caller's stop rule reads this text again (#2717).
+    return answer, refused[-1][max(0, STOP.search(refused[-1]).start() - 200):][:300]
 
 
 def _lookup(ticker: str) -> dict:
@@ -258,6 +269,14 @@ class YahooFloat:
         return _float_check(ctx, con, YAHOO, "stg_yahoo_float", "float_shares", self.default_as_of())
 
 
+def _utc_day(stamp) -> date | None:
+    """The day of TradingView's epoch seconds, which are UTC."""
+    try:
+        return datetime.fromtimestamp(stamp, timezone.utc).date() if stamp else None
+    except (TypeError, ValueError, OverflowError, OSError):     # a check's column must not fail the float's run
+        return None
+
+
 class TradingViewFloat:
     name = TV
     kind = KIND
@@ -309,8 +328,35 @@ class TradingViewFloat:
                        "type": d.get("type")}
         if not rows:
             raise base.SourceError(f"tradingview scan answered none of the {len(names)} names asked")
-        return [base.write_raw_json(path, {"as_of": as_of.isoformat(), "rows": rows, "status": "ok",
-                                           "fetched_at": calendar._now().timestamp(), "run_id": ctx.run_id})]
+        raw = base.write_raw_json(path, {"as_of": as_of.isoformat(), "rows": rows, "status": "ok",
+                                         "fetched_at": calendar._now().timestamp(), "run_id": ctx.run_id})
+        self.to_parquet_all(ctx, [raw])            # the float stands, raw and typed, before the check's numbers are asked:
+        self._estimates(ctx, body, as_of, path.name, rows)      # a pause or a kill in there costs the estimates alone
+        return [raw]
+
+    def _estimates(self, ctx: base.RunContext, body: dict, as_of: date, file: str, floats: dict[str, dict]) -> None:
+        """The next quarter's EPS estimate of the listings in ``floats``, asked, kept and typed on its own; a failure is a note."""
+        try:
+            symbols = {e["tv_symbol"]: t for t, e in floats.items()}
+            answer = base.http_post(ctx, "tradingview", TV_URL, json={**body, "columns": list(TV_ESTIMATE_COLUMNS)}).json()
+            kept = {t: dict(zip(TV_ESTIMATE_COLUMNS, item.get("d") or []))
+                    for item in answer["data"] if (t := symbols.get(item.get("s"))) is not None}
+            now = calendar._now().timestamp()
+            base.write_raw_json(base.raw_root() / "tradingview" / "estimates" / file,
+                                {"as_of": as_of.isoformat(), "rows": kept, "fetched_at": now, "run_id": ctx.run_id})
+            rows = []
+            for t, d in sorted(kept.items()):
+                eps, currency = _num(d.get("earnings_per_share_forecast_next_fq")), d.get("fundamental_currency_code")
+                if eps is not None:
+                    rows.append({"ticker": t, "cik": floats[t].get("cik"), "eps_estimate": eps, "currency": currency,
+                                 "last_period_end": _utc_day(d.get("fiscal_period_end_fq")),
+                                 "next_report_date": _utc_day(d.get("earnings_release_next_date")),
+                                 "source_as_of": as_of, "fetched_at": now, "run_id": ctx.run_id})
+            if rows:
+                base.upsert_partition(rows, TV_ESTIMATE_SCHEMA, ["ticker"], base.parquet_root() / "tradingview" / "estimates"
+                                      / f"date={as_of}" / "part-0.parquet")
+        except Exception as exc:  # noqa: BLE001 - a check's numbers must not cost the boards their float
+            ctx.notes.append(f"tradingview estimates of {as_of} not stored: {type(exc).__name__}")
 
     def backfill(self, ctx: base.RunContext, start, end: date) -> None:
         self.to_parquet_all(ctx, self.fetch(ctx, end))

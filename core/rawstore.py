@@ -1636,6 +1636,61 @@ MANIFEST: dict[str, dict] = {
 }
 
 
+#: What every row of a board's record says of its company and its run (#3019, ``core/board_record.py``).
+_RECORD_STAMP = ("security_id TEXT", "cik TEXT", "code_commit TEXT", "builds JSON", "run_id TEXT", "recorded_at DOUBLE")
+
+
+def _daily_record_of(scores: str) -> dict:
+    """The entry of a board's daily record (#3019): the columns of its score table, one row a name and session, plus what
+    they came from. Read off the score table's entry, so a new score column is recorded from its first day. Additive (no
+    schema bump; the ``forecast_outcomes`` precedent). The writer is ``core/board_record.py``."""
+    spec = MANIFEST[scores]
+    return {
+        "db": spec["db"], "history": True, "history_mode": "session_snapshot", "key": ["session_date", "ticker"],
+        "columns": ["session_date DATE", *(c.replace(" PRIMARY KEY", "") for c in spec["columns"]),
+                    "rule_version TEXT", *_RECORD_STAMP, "PRIMARY KEY (session_date, ticker)"],
+        "kind": "tabular", "write": "append", "sources": [],
+    }
+
+
+MANIFEST.update(swing_record=_daily_record_of("swing_scores"), fundamentals_record=_daily_record_of("fundamentals_scores"),
+                ag_record=_daily_record_of("ticker_scores"))
+
+# The three boards that record in another shape (#3019). Additive too, append-only and first write wins.
+MANIFEST.update(
+    # The companies Chart Setups listed on a session, a row a setup, with the figures its rules read. The board has no file
+    # of its own. A name without a row had no match, or no bar of the session. Writer: ``module_chart_setups/record.py``.
+    chart_setups_record={
+        "db": "forecast", "history": True, "history_mode": "session_snapshot", "key": ["session_date", "setup", "ticker"],
+        "columns": ["session_date DATE", "setup TEXT", "ticker TEXT", "name TEXT", "sector TEXT", "industry TEXT",
+                    "market_cap DOUBLE", "merger_filed DATE", "price DOUBLE", "r1 DOUBLE", "r5 DOUBLE", "gap DOUBLE",
+                    "volx DOUBLE", "traded DOUBLE", "sqz DOUBLE", "stack DOUBLE", "le200 DOUBLE", "e200p DOUBLE",
+                    "over200 DOUBLE", "over21 DOUBLE", "in_range DOUBLE", "r60_before DOUBLE", "atr14 DOUBLE",
+                    "high252 DOUBLE", "rule_version TEXT", *_RECORD_STAMP, "PRIMARY KEY (session_date, setup, ticker)"],
+        "kind": "tabular", "write": "append", "sources": [],
+    },
+    # Every change of a stored ``chain_mentions`` link; ``change`` is first (it stood when the record began), added, changed or
+    # removed. The links of a moment are the newest row of each key up to it, without the removed ones; the board shows fewer.
+    # Writer: ``module_value_chain/record.py``.
+    value_chain_record={
+        "db": "value_chain", "history": True, "history_mode": "change_history",
+        "key": ["src", "counterparty", "relation", "recorded_at"],
+        "columns": ["src TEXT", "counterparty TEXT", "relation TEXT", "change TEXT", "dst_name TEXT", "dst_ticker TEXT",
+                    "snippet TEXT", "filed TEXT", "share_pct DOUBLE", "source TEXT", "accession TEXT", *_RECORD_STAMP,
+                    "PRIMARY KEY (src, counterparty, relation, recorded_at)"],
+        "kind": "tabular", "write": "append", "sources": [],
+    },
+    # Every company's peers and scores, one row a company, of each run that changed any. ``peers`` is one cell because a row a
+    # pair needs a key of its own: about 15 MB a week against 2.6 (measured 29 Dec 2026, 5,000 made-up companies).
+    # Writer: ``module_relatedness/record.py``.
+    relatedness_record={
+        "db": "relatedness", "history": True, "history_mode": "change_history", "key": ["ticker", "recorded_at"],
+        "columns": ["ticker TEXT", "peers JSON", "rule_version TEXT", *_RECORD_STAMP, "PRIMARY KEY (ticker, recorded_at)"],
+        "kind": "tabular", "write": "append", "sources": [],
+    },
+)
+
+
 def table_names() -> list[str]:
     return sorted(MANIFEST)
 

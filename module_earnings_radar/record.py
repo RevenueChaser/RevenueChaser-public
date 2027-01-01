@@ -17,15 +17,15 @@ from __future__ import annotations
 
 import json
 import logging
-import subprocess
 import threading
 import time
 from datetime import date, timedelta
 
 from revenuechaser.core import calendar, config, ledger, rawstore
+from revenuechaser.core.board_record import builds, commit
 from revenuechaser.module_earnings_radar import composite, financials
 from revenuechaser.module_earnings_radar.pipeline import option_premium
-from revenuechaser.rcdata import read, serving
+from revenuechaser.rcdata import read
 
 logger = logging.getLogger(__name__)
 
@@ -50,8 +50,8 @@ SHOWN = ("name", "sector", "cluster", "report_time_label", "day_state", "day_not
          "rotation_quadrant", "rotation_basis", "past_1d", "past_1w", "past_2w", "return_4w", "return_since_er", "earn_days",
          "earn_m1_pct", "earn_m2_pct", "earn_m3_pct", "earn_m4_pct", "beat_history", "insider_buys", "agh_points", "agh_accel",
          "agh_owners", "agh_dilution")
-#: Of the calendar's row: where the report's day came from.
-CALENDAR = ("source", "calendar_date", "report_time", "filed_form", "results_date", "street_mean_est")
+#: Of the calendar's row: where the report's day came from, and the end of the period it names (#3314; absent before version 13).
+CALENDAR = ("source", "calendar_date", "report_time", "filed_form", "results_date", "street_mean_est", "awaited_period")
 
 _GATES = ("MIN_OPTION_VOLUME", "MIN_TOTAL_OI", "MIN_DOLLAR_OPTION_VOLUME", "MIN_EXPECTED_MOVE_PCT", "MAX_EXPECTED_MOVE_PCT",
           "WATCHLIST_BYPASS", "MAX_DEEP_CHECKS_PER_DAY")
@@ -127,7 +127,7 @@ def rows_of(card, base: dict, company: dict | None = None) -> list[dict]:
              for name, field in RESULTS.items()]
     event = packet.get("calendar_event") or {}
     shown = {**company, **{k: getattr(card, k) for k in SHOWN}, "option_premium": option_premium(packet.get("screener") or {}),
-             "calendar": {k: event.get(k) for k in CALENDAR}, "sources": days,
+             "calendar": {**{k: event.get(k) for k in CALENDAR}, "estimate_quarter_end": packet.get("estimate_quarter_end")}, "sources": days,
              "later_inputs": sorted(k for k, day in days.items() if day > base["forecast_date"].isoformat())}
     rows.append({**base, **empty, "component": "card", "score": None, "available": True, "metrics": _json(shown)})
     return rows
@@ -147,20 +147,6 @@ def companies(tickers) -> dict[str, dict]:
     ciks = asked("CIKs", lambda: {str(r["ticker"]).upper(): r for r in read.fundamental_companies(tickers)})
     return {t: {"security_id": securities.get(t), "cik": ciks.get(t, {}).get("cik"),
                 "statement_filed": ciks.get(t, {}).get("newest_filed")} for t in {*securities, *ciks}}
-
-
-def builds() -> dict[str, str | None]:
-    """The build of every market store that is live now."""
-    return {kind: (serving.live_stamp(kind) or {}).get("build_id") for kind in serving.KINDS}
-
-
-def commit() -> str:
-    """The commit of the code that ran, or "" outside a checkout."""
-    try:
-        return subprocess.run(["git", "-C", str(config.BASE_DIR), "rev-parse", "HEAD"], check=True, capture_output=True,
-                              text=True, timeout=10).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        return ""
 
 
 def stamp(session: date, run_id: str) -> dict:

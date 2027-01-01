@@ -48,7 +48,7 @@ export function BoardAlerts({ data, options, busy, names, askNames, onSave, onDe
       <td>{a.note || '—'}</td>
       <td data-end>
         <button type="button" className="rc-button" disabled={busy} aria-label={`Delete ${a.name}: ${a.ticker || 'any ticker'} ${a.words}`} onClick={() => onDelete(a.id)}>
-          DELETE
+          Delete
         </button>
       </td>
     </tr>
@@ -75,11 +75,11 @@ export function BoardAlerts({ data, options, busy, names, askNames, onSave, onDe
         {asksLevel && <input className="rc-input rc-al-points" aria-label="Points" placeholder="N" inputMode="numeric" value={level} onChange={(e) => setLevel(e.target.value)} />}
         <input className="rc-input rc-al-note" aria-label="Board alert note" placeholder="Note (optional)" maxLength={80} value={note} onChange={(e) => setNote(e.target.value)} />
         <button type="submit" className="rc-button" data-variant="primary" disabled={busy}>
-          SET ALERT
+          Set alert
         </button>
       </form>
       {data.boards.length === 0 ? (
-        <p>A message comes when a ticker newly meets the condition after a run of the board. The alert stays on until you delete it.</p>
+        <p>A message comes when a ticker newly meets the condition after a run of the board, and for insiders and Congress when a new filing is read. The alert stays on until you delete it.</p>
       ) : (
         <table className="rc-al-table rc-al-boards">
           <thead><tr><th>Board</th><th>Ticker</th><th>Condition</th><th>Now</th><th>Note</th><th data-end><span className="rc-visually-hidden">Actions</span></th></tr></thead>

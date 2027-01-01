@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,7 +19,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -82,30 +80,7 @@ private fun RcPanel(
 ) {
     val c = LocalRc.current
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(c.card)) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.width(3.dp).height(14.dp).background(c.accent))
-            Spacer(Modifier.width(8.dp))
-            Text(
-                title.uppercase(), color = c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.6.sp, maxLines = if (scope == null) 2 else 1, modifier = if (scope == null) Modifier.weight(1f) else Modifier,
-            )
-            if (scope != null) Text(
-                " · ${scope.uppercase()}", color = c.muted, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.6.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (count != null) {
-                Box(
-                    Modifier.clip(RoundedCornerShape(999.dp)).background(c.accentSoft)
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                ) {
-                    Text("$count", color = c.accent, fontSize = 11.sp, style = Tabular)
-                }
-            }
-        }
+        RcPanelHeader(title, scope, count)
         HorizontalDivider(color = c.border)
         content()
         HorizontalDivider(color = c.border)
@@ -172,7 +147,7 @@ private fun TileCard(tile: WTile, modifier: Modifier = Modifier) {
         )
         tile.sub?.let { sub ->
             Spacer(Modifier.height(2.dp))
-            Text(sub, color = if (tile.tone == 0) c.muted else toneColor(c, tile.tone), fontSize = 11.sp, style = Tabular,
+            Text(wholeDays(sub), color = if (tile.tone == 0) c.muted else toneColor(c, tile.tone), fontSize = 11.sp, style = Tabular,
                 maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
         tile.line?.let { points ->
@@ -189,7 +164,7 @@ private fun TileCard(tile: WTile, modifier: Modifier = Modifier) {
 /** One table row (36 dp): first column left, last right, the rest centred (contract §11). A row with a detail is
  * lower (28 dp) and carries it on a muted line under the figures, whole width, so a reason is never cut. */
 @Composable
-private fun TableRowView(row: WRow, cols: List<Col>, withSparkline: Boolean) {
+private fun TableRowView(row: WRow, cols: List<Col>, widths: List<Float>, withSparkline: Boolean) {
     val c = LocalRc.current
     Row(
         Modifier.fillMaxWidth().height(if (row.detail == null) 36.dp else 28.dp).padding(horizontal = 12.dp),
@@ -201,8 +176,7 @@ private fun TableRowView(row: WRow, cols: List<Col>, withSparkline: Boolean) {
                 i == cols.lastIndex -> Place.Right
                 else -> Place.Middle
             }
-            val weight = if (cols.size == 1) 1f else if (i == 0) 1.3f else 1f
-            Cell(weight, place) {
+            Cell(widths[i], place) {
                 // As the web: only a change (a percent cell) takes pos/neg; a level such as P/S or a price stays plain.
                 val tone = if (col.kind == "percent") row.tones[col.key] ?: 0 else 0
                 val color = if (tone != 0) toneColor(c, tone) else if (i == 0) c.bright else c.fg
@@ -223,9 +197,16 @@ private fun TableRowView(row: WRow, cols: List<Col>, withSparkline: Boolean) {
     }
 }
 
+/** Each column's share by its longest text, so "Market cap" and "28 Dec 2026" are whole; a text past 16 letters is cut before a figure is. */
+internal fun tableWidths(cols: List<Col>, rows: List<WRow>): List<Float> = cols.mapIndexed { i, col ->
+    val longest = maxOf(col.label.length * 0.9f, rows.maxOfOrNull { (it.cells[col.key] ?: DASH).length.toFloat() } ?: 0f)
+    longest.coerceIn(if (i == 0) 10f else 1f, 16f) + 2f
+}
+
 @Composable
 private fun TableView(body: WBody, withSparkline: Boolean) {
     val c = LocalRc.current
+    val widths = remember(body) { tableWidths(body.cols, body.rows) }
     Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().height(28.dp).padding(horizontal = 12.dp),
@@ -237,8 +218,7 @@ private fun TableView(body: WBody, withSparkline: Boolean) {
                     i == body.cols.lastIndex -> Place.Right
                     else -> Place.Middle
                 }
-                val weight = if (body.cols.size == 1) 1f else if (i == 0) 1.3f else 1f
-                Cell(weight, place) {
+                Cell(widths[i], place) {
                     Text(col.label, color = c.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -246,7 +226,7 @@ private fun TableView(body: WBody, withSparkline: Boolean) {
         }
         HorizontalDivider(color = c.border)
         body.rows.forEachIndexed { index, r ->
-            TableRowView(r, body.cols, withSparkline)
+            TableRowView(r, body.cols, widths, withSparkline)
             if (index < body.rows.lastIndex) HorizontalDivider(color = c.border)
         }
     }

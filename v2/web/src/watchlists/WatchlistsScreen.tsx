@@ -19,7 +19,7 @@ import { SuggestBox, type Suggestion } from '../components/suggest';
 import { useScreenViews, type ScreenState } from '../components/views';
 import { V2_BOARDS, nowFromSearch, openBoard, useSearch } from '../components/boards';
 import type { ColumnSpec, Row, Value } from '../board/envelope';
-import { MISSING } from '../format/format';
+import { MISSING, plainDays } from '../format/format';
 import { useWatchLists, WatchSheet } from '../screener/watch';
 import { cellText, columnsOf, countsLine, headings, listFrom, PROXY, rowsOf, toneOf, TREND_COLUMN, withNote, withTrend, type Board, type ListRef } from './data';
 import { WatchHelp } from './WatchHelp';
@@ -343,20 +343,47 @@ export default function WatchlistsScreen() {
       });
   }
 
+  /** The open list's board drawn again after a change. */
+  function draw(next: Board) {
+    gen.current += 1;
+    setLoaded({ status: 'ready', board: next });
+    // The 3M lines are on the first tab: they stay up while they are read again, so an edit does not blank or re-sort them.
+    setTabs(({ trend }): Record<string, TabState> => {
+      const old = valuesOf(trend);
+      return old === undefined ? {} : { trend: { status: 'stale', values: old } };
+    });
+  }
+
   /** A press, then the board drawn again from the payload it answers with; a refusal is said above the table. */
   function press(path: string, body: unknown) {
     if (board === null) return;
     save(path ? `${encodeURIComponent(listId)}/${path}` : encodeURIComponent(listId), body, (payload, here) => {
-      if (!here) return; // another list opened meanwhile: its board stays
-      gen.current += 1;
-      setLoaded({ status: 'ready', board: { ...board, payload } });
-      // The 3M lines are on the first tab: they stay up while they are read again, so an edit does not blank or re-sort them.
-      setTabs(({ trend }): Record<string, TabState> => {
-        const old = valuesOf(trend);
-        return old === undefined ? {} : { trend: { status: 'stale', values: old } };
-      });
+      if (here) draw({ ...board, payload }); // else another list opened meanwhile: its board stays
     });
   }
+
+  /** A press in the tile's menu changed the lists (#3379): the table and the picker are read again under it. */
+  function follow() {
+    if (board === null) return;
+    const g = gen.current;
+    const still = () => g === gen.current && saving.current === null; // a save on its way brings its own board
+    get(`${encodeURIComponent(listId)}/board`)
+      .then((body) => still() && draw(body as unknown as Board))
+      .catch((e: unknown) => still() && views.setNote(`The change is stored, but this table could not be read again: ${e instanceof Error ? e.message : String(e)}`));
+  }
+  const menu: typeof watch = {
+    ...watch,
+    toggle: async (...pressed) => {
+      const refused = await watch.toggle(...pressed);
+      if (refused === null) follow();
+      return refused;
+    },
+    create: async (...typed) => {
+      const made = await watch.create(...typed);
+      if (made) follow();
+      return made;
+    },
+  };
 
   function search(text: string) {
     setQuery(text);
@@ -451,8 +478,10 @@ export default function WatchlistsScreen() {
             layouts={views.layouts}
             onRefused={views.setNote}
             onAction={(action) => {
-              if (action === 'REFRESH') setReload((n) => n + 1);
-              else if (action === 'ADD') document.querySelector<HTMLInputElement>('[data-rc="wl-add"] input')?.focus();
+              if (action === 'REFRESH') {
+                setReload((n) => n + 1);
+                void watch.reload(); // the tile's menu shows the same lists
+              } else if (action === 'ADD') document.querySelector<HTMLInputElement>('[data-rc="wl-add"] input')?.focus();
               else views.onPress(action);
             }}
           />
@@ -476,11 +505,11 @@ export default function WatchlistsScreen() {
               No watch list yet.
             </Notice>
           ) : asked === OPTION_VIEW ? (
-            <Notice tone="neg" detail={`${loaded.detail}. Press REFRESH to try again; the other lists open as usual.`}>
+            <Notice tone="neg" detail={`${loaded.detail}. Press Refresh to try again; the other lists open as usual.`}>
               The option list could not be read right now.
             </Notice>
           ) : (
-            <Notice tone="neg" detail="Your lists are kept. Press REFRESH to try again.">
+            <Notice tone="neg" detail="Your lists are kept. Press Refresh to try again.">
               {`The watch list could not be read: ${loaded.detail}`}
             </Notice>
           ))}
@@ -502,7 +531,7 @@ export default function WatchlistsScreen() {
               <p className="rc-wl-desc">
                 {[data.list.description, counts].filter(Boolean).join(' · ')}
               </p>
-              <span className="rc-wl-stamp">{data.session ? `Prices as of ${data.session}` : 'No stored prices yet'}</span>
+              <span className="rc-wl-stamp">{data.session ? `Prices as of ${plainDays(data.session)}` : 'No stored prices yet'}</span>
               {!view && !jobList && (
                 <a className="rc-button rc-wl-export" href={`${PROXY}/${encodeURIComponent(listId)}/export.txt`} download>
                   Export
@@ -663,7 +692,7 @@ export default function WatchlistsScreen() {
         )}
         {ask !== null && <AskText ask={ask} onClose={() => setAsk(null)} />}
         {watchFor !== null && (
-          <WatchSheet key={watchFor} ticker={watchFor} watch={watch} onClose={() => setWatchFor(null)} />
+          <WatchSheet key={watchFor} ticker={watchFor} watch={menu} onClose={() => setWatchFor(null)} />
         )}
       </div>
     </Shell>

@@ -27,7 +27,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -136,6 +135,7 @@ fun EarningsScreen(
     // The sections pressed open or shut on this page.
     var pressed by remember(p) { mutableStateOf(emptyMap<Int, Boolean>()) }
     var aboutOpen by rememberSaveable { mutableStateOf(false) }
+    var gatesOpen by rememberSaveable { mutableStateOf(false) }
 
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Spacer(Modifier.height(0.dp)) }
@@ -158,10 +158,14 @@ fun EarningsScreen(
         item {
             CoPanel {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(p?.sub.orEmpty(), color = c.bright, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    RcTitle(if (p == null) "" else if (p.names.isEmpty()) p.sub else earnLead(p.names), Modifier.weight(1f))
                     RcButton(if (fetch.running == null) "Fetch…" else "Fetching…", { fetching = true }, enabled = fetch.running == null)
                 }
-                p?.gates?.forEach { Gate(it) }
+                if (p != null && p.names.isNotEmpty()) CoQuiet(earnUnderLead(p))
+                if (p?.gates.orEmpty().isNotEmpty()) {
+                    FoldLine("Limits and names", gatesOpen) { gatesOpen = !gatesOpen }
+                    if (gatesOpen) p?.gates?.forEach { Gate(it) }
+                }
             }
         }
         if (answer.message.isNotEmpty()) item { RcNotice(listOf(answer.message, answer.hint).filter { it.isNotEmpty() }.joinToString(" ")) }
@@ -187,9 +191,9 @@ fun EarningsScreen(
                 item(key = "s$i") {
                     // Only a section v1 folds is a press; the others stay as they are.
                     val fold = if (p.sections[i].closed) Modifier.clickable { pressed = pressed + (i to !closed) }.heightIn(min = 28.dp) else Modifier
-                    Row(fold.padding(horizontal = 4.dp)) {
+                    Row(fold.padding(horizontal = 4.dp).padding(top = 8.dp)) {
                         if (p.sections[i].closed) Text(if (closed) "▸ " else "▾ ", color = c.muted, fontSize = 14.sp, modifier = Modifier.alignByBaseline())
-                        Text(s.title, color = c.bright, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).alignByBaseline())
+                        RcTitle(s.title, Modifier.weight(1f).alignByBaseline())
                         Text("(${s.count})", color = c.muted, fontSize = 12.sp, style = Tabular, modifier = Modifier.alignByBaseline())
                     }
                 }
@@ -222,6 +226,13 @@ fun EarningsScreen(
         ModalBottomSheet(onDismissRequest = { watchFor = null }, containerColor = c.card) { RcWatchListSheet(ticker, lists, onTick) { watchFor = null } }
     }
 }
+
+/** A line that opens what stands under it. */
+@Composable
+private fun FoldLine(label: String, open: Boolean, onOpen: () -> Unit) = Text(
+    "${if (open) "▾" else "▸"}  $label", color = LocalRc.current.fg, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
+    modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp).semantics { stateDescription = if (open) "open" else "closed" }.clickable(role = Role.Button, onClick = onOpen).padding(vertical = 5.dp),
+)
 
 /** A line of v1's gates box: how many names came in, and why the others did not. */
 @Composable
@@ -259,12 +270,21 @@ private fun NameHead(n: ErName, onList: Boolean, onWatch: () -> Unit) = Row(vert
 private fun NameCard(p: ErPage, n: ErName, tab: String, onList: Boolean, onWatch: () -> Unit, onOpen: () -> Unit) = CoPanel(Modifier.clickable(onClickLabel = "Open ${n.ticker}", role = Role.Button, onClick = onOpen)) {
     NameHead(n, onList, onWatch)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        listOf("bias", "action").mapNotNull { n.cells[it] }.forEach { RcChip(it.text, tone = chipTone(it.tone)) }
+        n.cells["action"]?.let { CallWord(it) }
+        n.cells["bias"]?.let { Text(it.text, color = LocalRc.current.said(it.tone), fontSize = 13.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold) }
     }
     n.cells["action"]?.sub?.ifEmpty { null }?.let { CoQuiet(it) }
     val (drawn, plain) = remember(p, n, tab) { earnBody(p, tab).mapNotNull { col -> n.cells[col.id]?.let { col.label to it } }.partition { it.second.drawn } }
     plain.chunked(2).forEach { pair -> F13Columns(2, pair) { (label, cell) -> Labelled(label) { CellView(cell) } } }
     drawn.forEach { (label, cell) -> Labelled(label) { CellView(cell) } }
+}
+
+/** The call of a name; only a trade call is filled with colour. */
+@Composable
+private fun CallWord(cell: ErCell) {
+    val c = LocalRc.current
+    val filled = if (cell.call.isEmpty()) Modifier else Modifier.clip(RoundedCornerShape(4.dp)).background(c.said(cell.call)).padding(horizontal = 8.dp)
+    Text(cell.text, color = if (cell.call.isEmpty()) c.bright else c.card, fontSize = 13.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, modifier = filled)
 }
 
 @Composable
@@ -431,7 +451,7 @@ private fun Under(label: String, content: @Composable () -> Unit) {
 private fun Rule(r: ErRule) {
     val c = LocalRc.current
     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(r.rule, color = c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(26.dp))
+        Text(r.rule, color = c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(80.letters))
         Column(Modifier.weight(1f)) {
             Text(buildAnnotatedString {
                 if (r.tone.isNotEmpty()) withStyle(SpanStyle(color = c.of(r.tone))) { append(if (r.tone == "pos") "✓ " else "✗ ") }
@@ -449,16 +469,13 @@ private fun Rule(r: ErRule) {
 private fun Radar(axes: List<Pair<String, Double>>) {
     val c = LocalRc.current
     var open by rememberSaveable { mutableStateOf(false) }
-    Text(
-        "${if (open) "▾" else "▸"}  Show radar", color = c.fg, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp).semantics { stateDescription = if (open) "open" else "closed" }.clickable(role = Role.Button) { open = !open }.padding(vertical = 5.dp),
-    )
+    FoldLine("Show radar", open) { open = !open }
     if (!open) return
     if (axes.isEmpty()) return CoQuiet("no rule data")
     val ink = rememberTextMeasurer(cacheSize = 32)
     Canvas(Modifier.fillMaxWidth().height(220.dp).semantics { contentDescription = axes.joinToString { it.first } }) {
         val middle = Offset(size.width / 2, size.height / 2)
-        val far = 76.dp.toPx()
+        val far = 66.dp.toPx()
         fun at(i: Int, v: Double): Offset {
             val angle = -PI / 2 + i * 2 * PI / axes.size
             return middle + Offset((far * (0.5 + 0.5 * v) * cos(angle)).toFloat(), (far * (0.5 + 0.5 * v) * sin(angle)).toFloat())
@@ -486,19 +503,20 @@ private fun Charts(card: ErCard, window: Int) {
     val figures = card.figures["$window"] ?: return CoQuiet("No completed earnings history.")
     val quarters = remember(card, window) { card.quarters.takeLast(window) }
     if (figures.revenue.isEmpty()) {
-        SheetTitle("Revenue ($)")
+        ChartTitle("Revenue ($)")
         CoQuiet(card.noRevenue.ifEmpty { "No revenue data available." } + " Actual revenue only — no consensus data available.")
     } else Column {
-        F13Chart(remember(quarters) { earnRevenue(quarters) }, 130.dp)
+        if (quarters.count { it.revenue != null } == 1 && quarters.none { it.revenueEst != null }) { ChartTitle("Revenue ($)"); CoQuiet("Revenue is stored for one quarter only: no chart.") }
+        else F13Chart(remember(quarters) { earnRevenue(quarters) }, 130.dp)
         Figures(figures.revenue)
     }
     Column {
         if (quarters.isNotEmpty()) F13Chart(remember(quarters) { earnEps(quarters) }, 130.dp)
-        else { SheetTitle("EPS ($)"); CoQuiet("No completed earnings history.") }
+        else { ChartTitle("EPS ($)"); CoQuiet("No completed earnings history.") }
         Figures(figures.eps)
     }
     if (quarters.isNotEmpty()) MoveChart(quarters)
-    else { SheetTitle("Report move (%)"); CoQuiet("No completed earnings history.") }
+    else { ChartTitle("Report move (%)"); CoQuiet("No completed earnings history.") }
     Figures(figures.move)
     Column { quarters.asReversed().forEach { Quarter(it) } }
 }
@@ -516,7 +534,7 @@ private fun MoveChart(quarters: List<ErQuarter>) = Column(verticalArrangement = 
     val c = LocalRc.current
     val ink = rememberTextMeasurer(cacheSize = 32)
     val max = earnReach(quarters)
-    SheetTitle("Report move (%)")
+    ChartTitle("Report move (%)")
     Canvas(Modifier.fillMaxWidth().height(170.dp).semantics { contentDescription = quarters.joinToString("; ") { "${it.q}: actual ${it.said("actual")}, implied ${it.said("implied")}" } }) {
         val (left, top, bottom) = Triple(40.dp.toPx(), 8.dp.toPx(), size.height - 20.dp.toPx())
         fun y(v: Double) = ((top + bottom) / 2 - v / max * (bottom - top) / 2).toFloat()
@@ -547,7 +565,7 @@ private fun MoveChart(quarters: List<ErQuarter>) = Column(verticalArrangement = 
 private fun Quarter(q: ErQuarter) {
     val c = LocalRc.current
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(buildAnnotatedString { append(q.q); withStyle(SpanStyle(color = c.muted, fontWeight = FontWeight.Normal)) { append("  ${q.date}") } }, color = c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, style = Tabular)
+        Text(buildAnnotatedString { append(q.q); withStyle(SpanStyle(color = c.muted, fontWeight = FontWeight.Normal)) { append("  ${told(q.date)}") } }, color = c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, style = Tabular)
         F13Columns(2, listOf(Triple("EPS / est", "${q.said("eps")} / ${q.said("est")}", ""), Triple("Surprise", q.said("surprise"), q.epsTone))) { (label, text, tone) -> F13Figure(label, text, tone, null) }
         F13Columns(2, listOf(Triple("Move / implied", "${q.said("actual")} / ${q.said("implied")}", q.moveTone), Triple("Revenue", q.said("revenue"), ""))) { (label, text, tone) -> F13Figure(label, text, tone, null) }
     }

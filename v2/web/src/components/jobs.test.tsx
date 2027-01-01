@@ -179,7 +179,7 @@ it("prints v1's header facts: the universe, US-listed only, the data date with i
   open('settings');
   await tick(0);
   expect(calls).toContainEqual(['GET', '/api/data_asof/module_settings?timer=1']);
-  for (const said of ['US-listed only', 'Universe: 11,234 tickers cached', 'Data: 2026-12-23', 'Last run: 24 Dec 09:05']) expect(lane().textContent).toContain(said);
+  for (const said of ['US-listed only', 'Universe: 11,234 tickers cached', 'Data: 23 Dec 2026', 'Last run: 24 Dec 09:05']) expect(lane().textContent).toContain(said);
   expect(document.querySelector('[data-rc="data-date"]')?.getAttribute('title')).toBe('Newest data this board is computed against');
   cleanup();
   facts = { data_as_of: null };
@@ -187,6 +187,14 @@ it("prints v1's header facts: the universe, US-listed only, the data date with i
   await tick(0);
   expect(document.querySelector('[data-rc="data-date"]')?.textContent).toBe('Data: n/a');
   expect(document.querySelector('[data-rc="data-date"]')?.getAttribute('title')).toBe('This board reads the store and has no single data date');
+});
+
+it('a page of no board asks for no data date and still shows the universe (#3367)', async () => {
+  open('');
+  await tick(0);
+  expect(lane().textContent).toContain('Universe: 11,234 tickers cached');
+  expect(calls.filter(([, path]) => path.startsWith('/api/data_asof/'))).toEqual([]);
+  expect(document.querySelector('[data-rc="data-date"]')).toBeNull();
 });
 
 it('a timed run that found no data says that it did not run (#2827)', async () => {

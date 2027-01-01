@@ -38,7 +38,7 @@ operating margin, operating income, net income, cash from operations, total asse
 | Inventory vs Revenue Z-divergence | Z < −0.5σ → +15 (lean inventory) | Z > 1.5σ → −25 (excess stock) |
 | Gross margin elasticity | > 0.5 → +15 (margin expanding) | < −0.5 → −20 (margin compressing) |
 | Operating margin trend | YoY up > 2% → +10 | YoY down > 2% → −10 |
-| Inventory/Revenue ratio | < 10% → +10 (lean) | > 40% → −15 (overstocked) |
+| Inventory/Revenue ratio | < 10% of one quarter's revenue → +10 (lean) | > 40% of the last four quarters' revenue → −15 (overstocked); fewer than four quarters in a row: no minus (avo, 31 Dec 2026) |
 
 ### C3 — Fintech / Lending
 | Metric | Positive | Negative |

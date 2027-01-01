@@ -15,7 +15,7 @@ failed; ``never`` before its first check. A daily dataset's cycle is one New Yor
 counted from its newest ``source_as_of``; a weekly one is due within 8 days of its last check, a monthly one within
 35. A ``skipped`` check (paused, day cap) does not reset the clock: the status comes from the newest other check. A
 dataset whose source publishes less often than the dataset is checked (FINRA's short interest, the SEC's
-fails-to-deliver: two releases a month; Yahoo's estimates: a company is asked weekly) is counted against its need's ``max_lag`` instead of one session, so a run
+fails-to-deliver: two releases a month; Yahoo's estimates: three rounds a week) is counted against its need's ``max_lag`` instead of one session, so a run
 that found nothing new is not late (``DatasetCard.lag_need``). A daily one whose source has days without a new filing
 (Congress trades, the ETF ownership ledger) is counted from its last good check, while its silence is no longer than
 ``DatasetCard.quiet_days`` (#3152).
@@ -1337,8 +1337,8 @@ def _money(now: datetime) -> dict:
 
     The data half only: the Spend card renders the metered counters as it did, and this key is here for the v2
     board to read (new screens are v2's, avo 21 Nov 2026). The figures come from ``provider_spend_daily``, which
-    ``core/llm_spend.py`` writes after every paid answer, and the unit per model is ``llm_prices.unit`` -- a
-    measured estimate until a per-token price is set, never the provider's invoice, which is why ``unit`` travels
+    ``core/llm_spend.py`` writes after every paid answer, and the unit per model is ``llm_prices.unit`` -- our
+    own count, never the provider's invoice, which is why ``unit`` travels
     with the number and is not dropped on the way to the page.
     """
     today = calendar._as_ny(now).date()

@@ -27,9 +27,9 @@ P2 = {"filings": [], "edges": [], "universe_total": 0, "pending": 0, "fetch": {"
 # A precision with no lower bound and no pair count.
 P3 = {"precision": {"precision": 0.9, "lower_bound": None, "passes": True}}
 
-# v1's HTML for these payloads, captured from main 097dc73f before the split: the page must not change by a byte.
+# v1's HTML for these payloads, captured from main 097dc73f before the split; the thousands commas came with #3452.
 V1_TILES = {
-    "P1": '<div class="stat"><div class="v">1234</div><div class="l">Filings</div><div class="d">latest annual report</div></div><div class="stat"><div class="v">5</div><div class="l">Links drawn</div><div class="d">supplier / customer links served · 8,304 distinct pairs</div></div><div class="stat"><div class="v">5326</div><div class="l">Universe</div><div class="d">operating companies, no market-cap floor</div></div><div class="stat"><div class="v">7</div><div class="l">Pending</div><div class="d">not in the SEC layer yet · 2 with no 10-K / 20-F · 1 with no CIK</div></div><div class="stat warn"><div class="v">62%</div><div class="l">Precision</div><div class="d">hand-checked n=194 · lower bound 56% · gate 70% · labels cover 194 of 8,304 distinct pairs</div></div>',  # noqa: E501
+    "P1": '<div class="stat"><div class="v">1,234</div><div class="l">Filings</div><div class="d">latest annual report</div></div><div class="stat"><div class="v">5</div><div class="l">Links drawn</div><div class="d">supplier / customer links served · 8,304 distinct pairs</div></div><div class="stat"><div class="v">5,326</div><div class="l">Universe</div><div class="d">operating companies, no market-cap floor</div></div><div class="stat"><div class="v">7</div><div class="l">Pending</div><div class="d">not in the SEC layer yet · 2 with no 10-K / 20-F · 1 with no CIK</div></div><div class="stat warn"><div class="v">62%</div><div class="l">Precision</div><div class="d">hand-checked n=194 · lower bound 56% · gate 70% · labels cover 194 of 8,304 distinct pairs</div></div>',  # noqa: E501
     "P2": '<div class="stat"><div class="v">0</div><div class="l">Filings</div><div class="d">latest annual report</div></div><div class="stat"><div class="v">0</div><div class="l">Links drawn</div><div class="d">supplier / customer links served</div></div><div class="stat"><div class="v">0</div><div class="l">Universe</div><div class="d">operating companies, no market-cap floor</div></div><div class="stat"><div class="v">0</div><div class="l">Pending</div><div class="d">not yet fetched</div></div><div class="stat"><div class="v">—</div><div class="l">Precision</div><div class="d">not measured</div></div>',  # noqa: E501
     "P3": '<div class="stat"><div class="v">0</div><div class="l">Filings</div><div class="d">latest annual report</div></div><div class="stat"><div class="v">0</div><div class="l">Links drawn</div><div class="d">supplier / customer links served</div></div><div class="stat"><div class="v">0</div><div class="l">Universe</div><div class="d">operating companies, no market-cap floor</div></div><div class="stat"><div class="v">0</div><div class="l">Pending</div><div class="d">not yet fetched</div></div><div class="stat"><div class="v">90%</div><div class="l">Precision</div><div class="d">hand-checked n=0 · no lower bound · gate 70%</div></div>',  # noqa: E501
 }
@@ -44,7 +44,7 @@ def test_v1_tiles_and_notes_are_unchanged_by_the_split():
 
 def test_the_part_carries_the_strings_v1_draws():
     head = report.v2_head_part(P1)["vc-head"]
-    assert [t["value"] for t in head["tiles"]] == ["1234", "5", "5326", "7", "62%"]
+    assert [t["value"] for t in head["tiles"]] == ["1,234", "5", "5,326", "7", "62%"]
     assert [t["label"] for t in head["tiles"]] == ["Filings", "Links drawn", "Universe", "Pending", "Precision"]
     assert [t["warn"] for t in head["tiles"]] == [False, False, False, False, True]
     assert head["tiles"][3]["detail"] == "not in the SEC layer yet · 2 with no 10-K / 20-F · 1 with no CIK"

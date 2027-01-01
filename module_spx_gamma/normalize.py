@@ -274,7 +274,7 @@ def normalize_vrp(payload: dict | None) -> dict | None:
 
 
 def normalize_realized_vol(payload: dict | None) -> dict | None:
-    """The day's own 30-day implied vol (``iv30``) and the newest realized vs implied pair — series oldest-first.
+    """The day's own 30-day implied vol (``iv30``, quoted on ``iv30_date``) and the newest realized vs implied pair — series oldest-first.
 
     UW writes the realized vol on the row of the day its 30 days began, beside the implied vol quoted that day, so the
     newest rows have no realized vol and the pair is about a month older than ``iv30`` (#3045). Both come from this file, so the
@@ -289,6 +289,7 @@ def normalize_realized_vol(payload: dict | None) -> dict | None:
     rv = to_float(latest.get("realized_volatility"))
     return {
         "iv30": to_float(quoted[-1].get("implied_volatility")),
+        "iv30_date": quoted[-1].get("date"),
         "date": latest.get("date"),
         "implied_volatility": iv,
         "realized_volatility": rv,
@@ -499,7 +500,7 @@ def _fetched_at(stamp):
 def normalize_snapshot(raw: dict, asof_date: str, ticker: str = TICKER, mode: str = MODE_OPEN_INTEREST) -> dict:
     asof_str = asof_date.isoformat() if isinstance(asof_date, date) else asof_date
 
-    # The as-of day's own expiry has settled whenever the rows were fetched after its 16:00 New York close, which
+    # The as-of day's own expiry has settled whenever the rows were fetched after its close in New York, which
     # the scheduled Fetch always is. Its greeks are then a series that no longer exists, and a panel reading them
     # describes a market that has gone (#452; real UW check 5 Nov 2026: Iron Butterfly IVs of 182-558 %). The
     # decision is made once here and every panel below reads this one flag; the raw day keeps the full record

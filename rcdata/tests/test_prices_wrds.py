@@ -19,7 +19,7 @@ import pytest
 from revenuechaser.core import calendar
 from revenuechaser.rcdata import caps, ops, read, serving
 from revenuechaser.rcdata.build import DATASETS, base, due
-from revenuechaser.rcdata.build.prices import actions, bars, cover_shares, floats, wrds_history
+from revenuechaser.rcdata.build.prices import actions, bars, wrds_history
 from revenuechaser.rcdata.build.prices import serving as prices_serving
 from revenuechaser.rcdata.build.prices import stage as prices_stage
 from revenuechaser.rcdata.build.prices import universe as prices_universe
@@ -506,7 +506,7 @@ def test_a_crsp_year_without_its_link_columns_is_a_run_issue(monkeypatch, col):
     wrds.reset()
     _backfill()
     n, issues = ops.open_issues(wrds_history.NAME)
-    assert f"dsf.{col}" in {i["key"] for i in issues}
+    assert f"dsf.{col} 2025" in {i["key"] for i in issues}
     wrds.reset()
 
 
@@ -784,31 +784,6 @@ def test_the_tier_a_checks_look_at_the_stored_universe_not_the_whole_tier(fake):
     wrds.reset()
 
 
-def test_the_yahoo_shares_check_reads_the_newest_cover_sourced_cap_not_the_newest_cap(fake):
-    # The Opus delta review's nit 1: the check took the newest cap on or before Yahoo's day and only then kept it if
-    # its shares were the cover's. On the 26th and 27th Alpaca's bars take Compustat's shares of the session, so the
-    # newest cap is not cover-sourced and AAPL, whose cover count is a third over Yahoo's, was skipped silently.
-    base.upsert_partition([{"cik": "320193", "accession": "0000320193-26-000090", "form": "10-K",
-                            "filed": date(2026, 10, 18), "period_end": None, "class_member": "", "symbol": "AAPL",
-                            "shares": 14_800_000_000, "as_of": date(2026, 10, 17), "source_as_of": date(2026, 10, 27),
-                            "fetched_at": 1.0, "run_id": "cover"}], cover_shares.SCHEMA, cover_shares.KEY,
-                          cover_shares.partition_path(2026))
-    base.upsert_partition([{"ticker": "AAPL", "security_id": AAPL, "float_shares": 9_900_000_000,
-                            "shares_outstanding": 10_000_000_000, "source_as_of": date(2026, 10, 27),
-                            "fetched_at": 1.0, "run_id": "yf"}], floats.YAHOO_SCHEMA, ["ticker"],
-                          base.parquet_root() / "yfinance" / "float" / "date=2026-10-27" / "part-0.parquet")
-    _build()
-    source = {str(r["session_date"]): r["shares_source"] for r in _q(
-        "SELECT session_date, shares_source FROM market_cap_daily WHERE security_id = ? "
-        "AND session_date >= '2026-10-21'", [AAPL])}
-    assert source == {"2026-10-21": cover_shares.NAME, "2026-10-22": cover_shares.NAME,
-                      "2026-10-23": cover_shares.NAME, "2026-10-26": wrds_history.COMPUSTAT,
-                      "2026-10-27": wrds_history.COMPUSTAT}
-    keys = {i["key"]: i for i in ops.open_issues(prices_serving.NAME, limit=500)[1]
-            if i["kind"] == "shares_disagree_yahoo"}
-    assert set(keys) == {AAPL}
-
-
 def test_wrds_actions_feed_the_factors_and_alpaca_wins_an_action_both_know(built):
     acts = _q("SELECT ex_date, action, ratio, amount, source, applied FROM corporate_action WHERE security_id = ? "
               "ORDER BY ex_date, action", [AAPL])
@@ -1040,6 +1015,50 @@ def test_compustats_rows_with_no_price_are_no_bar_and_never_the_newest_day(fake)
     assert not _issue_details("universe_etf_ticker_shared"), "the old series is no candidate"
     assert AAPL not in _issue_details("tier_a_no_bar")
     wrds.reset()
+
+
+def test_the_age_of_the_prices_is_the_newest_priced_day_and_a_missed_session_after_it_is_counted(fake):
+    """#3051: on 26 Dec 2026 Settings read "as of 31 Dec", from Compustat's rows for days to come, and the alert for
+    prices behind stayed silent until 4 Jan 2027."""
+    from revenuechaser.module_settings import newdata
+    data = fake[0].data
+    data["comp.secd"] = [r for r in data["comp.secd"] if r["datadate"] != "2026-10-27"]
+    data["comp.secd"] += [_placeholder("001690", "01", d, "AAPL") for d in ("2026-10-27", "2026-11-03", "2026-12-31")]
+    check = _backfill()
+    assert check["result"] == "changed" and str(check["source_as_of"]) == "2026-10-26"
+    evening = datetime(2026, 10, 27, 22, 0, tzinfo=timezone.utc)
+    assert newdata._missed("daily", check, evening) == 1
+    assert newdata._missed("daily", check, evening + timedelta(days=1)) == 2
+
+
+def _typed_on(day: str) -> set[str]:
+    """One daily fetch of ``day`` with its Parquet step; the keys of the ``wrds_column_empty`` rows open after it."""
+    ctx = base.RunContext(run_id=f"t-{day}", dataset=wrds_history.NAME, as_of=date.fromisoformat(day))
+    prices = wrds_history.WrdsPrices()
+    prices.to_parquet_all(ctx, prices.fetch(ctx, ctx.as_of))
+    return {i["key"] for i in ops.open_issues_of_kind(wrds_history.NAME, "wrds_column_empty", 50)}
+
+
+def test_a_new_year_without_a_session_yet_is_no_empty_column(fake):
+    """#3485: on 1 Jan 2027 the answer for 2027 held 849 rows for days to come and no price: four false issues."""
+    data = fake[0].data
+    data["comp.secd"] += [_placeholder("001690", "01", d, "AAPL") for d in ("2027-01-04", "2027-02-08", "2027-12-15")]
+    assert _typed_on("2027-01-01") == set()
+    assert _typed_on("2027-01-04") == set(), "the first session has not ended"
+    # The morning after it a year without a price is a fault again.
+    assert "secd.prccd 2027" in _typed_on("2027-01-05")
+
+
+def test_an_empty_column_closes_when_a_later_answer_has_it_and_only_for_its_own_year(fake):
+    """#3485: nothing closed a ``wrds_column_empty`` row. One of before, without the year in its key, closes too."""
+    data = fake[0].data
+    ops.record_issue(wrds_history.NAME, "wrds_column_empty", "secd.prccd", "comp.secd answered 849 row(s) and no prccd")
+    data["comp.secd"] += [_placeholder("001690", "01", "2027-01-04", "AAPL")]
+    empty = {f"secd.{c} 2027" for c in ("prccd", "trfd", "cshoc")}
+    assert _typed_on("2027-01-05") == empty, "2026 has its prices and closes the old row, not those of 2027"
+    data["comp.secd"] = [r for r in data["comp.secd"] if r["datadate"] != "2027-01-04"]
+    data["comp.secd"] += [_secd("001690", "01", "2027-01-04", "AAPL", 203.0)]
+    assert _typed_on("2027-01-06") == set()
 
 
 def test_a_row_with_no_price_that_gets_one_or_goes_is_no_revision(built):

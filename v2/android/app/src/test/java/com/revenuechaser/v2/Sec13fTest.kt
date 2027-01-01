@@ -163,12 +163,21 @@ class Sec13fTest {
         assertEquals(
             listOf(
                 "Value ($): $3.14B", "% Out: 52.4%", "Holders: 300", "New/Exit: +7/−4", "Breadth: 5.00% (+0.12)", "Top10%: 41.2%", "HHI: 612", "Net flow: +7.80%", "Streak: 5",
-                "Accel: -403.0pp", "Price Δ: -34.4%", "Short%: 6.4%", "Insider buys 90d: $1.25M · 3 ✱",
+                "Accel: -403.0pp", "Price Δ: +31.2%", "Short%: 6.4%", "Insider buys 90d: $1.25M · 3 ✱",
             ),
             stats.map { "${it.label}: ${it.text}" },
         )
         val note = stats.associate { it.key to it.note }
         assertEquals(listOf("", "+39,000,000 shares", "FINRA short interest, settlement 2026-12-15; of shares outstanding"), listOf(note["value"], note["netflow"], note["short"]))
+    }
+
+    @Test fun aTotalOnCorrectedLinesIsMarkedAndTheOpenedRowListsThem() {
+        fun marked(key: String) = rows.lines.filter { key in it.fixed }.map { it.ticker }
+        assertEquals(listOf(listOf("BRIO"), listOf("BRIO"), listOf("DUNE")), listOf("sh_2026-09-30", "value", "sh_2026-03-31").map(::marked))
+        val list = full("BRIO").corrected.single()
+        assertEquals("Corrected lines, 2026 Q3", list.title)
+        assertEquals(listOf("Example Capital", "$48.00B", "value", "$780.00M"), list.rows[0])
+        assertTrue(full("CASK").corrected.isEmpty())
     }
 
     @Test fun theQuartersKeepV1sHovers() {

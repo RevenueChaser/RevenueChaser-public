@@ -94,8 +94,9 @@ export type SeriesSpec = {
   /** A partial series is drawn as partial, never as a finished line (contract §10). */
   partialFrom?: number;
   /** Measured values stand as points without a line between them, beside a line fitted to them. `levels` are short level
-   * lines, drawn first: a point on the same value stands on its line and both are seen. */
-  mark?: 'points' | 'levels';
+   * lines, drawn first: a point on the same value stands on its line and both are seen. `up` and `down` are triangles, so
+   * two kinds of event on one line differ by shape too; the series' name ends with its triangle, for the legend. */
+  mark?: 'points' | 'levels' | 'up' | 'down';
   /** The line goes on over a gap: a series that has no value at the x values another one brought. */
   joined?: boolean;
 } & (
@@ -185,6 +186,8 @@ export type FooterSpec = {
   /** `source · as of <HH:MM Amsterdam, or the day for a day-only as-of> · <age> · <delay or build id>` (contract §7). */
   source: string;
   asof: string | null;
+  /** A run of days ago: its clock time says nothing without its day, `as of 27 Dec 22:15` (#3452). */
+  dated?: boolean;
   /** Milliseconds, so the age is computed here and not written by a board. */
   nowMs: number;
   build: string;

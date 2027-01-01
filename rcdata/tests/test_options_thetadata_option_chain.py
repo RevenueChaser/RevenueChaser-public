@@ -776,6 +776,17 @@ def test_a_payout_as_large_as_the_strike_step_is_seen_by_its_one_to_one_pairs():
     assert oc.on_own_strikes(few, {(e, k + 1.0, r): 1 for e, k, r in few}) == {}, "too few to prove it"
 
 
+def test_expiries_whose_lowest_strike_moved_up_do_not_hide_the_payouts_amount():
+    """#3403: three other amounts at or below 0, each more frequent, left the payout's own one out of the three tried."""
+    low = {"2027-02-19": 0.0, "2027-03-19": 0.0, "2027-04-16": -1.0, "2027-05-21": -1.0, "2027-06-18": -2.0, "2027-07-16": -2.0}
+    ours = _strikes(*GRID) | {(e, k, r) for e in low for k in GRID for r in "CP"}
+    ois = {(e, round(k + 0.17, 3), r): (e, k, r) for e, k, r in ours}
+    for e, by in low.items():                     # a strike the session no longer lists, below the others
+        ois |= {(e, round(GRID[0] + by, 3), r): None for r in "CP"}
+    moved = oc.on_own_strikes(ours, ois)
+    assert all(moved[key] == key for key in ours)
+
+
 def test_an_ordinary_day_keeps_its_rows():
     ois = dict.fromkeys(_strikes(*GRID), 1)
     assert oc.on_own_strikes(_strikes(*GRID), ois) is ois
@@ -815,6 +826,9 @@ def test_a_root_that_carries_its_renamed_contracts_open_interest_is_found():
               "GGG": old, "GGG1": {85.0: 3}, "GGG2": old,                    # its second split
               "EEE": old, "FFF": {100.0: 1, 105.0: 0}, "FFF1": {100.0: 1, 105.0: 0}})        # one equal row is chance
     assert oc.renamed_roots(D) == {"BBB", "GGG"}
+    small = {85.0 + 5 * i: 1 for i in range(5)}              # #3403: a thin root of its own beside an older, larger one
+    _oi_file({"BBB": small, "BBB1": {**small, **{200.0 + i: 500 for i in range(40)}}})
+    assert oc.renamed_roots(D) == set()
     base.write_raw(far.answer_path(D, "oi"), b"")
     assert oc.renamed_roots(D) == set()
 
@@ -825,6 +839,28 @@ def test_the_typed_session_leaves_a_renamed_roots_open_interest_empty():
     with _ctx(_handler()[0]) as ctx:
         oc.DATASET.to_parquet_all(ctx, oc.DATASET.fetch(ctx, D))
     assert _liquidity(D)["BBB"][0]["call_open_interest"] is None and _liquidity(D)["BBB"][0]["call_volume"] == 15
+
+
+def test_an_open_interest_row_that_stands_twice_counts_once():
+    """#3403: four of ten equal rows, each twice in the file, read as eight."""
+    own = {85.0 + 5 * i: 10 + i for i in range(10)}
+    other = {k: n if i < 4 else n + 50 for i, (k, n) in enumerate(own.items())}
+    _oi_file({"BBB": own, "BBB1": other})
+    path = far.answer_path(D, "oi")
+    header, *rows = base.read_raw(path).decode().splitlines(keepends=True)
+    base.write_raw(path, "".join([header, *rows, *(r for r in rows if r.startswith('"BBB1"'))]).encode())
+    assert oc.renamed_roots(D) == set()
+
+
+def test_a_row_without_a_symbol_is_left_out_of_a_served_roots_answer():
+    with _ctx(_handler()[0]) as ctx:
+        folder = oc.DATASET.fetch(ctx, D)
+        path = oc.answer_path(D, "oi", "AAA")
+        text = base.read_raw(path).decode()
+        first = text.splitlines()[1]
+        base.write_raw(path, (text + first.replace('"AAA"', "", 1).rsplit(",", 1)[0] + ",9999\n").encode())
+        oc.DATASET.to_parquet_all(ctx, folder)
+    assert {r["open_interest"] for r in _quotes(D) if r["ticker"] == "AAA"} == {120, 80}
 
 
 def test_a_late_open_interest_that_comes_after_its_end_of_day_answer_is_typed(monkeypatch):
@@ -852,3 +888,109 @@ def test_a_session_that_lost_many_names_is_named(monkeypatch):
         base.write_raw_json(oc.typed_path(date.fromisoformat(day)), {"iv": n})
     (found,) = oc.names_dropped()
     assert found[:2] == ("names_dropped", "2026-12-17") and "4,230" in found[2] and "4,765" in found[2]
+
+
+# ── half days (#2867) ──
+
+HALF = date(2026, 12, 24)
+
+
+def test_a_half_days_evening_is_asked_at_its_own_close(monkeypatch):
+    """The full day stands in the same test: alone it passes without the fix (``scripts/red_on_base.py``)."""
+    _far(HALF)
+    for day, want in ((D, {"AAA": "16:00:00.000", "EEE": "16:15:00.000"}),
+                      (HALF, {"AAA": "13:00:00.000", "EEE": "13:15:00.000"})):
+        monkeypatch.setattr(calendar, "now_ny", lambda day=day: datetime(day.year, day.month, day.day, 18, 0,
+                                                                         tzinfo=calendar.NY))
+        handler, asked = _handler()
+        with _ctx(handler) as ctx:
+            oc.DATASET.fetch(ctx, day)
+        assert {s: t for p, s, t in asked if p.endswith("at_time/quote")} == want, day
+
+
+def _half_day_raw() -> None:
+    """The stored evening of 24 Dec 2026 as it was asked, at 16:00 and 16:15: the last quotes are of the 13:00 close."""
+    for root in ("AAA", "EEE"):
+        for stem, key in (("quote", "at_time/quote"), ("oi", "open_interest"), ("greeks", "greeks/eod")):
+            text = (ANSWERS[root][key].replace(D.isoformat(), HALF.isoformat())
+                    .replace("T15:59:58", "T12:59:58").replace("T16:14:59", "T13:14:59"))
+            base.write_raw(oc.answer_path(HALF, stem, root), text.encode())
+    base.write_raw(oc.answer_path(HALF, "stock", "BBB"), b"")
+    _far(HALF)
+    base.write_raw_json(oc.plan_path(HALF), {"session_date": HALF.isoformat(), "roots": ["AAA", "BBB", "EEE"],
+                                             "etfs": ["EEE"], "quote_roots": ["AAA", "EEE"]})
+    base.write_raw_json(oc.done_path(HALF), {"session_date": HALF.isoformat()})
+
+
+def _type(session: date, run_id: str = "run-1") -> list[dict]:
+    with _ctx(_handler()[0]) as ctx:
+        ctx.run_id = run_id
+        oc.DATASET.to_parquet_all(ctx, [oc.done_path(session)])
+    return _quotes(session)
+
+
+def test_a_half_days_quotes_are_asked_at_its_close_and_count():
+    assert f"{oc.cutoff_of(HALF, 'AAA', {'EEE'}):%H:%M}" == "13:00"
+    assert f"{oc.cutoff_of(HALF, 'EEE', {'EEE'}):%H:%M}" == "13:15"
+    assert f"{oc.cutoff_of(D, 'AAA', {'EEE'}):%H:%M} {oc.cutoff_of(D, 'EEE', {'EEE'}):%H:%M}" == "16:00 16:15"
+    _half_day_raw()
+    calls = {r["ticker"]: r for r in _type(HALF) if r["bid"]}
+    assert {t: r["quote_stale"] for t, r in calls.items()} == {"AAA": False, "EEE": False}
+    assert {t: r["quote_cutoff"][11:16] for t, r in calls.items()} == {"AAA": "13:00", "EEE": "13:15"}
+    assert all(r["iv"] for r in calls.values())
+    raw = oc.answer_path(HALF, "quote", "AAA")                # more than the allowed age before 13:00: stale
+    base.write_raw(raw, base.read_raw(raw).replace(b"T12:59:58", b"T12:29:58"))
+    oc.typed_path(HALF).unlink()
+    assert {r["ticker"]: r["quote_stale"] for r in _type(HALF) if r["bid"]} == {"AAA": True, "EEE": False}
+
+
+def test_a_session_typed_again_keeps_the_names_it_had(monkeypatch):
+    """The 24 December step types the session again days later: the watch list and the reports may have moved on by
+    then, and a name left out of any table would keep its old rows there."""
+    monkeypatch.setattr(names, "coming_reports", lambda session: {"EEE": (date(2026, 12, 28), "premarket")})
+    _half_day_raw()
+    first = _type(HALF)
+    derived = ("option_strike", "option_expiry", "option_daily", "option_eod", "er_options")
+    count = {t: len(_table_rows(t, HALF)) for t in derived}
+    assert all(count.values()), count
+    oc.typed_path(HALF).rename(oc.typed_path(HALF).with_name("typed_before.json.gz"))
+    assert oc.needs_typing(HALF)
+    monkeypatch.setattr(alpaca_chain, "watch_earnings_served", lambda session: {"EEE"})
+    monkeypatch.setattr(names, "list_names", lambda: ["SPX"])
+    monkeypatch.setattr(names, "coming_reports", lambda session: {})
+    again = _type(HALF, "run-2")
+    assert {r["option_symbol"] for r in again} == {r["option_symbol"] for r in first}
+    assert {r["run_id"] for r in again} == {"run-2"}, "no name keeps its old rows"
+    for table in derived:
+        rows = _table_rows(table, HALF)
+        assert len(rows) == count[table] and {r["run_id"] for r in rows} == {"run-2"}, table
+    (er,) = _table_rows("er_options", HALF)
+    assert er["report_date"] == date(2026, 12, 28)
+
+
+def test_a_session_typed_again_takes_in_no_new_name(monkeypatch):
+    """BBB joined the watch list after the session: its root was never asked for the cutoff quote, and the row it
+    would get from the end of the day carries no quote time. On a first typing it is served as before."""
+    monkeypatch.setattr(names, "list_names", lambda: ["SPX", "AAA", "BBB", "EEE"])
+    _half_day_raw()
+    first = {r["ticker"] for r in _type(HALF)}
+    oc.typed_path(HALF).unlink()
+    monkeypatch.setattr(alpaca_chain, "watch_earnings_served", lambda session: {"AAA", "BBB", "EEE"})
+    assert {r["ticker"] for r in _type(HALF, "run-2")} == first == {"AAA", "EEE"}
+    assert {r["ticker"] for r in _table_rows("option_eod", HALF)} == {"AAA", "EEE"}
+    tables.partition_path(oc.SOURCE, "option_quote", HALF).unlink()
+    oc.typed_path(HALF).unlink()
+    assert "BBB" in {r["ticker"] for r in _type(HALF, "run-3")}
+
+
+def test_a_name_with_derived_rows_and_no_quote_is_derived_again(monkeypatch):
+    """AAA's cutoff quote never came, so it stands in the derived tables only; then it left the watch list."""
+    _half_day_raw()
+    base.write_raw(oc.answer_path(HALF, "quote", "AAA"), b"")
+    assert {r["ticker"] for r in _type(HALF)} == {"EEE"}
+    assert {r["ticker"] for r in _table_rows("option_daily", HALF)} == {"AAA", "EEE"}
+    oc.typed_path(HALF).unlink()
+    monkeypatch.setattr(alpaca_chain, "watch_earnings_served", lambda session: {"EEE"})
+    _type(HALF, "run-2")
+    for table in ("option_strike", "option_expiry", "option_daily", "option_eod"):
+        assert {(r["ticker"], r["run_id"]) for r in _table_rows(table, HALF)} == {("AAA", "run-2"), ("EEE", "run-2")}, table

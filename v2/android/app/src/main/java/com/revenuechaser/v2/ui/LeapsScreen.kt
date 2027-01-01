@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -174,7 +173,9 @@ fun LeapsScreen(
                     RcSegmented(LEAPS_PRODUCTS.map { (key, name) -> key to "$name ${coWhole(l.counts[key] ?: 0)}" }, l.product, Modifier) { go { copy(product = it) } }
                     RcField(typed, "Search a ticker", { typed = it.take(LEAPS_QUERY_MAX); go { copy(query = leapsQuery(it)) } }, Modifier.fillMaxWidth())
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        F13Menu(d.days.map { Triple(it.date, it.label, true) }, picked?.day ?: d.date, onDay)
+                        // The day's source stands in the card already ("Source: ThetaData").
+                        val day = picked?.day ?: d.date
+                        F13Menu(d.days.map { Triple(it.date, it.label, true) }, day, d.days.firstOrNull { it.date == day }?.label?.substringBeforeLast(" · "), onDay)
                         F13Menu(LEAPS_SIDES.map { (key, name) -> Triple(key, name, true) }, ui.place.side) { go { copy(side = it) } }
                         F13Menu(
                             listOf(Triple("", "All names", true), Triple(LEAPS_ANY, "On any of my lists", true)) + lists.orEmpty().map { Triple(it.id, "${it.name} · ${it.tickers.size}", true) },

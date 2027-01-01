@@ -99,6 +99,15 @@ def test_market_close_is_1300_new_york_on_a_half_day_and_1600_on_any_other():
     assert cal.session_close(date(2026, 12, 24)) == _utc(2026, 12, 24, 21, 0)   # the stores' close does not move
 
 
+def test_day_close_is_the_real_close_and_1600_where_the_table_does_not_say():
+    assert cal.day_close(date(2026, 12, 24)) == _utc(2026, 12, 24, 18, 0)
+    assert cal.day_close(date(2026, 12, 23)) == _utc(2026, 12, 23, 21, 0)
+    assert cal.day_close(date(2025, 7, 3)) == _utc(2025, 7, 3, 17, 0)          # a half day in summer time
+    assert cal.day_close(date(2026, 12, 26)) == _utc(2026, 12, 26, 21, 0)      # a Saturday
+    assert cal.day_close(date(2024, 12, 24)) == _utc(2024, 12, 24, 21, 0)      # before the half-day table
+    assert cal.day_close(date(2031, 1, 17)) == _utc(2031, 1, 17, 21, 0)        # a LEAPS expiry past every table
+
+
 def test_market_close_never_guesses():
     with pytest.raises(ValueError):
         cal.market_close(date(2027, 12, 24))      # Christmas observed: no session at all
@@ -188,7 +197,7 @@ def test_federal_holidays_follow_the_statute_and_its_weekend_shift():
     for iso in ("2026-01-01", "2026-01-19", "2026-02-16", "2026-05-25", "2026-06-19",
                 "2026-07-03", "2026-09-07", "2026-10-12", "2026-11-11", "2026-11-26", "2026-12-25"):
         assert date.fromisoformat(iso) in h, iso
-    assert len(h) == 11
+    assert date(2026, 12, 24) in h and len(h) == 12       # the eleven, and one by executive order (#3407)
     # Columbus Day and Veterans Day close EDGAR although the NYSE trades.
     assert date(2026, 10, 12) not in market_holidays(2026)
     assert date(2026, 11, 11) not in market_holidays(2026)
@@ -224,10 +233,10 @@ def test_juneteenth_closes_edgar_only_from_2022():
 
 def test_the_one_off_closures_inside_the_backfill_window_are_known():
     """#507, measured 2026-11-08 by asking sec.gov for every weekday index 2014-01-01..2026-11-04: these are the
-    weekdays with no index that neither a statutory holiday nor the 2014 Q2 gap explains. 2015-12-24 is not one of
-    them: EDGAR published its index although the offices closed early."""
+    weekdays with no index that neither a statutory holiday nor the 2014 Q2 gap explains, and 2026-12-24 after them
+    (#3407). 2015-12-24 is not one of them: EDGAR published its index although the offices closed early."""
     for iso in ("2014-12-26", "2018-12-05", "2018-12-24", "2019-12-24", "2020-12-24", "2024-12-24",
-                "2025-01-09", "2025-12-24", "2025-12-26"):
+                "2025-01-09", "2025-12-24", "2025-12-26", "2026-12-24"):
         assert is_federal_holiday(date.fromisoformat(iso)), iso
     assert not is_federal_holiday(date(2015, 12, 24))
     assert not is_federal_holiday(date(2018, 12, 4)) and not is_federal_holiday(date(2018, 12, 6))

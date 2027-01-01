@@ -9,8 +9,17 @@
   other amendment (``RESTATEMENT``, or none stated) replaces it. An amendment belongs to the period it reports on,
   not to the quarter it was filed in.
 - *A repeated report counts once* (#2957: JPMorgan 2025 Q3, 32,846 of 32,847 lines filed again as ``NEW HOLDINGS``,
-  $1.57T counted twice). A line is the same with the same CUSIP, count, type and put or call. An amendment with no line
-  of its own is not added, and one that holds more than ``REPEATED`` of an earlier report's lines replaces that report.
+  $1.57T counted twice). A line is the same with the same CUSIP, count, type and put or call. The reports are taken in
+  filed order. An amendment with no line and no name of its own is not added, and one that holds more than ``REPEATED``
+  of an earlier report's lines, or all of them at other values, replaces that report.
+  So does one that gives the report again with other counts (#3327: Mizuho 2024 Q3, 605 of 615 names, 37 with the same
+  count, $4.65bn beside $4.66bn): of the long equity, ``MIN_NAMES`` names at least, more than ``REPEATED`` of the names
+  and of the value of each stand in the other and the two totals are within ``SAME``, or more than ``REPEATED`` of the
+  names do and the totals are equal. So do its other lines (calls, puts, principal), at any total, but for
+  ``ASIDE`` of its value. An addition with the same names seldom has the same total too: none was found on the live
+  store (30 Dec 2026). An addition left out as given again comes back when no report that counts has a name of it: the
+  one that gave it again was itself replaced (UBS O'Connor 2021 Q2). The first report filed once more after a corrected
+  one is the filer's newest word, and replaces it.
 - *Long equity only*: ``sh_type`` ``SH`` and no put or call. Principal amounts and options stay in Parquet.
 - *The period is the calendar quarter*: a report period that is not a quarter end (a filer writes 09-29 or 10-01
   for the September quarter) counts in the nearest quarter end (``common.quarter_end``); the filing keeps the
@@ -23,8 +32,9 @@
 - *VALUE off by 1,000* (alsanvolkan/RevenueChaser#208): a filing made from 2023-01-03 reports dollars, but some
   filers kept writing thousands (332 of 8,848 in Q2 2026, T. Rowe Price among them) and one wrote dollars times
   1,000. The 13F's own prices are the reference: per CUSIP and period, the median value per share over the filers
-  holding it (``CONSENSUS_FILERS`` or more). A filer whose median ratio to those prices, over ``MIN_NAMES`` or more
-  names, lies inside ``SCALE_BAND`` (1/3000 to 1/300, the old derive's band, which read closes instead) has its value
+  holding it (``CONSENSUS_FILERS`` or more), each filer counted once by the median of its own lines (#3128). A
+  filer whose median ratio to those prices, over ``MIN_NAMES`` or more names, lies inside ``SCALE_BAND`` (1/3000 to
+  1/300, the old derive's band, which read closes instead) has its value
   read in thousands (``sec13f_filer_period.value_factor`` 1000), and one inside its inverse (300 to 3000) has it
   divided by 1,000 (0.001). The factor never changes a share count. The test runs on every filing, before the rule
   change too
@@ -35,7 +45,7 @@
   off **both** quarters beside it is moved back by 1,000 first (2022 Q3, when most holders already wrote dollars
   that were read as thousands); and one holding 300 times or more (``ROW_BAND``) from its consensus price, after its
   filer's factor, is read at that price (``value_row_replaced`` on the issues board), unless its share count is what
-  is wrong.
+  is wrong or nothing confirms the price (below).
 - *A consensus price that is itself wrong* (#2850: MS-PG 2019 Q4 at $25,000 for $25): a name held by a few filers who
   wrote dollars while the rule said thousands. The price is taken once more from the values after the filers' factors,
   and where it then lies 300 times or more elsewhere, that one stands. A price moved by its neighbour quarters stays.
@@ -63,9 +73,33 @@
     smaller.
 
   The VALUE then stands and the shares are VALUE over price. ``share_row_replaced`` on the issues board. Nothing
-  else changes a filed share count, but a line's units (``LINE_MOVES``). A low line that agrees with the price of the
+  else changes a filed share count but the next rule and a line's units (``LINE_MOVES``). A low line that agrees with
+  the price of the
   quarter before or after is left as filed: this quarter's price is what is wrong (a bond at $1,080 for $1.08; a bond
-  fund of 2022 Q3 at $697,000 for $6.5, which put $720bn on NISA's book).
+  fund of 2022 Q3 at $697,000 for $6.5, which put $720bn on NISA's book). So is every line of a CUSIP whose price
+  is not confirmed (#3128: 40131MAD1, 2026 Q2, $1,256 between $47 and $178): more than half of its filers have it
+  (``AGREE_BAND``), or it is near the price more than half have in a quarter beside it. Two of three filers are enough
+  here: the quarters beside confirm most such prices.
+- *A line 3 to 300 times off its price* (#2959) has one wrong column too. It is corrected where the filer itself says
+  which, against a price more than half of the CUSIP's filers agree with:
+
+  - *Its quarters before and after*: its count of the CUSIP there, where its line agreed with a price less than
+    ``STEADY`` times away. When each such quarter has the count as filed within ``SAME`` and none has VALUE over price,
+    the line is read at its price (AllianceBernstein's KLAC, 2026 Q2: $11.0bn at the quarter before's price, $2.3bn).
+    The other way round, the shares are VALUE over price.
+  - *The whole report*, where no such quarter is held, nor one over a split: a line its price makes worth more than the report has a wrong
+    count (Fosun's KKR-PD, 2026 Q3: 50,700,000 shares at $21.3M), in a filer of ``MIN_NAMES`` names whose median ratio
+    is 1 and whose cover total fits its lines.
+  - *A quarter on the other side of a split* (#3171), read first, unless a quarter with no split between and a price
+    that near has the other column: the filer's count there on this quarter's share basis (RNC's AVGO, 2024 Q3: 40,005
+    shares, its count of before the split, at the value of 372,346). The split shows in the holders whose own line
+    agrees with the price: three of four of them (``CONSENSUS_FILERS`` at least) moved their count more than ``SAME``
+    the same way, and by their median step the two prices are nearer each other than as they stand, and less than
+    ``STEADY`` times apart. A price that only fell or rose is no split (SMCI, 2024 Q3).
+
+  Any other such line stays as filed. Measured over 54 quarters (28 Dec 2026): judged by the quarter before alone, the
+  quarter after gave the same answer in 92-94 % of the 13,500 lines where it gave one, and the whole report's answer
+  was the neighbours' in 87 of 93.
 - *Each CUSIP named*, per report period, by the first source that answers: (0) ``LINE_MOVES``, the CUSIP of a line
   the company replaced (AstraZeneca's ADS, #1749), under the new line's ticker and with its shares in the new line's
   units: ``line_moved``; (1) Compustat's dated identifier
@@ -75,12 +109,13 @@
   or a security's own CUSIP with no dates), when exactly one security owns it then and that security is exactly one
   spine ticker: ``compustat/owner`` (#278: a CUSIP Compustat moved to another security after the quarter, or a
   spine row whose own CUSIP differs or is empty); (2c) where (2) is refused and (2b) names nothing, or where no spine
-  row holds the CUSIP and OpenFIGI (3) names nothing (#2273 item 11: WBD), that one owner's Compustat ``tic`` in force
-  in the period (the spine's ``security_history``, a delisted security's rows carry no ticker, #1562 PR 1), unless
+  row holds the CUSIP and OpenFIGI (3) names nothing (#2273 item 11: WBD), that one owner's newest Compustat ``tic``,
+  so a renamed company is one name (#3198: SGMO is SGMOQ), else its ``tic`` in force
+  in the period (the spine's ``security_history``, a delisted security's rows carry no ticker, #1562 PR 1), each unless
   the symbol is a spine or ETF ticker today (an ETF without a CUSIP too), another gvkey's ``tic`` in the period (for
-  a CUSIP no spine row holds: anywhere in the served span), or the period gives it to another security too:
-  ``compustat/owner_dated``. Such a ticker has no spine row,
-  so the board shows it Unclassified and the biotech label leaves it out of its share (#2452); its flows take the
+  a CUSIP no spine row holds: in it or later in the served span, so a symbol's last company has it, #3149), or the
+  period gives it to another security too: ``compustat/owner_dated``. Such a ticker has no spine row, so the board shows
+  it Unclassified and the biotech label leaves it out of its share (#2452); its flows take the
   split factor of the security the symbol named then
   (#2273 item 18); (3) the spine's OpenFIGI map, when its ticker is a spine ticker:
   ``openfigi/map`` (the map asks the newest two quarters' 13F CUSIPs too, a CINS as ``ID_CINS``). A CUSIP is never
@@ -116,12 +151,22 @@
   first time. A share that left the list and comes back is the same (#2849: PNI, 2026 Q1). ``_reportable`` names such a
   ticker and quarter: one of its CUSIPs is on the quarter's list and not on the list of the quarter before,
   ``REPORTABLE_HOLDERS`` or more filers wrote that CUSIP in both quarters before (so the share existed,
-  unlike a listing or a CUSIP change), no other CUSIP of the ticker on the list of the quarter before was held then (a
+  unlike a listing or a CUSIP change; in the second one before is enough when that quarter's list held it), no other
+  CUSIP of the ticker on the list of the quarter before was held then (a
   ``LINE_MOVES`` line does not count), the CUSIP's filers grew ``REPORTABLE_GROWTH`` times or more, and the buy that
   reads out of it is ``REPORTABLE_BUY`` or more of the ticker's shares. An old CUSIP no source names then counts as
   none, so its new CUSIP is marked: that flow is as false. Its flow is unknown: new and exited holders, buy, sell and
   ``breadth_chg`` are NULL, the type flows leave the ticker out, and once the quarter is settled
   ``sec13f_filer_breaks`` has one row of kind ``reportable`` for it (no filer, the ticker's shares).
+- *A share that leaves the list is not sold* (#2849: Telefonica's ADS, 2026 Q1, 250 filers to 49, once it traded over
+  the counter): its holders no longer have to report it. The first quarter off the list is marked in the same way when
+  the CUSIP's filers fell to a third or less, the sale that reads out of it is ``REPORTABLE_BUY`` or more, no other
+  CUSIP of the ticker is on the list, and the share still exists: it is the spine's own CUSIP of the ticker today, or a
+  later list has it again. A share that was taken over leaves the list too, and its exits stay as they are. Prices that
+  ended are no sign of a takeover: they took away seven live marks, all warrants, at least four of them suspended by the
+  NYSE for their low price on that day (#3171: GROVW, which went on over the counter, BURUW, BODYW, SSTPW).
+  shortcut: the spine is today's, so a mark of an old quarter goes at the next whole derive once the share is gone;
+  upgrade when the spine keeps the day a security ended.
 - *Split-adjusted flows* (#253, owner 16 Nov 2026, decision E): a filer's shares of the quarter before are put on the
   quarter's own share basis before the buy or sell is taken, with the prices store's ``split_factor`` at each quarter
   end (``adj_factor`` read as ``rcdata.read.bars`` reads it, the ticker's security as ``read.security_ids`` finds it).
@@ -257,8 +302,13 @@ UNIT_ROOM = 0.05
 DOUBT_USD = 1e9
 AGREE_BAND = 3.0                         # a line this near its consensus price agrees with it
 AGREE_HOLDERS = 25                       # measured: 202 or more for the real cases, 0 to 2 where the price was wrong
-REPEATED = 0.5                           # an amendment with more of a report's lines than this restates it (#2957)
+REPEATED = 0.5                           # an amendment with more of a report's lines or names restates it (#2957, #3327)
+ASIDE = 0.05                             # options and principal a report given again may lack or change, of its value
 NEAR = 10.0                              # a count this near the filer's next quarter is the same position
+SAME = 1.25                              # a count this near the filer's own of a quarter beside it is the same (#2959)
+AS_FILED = 1.05                          # a value counted this near the filed one is the filed one: no mark (#3167)
+STEADY = 2.0                             # a price that moved less than this to that quarter: that quarter can judge
+SPLIT = 1.45                             # holders' counts that moved by less (3 for 2, rounded) traded: no split
 NEIGHBOUR_DAYS = 100                     # a consensus price is checked against the quarters on either side (#780)
 ROWS_TOP = 50
 DEADLINE_DAYS = 45
@@ -336,6 +386,10 @@ STYLE_DIGITS = 10
 FILER_HOLDINGS = [("cik", "TEXT"), ("period", "DATE"), ("ticker", "TEXT"), ("shares", "DOUBLE"), ("value", "DOUBLE"),
                   ("weight", "DOUBLE"), ("rank", "INTEGER")]
 FILER_TOP = 25
+# #3167 (avo, 29 Dec 2026): what the build corrected in a filer's lines of a ticker (``_far_rows``), beside what was
+# filed, so a screen can mark a number that is our reading and not the filing's.
+CORRECTED = [("ticker", "TEXT"), ("period", "DATE"), ("cik", "TEXT"), ("filer_name", "TEXT"), ("how", "TEXT"),
+             ("shares", "DOUBLE"), ("value", "DOUBLE"), ("filed_shares", "DOUBLE"), ("filed_value", "DOUBLE")]
 FAMILY_STOP = {"THE"}                    # a leading word that names no firm
 FAMILY_HOPS = 5                          # parent links followed to a family's root (a cycle stops sooner)
 # #925 (avo, 21 Nov 2026): firm words whose filers are one family even where no filing names the other. The SEC's
@@ -348,7 +402,7 @@ FAMILY_HOPS = 5                          # parent links followed to a family's r
 # been measured on the live store and written into the issue.
 FAMILY_FIRMS = frozenset({"VANGUARD"})
 STARTED, STOPPED = "started", "stopped"
-REPORTABLE = "reportable"                # a break of the whole ticker: its share entered the 13(f) list or came back
+REPORTABLE = "reportable"                # a break of the whole ticker: its share entered the 13(f) list, came back or left
 REPORTABLE_HOLDERS = 2                   # filers of the CUSIP in both quarters before; one can be a mistyped CUSIP
 # ... and the buy that reads out of it is at least this share of the ticker's 13F shares. A CUSIP change whose holders
 # carry over buys nothing false (XOM 2026 Q3: 5%). Measured 23 Dec 2026 over 1,172 first listings: the false ones lie
@@ -361,7 +415,8 @@ REPORTABLE_GROWTH = 3
 SCHEMAS = {"sec13f_cusip_map": MAP, "sec13f_filer_period": FILER, "sec13f_ticker_period": TICKER,
            "sec13f_periods": PERIODS, "sec13f_filer_breaks": BREAKS, "sec13f_type_holdings": TYPES,
            "sec13f_type_sector": TYPE_SECTOR, "sec13f_type_flow": TYPE_FLOW, "sec13f_filer_style": STYLE,
-           "sec13f_filer_holdings": FILER_HOLDINGS, FILER_TYPE_TABLE: FILER_TYPE, **sec13f_extras.SCHEMAS}
+           "sec13f_filer_holdings": FILER_HOLDINGS, "sec13f_corrected": CORRECTED,
+           FILER_TYPE_TABLE: FILER_TYPE, **sec13f_extras.SCHEMAS}
 TABLES = tuple(SCHEMAS)
 # Each filer's family root as the last derive built it (``_family``): what a per-quarter derive checks its kept
 # quarters against. Not a served table, so not in ``SCHEMAS``.
@@ -382,8 +437,9 @@ ISSUE_KINDS = {
     "value_rescaled": "one of the largest filer-quarters whose VALUE was off by a factor of 1,000 (or 1,000,000) and "
                       "was rescaled",
     "value_row_replaced": "one of the largest holdings whose value lay 300 times or more from the 13F's own price "
-                          "for it and was read at that price",
-    "share_row_replaced": "one of the largest holdings whose share count, not its value, was wrong by 300 times or "
+                          "for it, or 3 times and its share count is the one of the filer's quarters beside it, and "
+                          "was read at that price",
+    "share_row_replaced": "one of the largest holdings whose share count, not its value, was wrong by 3 times or "
                           "more against the 13F's own price for it: read as value over price, or swapped with it",
     "value_suspect": "one of the largest filer-quarters left as filed whose VALUE per share lies over 3 times above or "
                      "below the 13F's own prices (VALUE or share counts wrong)",
@@ -477,7 +533,7 @@ def active_accessions(rows) -> list[str]:
 
 def _repeated(con: duckdb.DuckDBPyConnection, files, rows, active: list[str]) -> set[str]:
     """The accessions of ``active`` left out because another report of the filer's quarter holds their lines again
-    (module doc, #2957). ``rows`` as in ``active_accessions``."""
+    (module doc, #2957, #3327). ``rows`` as in ``active_accessions``."""
     of = {r[0]: r[1:3] for r in rows}
     sets: dict[tuple, list[str]] = {}
     for acc in active:
@@ -487,20 +543,77 @@ def _repeated(con: duckdb.DuckDBPyConnection, files, rows, active: list[str]) ->
         return set()
     common.temp_rows(con, "_twice", [("old", "TEXT"), ("new", "TEXT")], pairs)
     con.execute(f"""CREATE OR REPLACE TEMP TABLE _twice_line AS
-        SELECT accession, upper(cusip) AS cusip, shares, upper(sh_type) || '/' || upper(coalesce(trim(put_call), ''))
-                   AS kind, count(*) AS n
+        SELECT accession, upper(cusip) AS cusip, shares,
+               upper(coalesce(sh_type, '')) || '/' || upper(coalesce(trim(put_call), '')) AS kind, count(*) AS n,
+               sum(value_usd) AS usd
         FROM {common.files_sql(files)} WHERE accession IN (SELECT old FROM _twice UNION SELECT new FROM _twice)
         GROUP BY ALL""")
-    # A pair with nothing in common has no row in ``b``, so it is not one of the two.
-    return {r[0] for r in con.execute(f"""
-        WITH n AS (SELECT accession, sum(n) AS n FROM _twice_line GROUP BY ALL),
-             b AS (SELECT t.old, t.new, sum(o.n) AS in_new, sum(w.n) AS in_old FROM _twice t
+    con.execute("""CREATE OR REPLACE TEMP TABLE _twice_name AS
+        SELECT accession, kind, cusip, coalesce(sum(usd), 0) AS usd FROM _twice_line GROUP BY ALL""")
+    # A kind of line stands again with more than half of the names and of the value of each, the shares at nearly the same
+    # total; they must. A total equal to the dollar is the same money, whichever names it was written beside (GFS Advisors
+    # 2026 Q2).
+    again = set(con.execute(f"""
+        WITH s AS (SELECT accession, kind, count(*) AS names, sum(usd) AS usd FROM _twice_name GROUP BY ALL),
+             c AS (SELECT t.old, t.new, o.kind, count(*) AS names, sum(o.usd) AS old_usd, sum(w.usd) AS new_usd
+                   FROM _twice t JOIN _twice_name o ON o.accession = t.old
+                   JOIN _twice_name w ON w.accession = t.new AND w.cusip = o.cusip AND w.kind = o.kind GROUP BY ALL),
+             k AS (SELECT t.old, t.new, o.kind = 'SH/' AND least(o.names, w.names) >= {MIN_NAMES} AS long, o.usd,
+                          coalesce(c.names > {REPEATED!r} * greatest(o.names, w.names)
+                                   AND ((o.usd = w.usd AND o.usd > 0)
+                                        OR (c.old_usd > {REPEATED!r} * o.usd AND c.new_usd > {REPEATED!r} * w.usd
+                                            AND (o.kind <> 'SH/' OR greatest(o.usd, w.usd)
+                                                                    < {SAME!r} * least(o.usd, w.usd)))), false) AS again
+                   FROM _twice t JOIN s o ON o.accession = t.old
+                   LEFT JOIN s w ON w.accession = t.new AND w.kind = o.kind
+                   LEFT JOIN c ON c.old = t.old AND c.new = t.new AND c.kind = o.kind)
+        SELECT old, new FROM k GROUP BY ALL
+        HAVING bool_or(long AND again)
+           AND coalesce(sum(usd) FILTER (WHERE NOT again), 0) <= {ASIDE!r} * sum(usd)""").fetchall())
+    # Line by line (#2957): most of the old report's lines stand in the new one, or all of the new one's in the old one.
+    # A line the old report writes twice stands again when the new one writes it once (Price Capital, 2020 Q1), but not the
+    # other way round. The same lines at other values are a correction.
+    inside = {}                                                     # (old, new) -> the two are equal
+    for old, new, most, whole, equal in con.execute(f"""
+        WITH n AS (SELECT accession, sum(n) AS n, sum(usd) AS usd FROM _twice_line GROUP BY ALL),
+             b AS (SELECT t.old, t.new, sum(o.n) AS again, sum(least(o.n, w.n)) AS both FROM _twice t
                    JOIN _twice_line o ON o.accession = t.old
                    JOIN _twice_line w ON w.accession = t.new AND w.cusip = o.cusip AND w.shares = o.shares
                                      AND w.kind = o.kind GROUP BY ALL)
-        SELECT CASE WHEN b.in_old = nw.n THEN b.new ELSE b.old END
-        FROM b JOIN n od ON od.accession = b.old JOIN n nw ON nw.accession = b.new
-        WHERE b.in_old = nw.n OR b.in_new > {REPEATED!r} * od.n""").fetchall()}
+        SELECT b.old, b.new, b.again > {REPEATED!r} * od.n,
+               b.both = nw.n AND (b.both < od.n OR nw.usd IS NOT DISTINCT FROM od.usd), b.both = od.n
+        FROM b JOIN n od ON od.accession = b.old JOIN n nw ON nw.accession = b.new""").fetchall():
+        if most:
+            again.add((old, new))
+        if whole:
+            inside[old, new] = equal
+    shared = {(old, new): whole for old, new, whole in con.execute("""
+        SELECT t.old, t.new, count(*) = count(o.cusip) FROM _twice t JOIN _twice_name w ON w.accession = t.new
+        LEFT JOIN _twice_name o ON o.accession = t.old AND o.cusip = w.cusip AND o.kind = w.kind
+        GROUP BY ALL HAVING count(o.cusip) > 0""").fetchall()}        # a name in common -> every name of the new one
+    out: set[str] = set()
+    for reports in sets.values():
+        kept: list[str] = []
+        replaced: set[str] = set()
+        for i, new in enumerate(reports):
+            # an earlier report filed once more, after another had replaced it: the newest word, it replaces that one
+            back = (any(inside.get((old, new)) for old in replaced) and any((old, new) in again for old in kept)
+                    and not any((old, new) in inside for old in kept))
+            # nothing new: its lines stood in an earlier report, and no name of them went with that one
+            if not back and any((old, new) in inside for old in reports[:i]) and any(
+                    shared.get((old, new)) for old in kept):
+                out.add(new)
+                continue
+            replaced |= {old for old in kept if (old, new) in again}
+            out |= replaced
+            kept = [old for old in kept if old not in out] + [new]
+        # An addition whose names stand in nothing that counts: the report that gave it again went for one without it
+        # (UBS O'Connor, 2021 Q2).
+        for acc in reversed(reports):
+            if acc in out and not any((acc, k) in shared or (k, acc) in shared for k in kept):
+                out.discard(acc)
+                kept.append(acc)
+    return out
 
 
 def _closed(con: duckdb.DuckDBPyConnection) -> None:
@@ -716,8 +829,8 @@ def _successions(con: duckdb.DuckDBPyConnection) -> None:
 
 def _newly_reportable(con: duckdb.DuckDBPyConnection) -> None:
     """``_reportable(ticker, period)`` (TEMP): the tickers whose share became reportable on Form 13F in the quarter
-    (module doc, #2664). Empty without the 13(f) list; a quarter is judged only when the list of the quarter before
-    is held, so the first list marks nothing. Reads ``_flow`` and ``_tot``."""
+    (module doc, #2664), or stopped being it (#2849). Empty without the 13(f) list; a quarter is judged only when the
+    list of the quarter before is held, so the first list marks nothing. Reads ``_flow`` and ``_tot``."""
     _empty(con, "_reportable", [("ticker", "TEXT"), ("period", "DATE")])
     if not sec13f_list.parquet_path().exists():
         return
@@ -732,14 +845,30 @@ def _newly_reportable(con: duckdb.DuckDBPyConnection) -> None:
                      AND (cusip, {before.format('period')}) NOT IN (SELECT (cusip, period) FROM l))
         SELECT DISTINCT m.ticker, m.period
         FROM n JOIN sec13f_cusip_map m ON m.cusip = n.cusip AND m.period = n.period
-        JOIN sec13f_cusip_map a ON a.cusip = n.cusip AND a.period = n.prev AND a.holders >= {REPORTABLE_HOLDERS}
-                               AND m.holders >= {REPORTABLE_GROWTH} * a.holders
+        LEFT JOIN sec13f_cusip_map a ON a.cusip = n.cusip AND a.period = n.prev
         JOIN sec13f_cusip_map b ON b.cusip = n.cusip AND b.period = {before.format('n.prev')}
                                AND b.holders >= {REPORTABLE_HOLDERS}
         JOIN _tot t ON t.ticker = m.ticker AND t.period = m.period
         JOIN _flow fl ON fl.ticker = m.ticker AND fl.period = m.period AND fl.buy >= {REPORTABLE_BUY} * t.shares
-        WHERE NOT EXISTS (SELECT 1 FROM sec13f_cusip_map o JOIN l ON l.cusip = o.cusip AND l.period = o.period
-                        WHERE o.ticker = m.ticker AND o.period = n.prev AND o.map_source <> '{MOVED}')""")
+        WHERE m.holders >= {REPORTABLE_GROWTH} * coalesce(a.holders, 0)
+          -- off the list for one quarter only: the holders of the quarter before it prove the share (#2849)
+          AND (a.holders >= {REPORTABLE_HOLDERS} OR (n.cusip, {before.format('n.prev')}) IN (SELECT (cusip, period) FROM l))
+          AND NOT EXISTS (SELECT 1 FROM sec13f_cusip_map o JOIN l ON l.cusip = o.cusip AND l.period = o.period
+                          WHERE o.ticker = m.ticker AND o.period = n.prev AND o.map_source <> '{MOVED}')
+        UNION
+        SELECT DISTINCT a.ticker, g.period
+        FROM (SELECT cusip, period AS prev, last_day(period + INTERVAL 3 MONTH) AS period FROM l) g
+        JOIN sec13f_cusip_map a ON a.cusip = g.cusip AND a.period = g.prev AND a.ticker IS NOT NULL
+        LEFT JOIN sec13f_cusip_map m ON m.cusip = g.cusip AND m.period = g.period
+        LEFT JOIN _tot t ON t.ticker = a.ticker AND t.period = g.period
+        JOIN _flow fl ON fl.ticker = a.ticker AND fl.period = g.period
+                     AND fl.sell >= {REPORTABLE_BUY} * (fl.sell + coalesce(t.shares, 0))
+        WHERE g.period IN (SELECT period FROM l) AND (g.cusip, g.period) NOT IN (SELECT (cusip, period) FROM l)
+          AND a.holders >= {REPORTABLE_GROWTH} * greatest(coalesce(m.holders, 0), 1)
+          AND ((a.ticker, g.cusip) IN (SELECT (ticker, cusip) FROM _sp_security WHERE cusip IS NOT NULL)
+               OR EXISTS (SELECT 1 FROM l r WHERE r.cusip = g.cusip AND r.period > g.period))
+          AND NOT EXISTS (SELECT 1 FROM sec13f_cusip_map o JOIN l ON l.cusip = o.cusip AND l.period = o.period
+                          WHERE o.ticker = a.ticker AND o.period = g.period AND o.map_source <> '{MOVED}')""")
 
 
 def _one_per_key(con: duckdb.DuckDBPyConnection) -> None:
@@ -903,13 +1032,20 @@ def _splits(con: duckdb.DuckDBPyConnection) -> None:
 SP_TICKER = ("(SELECT * FROM _sp_security WHERE ticker IS NOT NULL "
              "QUALIFY row_number() OVER (PARTITION BY ticker ORDER BY gvkey IS NULL, gvkey, iid, cusip) = 1)")
 
+# ``_owners`` row ``o`` is the spine's security ``s`` itself, or its Canadian or when-issued line (``01C`` of ``01``) that
+# alone owns the CUSIP (``_owners``): no other security's claim, so it refuses no name (#3171).
+_OWN_LINE = (f"(o.gvkey = s.gvkey AND (o.iid IS NOT DISTINCT FROM s.iid "
+             f"OR regexp_replace(o.iid, '{ticker_history._NOISE_IID.pattern}', '') IS NOT DISTINCT FROM s.iid))")
+
 OWNERS = [("cusip", "TEXT"), ("gvkey", "TEXT"), ("iid", "TEXT"), ("efffrom", "DATE"), ("effthru", "DATE")]
 
 
 def _owners(con: duckdb.DuckDBPyConnection) -> None:
     """``_owners(cusip, gvkey, iid, efffrom, effthru)`` (TEMP): every security Compustat gives each CUSIP, now or
     before, with the dates of its identifier history; a security's own CUSIP with no dated row has none (NULL: any
-    period)."""
+    period). A Canadian or when-issued line beside another line of the same company (``01C`` beside ``01``) is no owner
+    of its own: it made two of one, so 1,787 delisted names stayed unnamed (#3149: PXD, HES, FL, BIPC). One that is the
+    company's only line of the CUSIP is an owner (#3171)."""
     security = wrds.parquet_files(wrds.SEC_IDHIST.name, "security")
     history = wrds.parquet_files(wrds.SEC_IDHIST.name, "sec_idhist")
     _empty(con, "_owners", OWNERS)
@@ -921,6 +1057,9 @@ def _owners(con: duckdb.DuckDBPyConnection) -> None:
             FROM {common.files_sql(security)} s WHERE s.cusip IS NOT NULL AND NOT EXISTS (
                 SELECT 1 FROM _owners o WHERE o.cusip = upper(s.cusip) AND o.gvkey = s.gvkey
                                          AND o.iid IS NOT DISTINCT FROM s.iid)""")
+    con.execute("""DELETE FROM _owners WHERE regexp_matches(coalesce(iid, ''), $1) AND (cusip, gvkey) IN (
+        SELECT (cusip, gvkey) FROM _owners WHERE NOT regexp_matches(coalesce(iid, ''), $1))""",
+                [ticker_history._NOISE_IID.pattern])
 
 
 def _figi(con: duckdb.DuckDBPyConnection) -> None:
@@ -932,8 +1071,8 @@ def _figi(con: duckdb.DuckDBPyConnection) -> None:
 
 
 TEMPS = ("_closed", "_sets", "_sp_security", "_sp_hist", "_sp_tic", "_sp_tickers", "_sp_sp500", "_sp_sector", "_sp_issuer", "_tag_src", "_split", "_owners", "_figi", "_active", "_conf", "_long", "_px", "_ratio",
-         "_pxfix", "_fac", "_px2", "_far", "_rowfix", "_moved", "_held", "_succ",
-         "_cp", "_m_hist", "_m_cur", "_m_owner", "_m_dated", "_m_figi", "_filers", "_filed", "_twice", "_twice_line",
+         "_pxfix", "_fac", "_px2", "_far", "_sure", "_rowfix", "_moved", "_held", "_succ",
+         "_cp", "_m_hist", "_m_cur", "_m_owner", "_m_dated", "_m_figi", "_filers", "_filed", "_twice", "_twice_line", "_twice_name",
          "_deadline", "_tot", "_pos", "_shape",
          "_family",
          "_pairs", "_flow", "_reportable", "_tag", *sec13f_extras.TEMPS)
@@ -1166,6 +1305,7 @@ class OwnershipServe:
             counts["sec13f_type_flow"] = self._type_flow(con, snap)
             counts["sec13f_filer_style"] = self._style(con, ctx.as_of or self.default_as_of())
             counts["sec13f_filer_holdings"] = self._filer_holdings(con)
+            counts["sec13f_corrected"] = self._corrected(con)
             counts.update(sec13f_extras.build(con, _pad_cusips, files))
             if keep is not None:
                 for t in SCHEMAS:
@@ -1183,7 +1323,8 @@ class OwnershipServe:
             summary["rescaled"] = common.count(con, "sec13f_filer_period", "value_factor <> 1")
             summary["px_fixed"] = common.count(con, "_pxfix")
             summary["rows_replaced"] = common.count(con, "_rowfix", "how = 'value'")
-            summary["shares_replaced"] = common.count(con, "_rowfix", "how <> 'value'")
+            summary["shares_replaced"] = common.count(con, "_rowfix", "how IN ('shares', 'swapped')")
+            summary["near_replaced"] = common.count(con, "_rowfix", "starts_with(how, 'near')")
             summary["succeeded"] = common.count(con, "_succ")
             if left_out:
                 summary["left_out"] = left_out
@@ -1264,10 +1405,13 @@ class OwnershipServe:
                   AND h.cik IS NOT NULL AND h.period IS NOT NULL""")
             _pad_cusips(con)
         periods = _periods_of(con, "_long")
+        # A filer has one say in a price, however many lines it writes (#3128: one filer's 170 of FLQM's 350 lines, in
+        # thousands, moved the median of 170 filers by 1,000): the median of each filer's own median.
         _by_period(con, periods, "_px", f"""
-            SELECT cusip, period, median(value_usd / shares) FROM _long
-            WHERE period = ? AND shares > 0 AND value_usd > 0
-            GROUP BY ALL HAVING count(DISTINCT cik) >= {CONSENSUS_FILERS}""",
+            SELECT cusip, period, median(own) FROM (
+                SELECT cusip, period, cik, median(value_usd / shares) AS own FROM _long
+                WHERE period = ? AND shares > 0 AND value_usd > 0 GROUP BY ALL)
+            GROUP BY ALL HAVING count(*) >= {CONSENSUS_FILERS}""",
                    [("cusip", "TEXT"), ("period", "DATE"), ("px", "DOUBLE")])
         _consensus_guard(con)
         _by_period(con, periods, "_ratio", """
@@ -1279,10 +1423,11 @@ class OwnershipServe:
             SELECT cik, period, names, ratio, {_factor_sql()} AS factor FROM _ratio""")
         # #2850: the prices once more, from the values after the filers' factors.
         _by_period(con, periods, "_px2", f"""
-            SELECT l.cusip, l.period, median(l.value_usd * coalesce(x.factor, 1.0) / l.shares)
-            FROM _long l LEFT JOIN _fac x ON x.cik = l.cik AND x.period = l.period
-            WHERE l.period = ? AND l.shares > 0 AND l.value_usd > 0
-            GROUP BY ALL HAVING count(DISTINCT l.cik) >= {CONSENSUS_FILERS}""",
+            SELECT cusip, period, median(own) FROM (
+                SELECT l.cusip, l.period, l.cik, median(l.value_usd * coalesce(x.factor, 1.0) / l.shares) AS own
+                FROM _long l LEFT JOIN _fac x ON x.cik = l.cik AND x.period = l.period
+                WHERE l.period = ? AND l.shares > 0 AND l.value_usd > 0 GROUP BY ALL)
+            GROUP BY ALL HAVING count(*) >= {CONSENSUS_FILERS}""",
                    [("cusip", "TEXT"), ("period", "DATE"), ("px", "DOUBLE")])
         con.execute(f"""UPDATE _px SET px = n.px FROM _px2 n WHERE _px.cusip = n.cusip AND _px.period = n.period
             AND (n.px > {ROW_BAND!r} * _px.px OR n.px * {ROW_BAND!r} < _px.px)
@@ -1314,11 +1459,12 @@ class OwnershipServe:
 
     @staticmethod
     def _far_rows(con: duckdb.DuckDBPyConnection, periods: list) -> None:
-        """One holding 300 times or more (``ROW_BAND``) from its consensus price, corrected in ``_long`` and listed in
-        ``_rowfix``: at its price inside a filer whose median is clean (#780: 2018 Q3, a few lines of one filer worth
-        $258T) or with too few names for the median test; or, when the share count is what is wrong, its shares
-        (module doc, #2850). A line read at its price never exceeds ``COVER_ROOM`` times its filing's own cover total
-        (#932: 836 trillion shares put 2017 Q3 at $15,848T, a million times its cover)."""
+        """One holding 300 times or more (``ROW_BAND``) from its consensus price, where that is confirmed (``_sure``),
+        corrected in ``_long`` and listed in ``_rowfix``, and one 3 times or more from it where the filer says which
+        column is wrong (#2959): at its price inside a filer whose median is clean (#780: 2018 Q3, a few lines of one
+        filer worth $258T) or with too few names for the median test; or, when the share count is what is wrong, its
+        shares (module doc, #2850). A line read at its price never exceeds ``COVER_ROOM`` times its filing's own cover
+        total (#932: 836 trillion shares put 2017 Q3 at $15,848T, a million times its cover)."""
         _by_period(con, periods, "_far", f"""
             SELECT l.rowid, l.cik, l.period, l.cusip, l.filer_name, l.shares, l.value_usd * coalesce(x.factor, 1.0),
                    p.px, coalesce(x.factor, 1.0), l.value_scale, l.cover_value * coalesce(x.factor, 1.0), x.names
@@ -1330,6 +1476,15 @@ class OwnershipServe:
                    [("rid", "BIGINT"), ("cik", "TEXT"), ("period", "DATE"), ("cusip", "TEXT"), ("filer_name", "TEXT"),
                     ("shares", "DOUBLE"), ("value", "DOUBLE"), ("px", "DOUBLE"), ("factor", "DOUBLE"),
                     ("scale", "INTEGER"), ("cover", "DOUBLE"), ("names", "BIGINT")])
+        # the prices more than half of their CUSIP's filers have (#3128)
+        _by_period(con, periods, "_sure", f"""
+            SELECT l.cusip, l.period FROM _long l JOIN _px p ON p.cusip = l.cusip AND p.period = l.period
+            LEFT JOIN _fac x ON x.cik = l.cik AND x.period = l.period
+            WHERE l.period = ? AND l.shares > 0 AND l.value_usd > 0 AND l.cusip IN (SELECT cusip FROM _far)
+            GROUP BY ALL HAVING 2 * count(DISTINCT l.cik) FILTER (
+                WHERE l.value_usd * coalesce(x.factor, 1.0) / l.shares / p.px
+                      BETWEEN {1 / AGREE_BAND!r} AND {AGREE_BAND!r}) > count(DISTINCT l.cik)""",
+                   [("cusip", "TEXT"), ("period", "DATE")])
         before = "CAST(date_trunc('quarter', CAST(? AS DATE)) - INTERVAL 1 DAY AS DATE)"
         after = "last_day(CAST(? AS DATE) + INTERVAL 3 MONTH)"
         _by_period(con, periods, "_rowfix", f"""
@@ -1373,6 +1528,12 @@ class OwnershipServe:
                               held IS NOT NULL AND NOT unit AND {_near("held * f.px", "f.shares", SWAP_ROOM)} AS swap,
                               f.low_shares > a.shares AND a.holders >= {AGREE_HOLDERS} AS too_many,
                               seen.off_filed, seen.off_priced, book.total,
+                              -- most filers have the price, or it is near one that most have in a quarter beside
+                              f.cusip IN (SELECT cusip FROM _sure WHERE period = ?)
+                                  OR (f.cusip IN (SELECT cusip FROM _sure WHERE period = {before})
+                                      AND {_near("f.px", "b.px", AGREE_BAND)})
+                                  OR (f.cusip IN (SELECT cusip FROM _sure WHERE period = {after})
+                                      AND {_near("f.px", "d.px", AGREE_BAND)}) AS sure,
                               low AND ({_near("f.value / f.shares", "b.px", AGREE_BAND)}
                                        OR {_near("f.value / f.shares", "d.px", AGREE_BAND)}) AS as_around
                        FROM f LEFT JOIN agree a USING (cusip) LEFT JOIN book ON book.cik = f.cik
@@ -1387,7 +1548,7 @@ class OwnershipServe:
                                            AND (too_many OR NOT unit
                                                 OR (names >= {MIN_NAMES} AND low_shares * px > total)) THEN 'shares'
                                       ELSE 'value' END AS how
-                       FROM w WHERE as_around IS NOT TRUE)
+                       FROM w WHERE sure AND as_around IS NOT TRUE)
             SELECT rid, cik, period, cusip, filer_name, value, factor, shares, how,
                    CASE how WHEN 'swapped' THEN shares WHEN 'shares' THEN value ELSE shares * px END,
                    CASE how WHEN 'swapped' THEN held WHEN 'shares' THEN value / px ELSE shares END
@@ -1395,8 +1556,90 @@ class OwnershipServe:
                    [("rid", "BIGINT"), ("cik", "TEXT"), ("period", "DATE"), ("cusip", "TEXT"), ("filer_name", "TEXT"),
                     ("old_value", "DOUBLE"), ("factor", "DOUBLE"), ("old_shares", "DOUBLE"), ("how", "TEXT"),
                     ("new_value", "DOUBLE"), ("new_shares", "DOUBLE")])
-        con.execute("UPDATE _long SET value_usd = r.new_value / r.factor, shares = r.new_shares FROM _rowfix r "
-                    "WHERE _long.rowid = r.rid")
+        fix = ("UPDATE _long SET value_usd = r.new_value / r.factor, shares = r.new_shares FROM _rowfix r "
+               "WHERE _long.rowid = r.rid")
+        con.execute(fix)
+        # #2959: a line 3 to 300 times off, where the filer's own quarters or its report's total say which column it is.
+        _by_period(con, periods, "_rowfix", f"""
+            WITH g AS (SELECT l.rowid AS rid, l.cik, l.cusip, l.filer_name, l.shares, p.px, x.names,
+                              coalesce(x.factor, 1.0) AS factor, l.value_usd * coalesce(x.factor, 1.0) AS value,
+                              x.ratio * coalesce(x.factor, 1.0) AS ratio, value / l.shares / p.px AS off
+                       FROM _long l JOIN _px p ON p.cusip = l.cusip AND p.period = l.period
+                       LEFT JOIN _fac x ON x.cik = l.cik AND x.period = l.period
+                       WHERE l.period = ? AND l.shares > 0 AND l.value_usd > 0),
+                 m AS (SELECT * FROM g WHERE off BETWEEN {1 / ROW_BAND!r} AND {ROW_BAND!r}
+                                         AND off NOT BETWEEN {1 / AGREE_BAND!r} AND {AGREE_BAND!r}),
+                 sure AS (SELECT cusip FROM g WHERE cusip IN (SELECT cusip FROM m) GROUP BY cusip
+                          HAVING count(DISTINCT cik) FILTER (WHERE off BETWEEN {1 / AGREE_BAND!r} AND {AGREE_BAND!r})
+                                 >= greatest({CONSENSUS_FILERS}, floor(count(DISTINCT cik) / 2) + 1)),
+                 mine AS (SELECT cik, cusip, sum(shares) AS filed, sum(value) / any_value(px) AS priced FROM g
+                          WHERE (cik, cusip) IN (SELECT (cik, cusip) FROM m) GROUP BY ALL),
+                 -- a split between the two quarters: three of four holders moved their count the same way and the two
+                 -- prices bear it out (#3171); a line that is itself in doubt has no say
+                 step AS (SELECT b.cusip, b.period, median(n.shares / b.shares) AS split
+                          FROM (SELECT cik, cusip, sum(shares) AS shares FROM g WHERE cusip IN (SELECT cusip FROM m)
+                                AND off BETWEEN {1 / AGREE_BAND!r} AND {AGREE_BAND!r} GROUP BY ALL) n
+                          JOIN (SELECT l.cik, l.cusip, l.period, sum(l.shares) AS shares FROM _long l
+                                JOIN _px p ON p.cusip = l.cusip AND p.period = l.period
+                                LEFT JOIN _fac x ON x.cik = l.cik AND x.period = l.period
+                                WHERE l.period IN ({before}, {after}) AND l.shares > 0 AND l.cusip IN (SELECT cusip FROM m)
+                                  AND l.value_usd * coalesce(x.factor, 1.0) / l.shares / p.px
+                                      BETWEEN {1 / AGREE_BAND!r} AND {AGREE_BAND!r} GROUP BY ALL) b USING (cik, cusip)
+                          JOIN _px p ON p.cusip = b.cusip AND p.period = b.period
+                          JOIN _px t ON t.cusip = b.cusip AND t.period = ? GROUP BY ALL
+                          HAVING count(*) >= {CONSENSUS_FILERS}
+                             AND abs(ln(median(n.shares / b.shares))) > ln({SPLIT!r})
+                             AND {_near("any_value(p.px)", "any_value(t.px) * median(n.shares / b.shares)", STEADY)}
+                             AND abs(ln(any_value(p.px) / any_value(t.px) / median(n.shares / b.shares)))
+                                 < abs(ln(any_value(p.px) / any_value(t.px)))
+                             AND 4 * greatest(count(*) FILTER (WHERE n.shares / b.shares > {SAME!r}),
+                                              count(*) FILTER (WHERE n.shares / b.shares < 1 / {SAME!r})) >= 3 * count(*)),
+                 -- the filer's own count beside it, and over a split the same on this quarter's share basis
+                 near AS (SELECT l.cik, l.cusip, l.period, sum(l.shares) AS shares, sum(l.shares * s.split) AS turned,
+                                 any_value({_near("p.px", "t.px", STEADY)} AND s.split IS NULL) AS steady
+                          FROM _long l JOIN mine USING (cik, cusip)
+                          LEFT JOIN step s ON s.cusip = l.cusip AND s.period = l.period
+                          JOIN _px p ON p.cusip = l.cusip AND p.period = l.period
+                          JOIN _px t ON t.cusip = l.cusip AND t.period = ?
+                          LEFT JOIN _fac x ON x.cik = l.cik AND x.period = l.period
+                          WHERE l.period IN ({before}, {after}) AND l.shares > 0
+                            AND ({_near("p.px", "t.px", STEADY)} OR s.split IS NOT NULL)
+                            AND l.value_usd * coalesce(x.factor, 1.0) / l.shares / p.px
+                                BETWEEN {1 / AGREE_BAND!r} AND {AGREE_BAND!r} GROUP BY ALL),
+                 seen AS (SELECT cik, cusip,
+                                 bool_and({_near("priced", "n.shares", SAME)}) FILTER (WHERE steady) AS all_priced,
+                                 bool_or({_near("priced", "n.shares", SAME)}) FILTER (WHERE steady) AS any_priced,
+                                 bool_and({_near("filed", "n.shares", SAME)}) FILTER (WHERE steady) AS all_filed,
+                                 bool_or({_near("filed", "n.shares", SAME)}) FILTER (WHERE steady) AS any_filed,
+                                 bool_and({_near("priced", "n.turned", SAME)}) AS turned_priced,
+                                 bool_or({_near("priced", "n.turned", SAME)}) AS turned_any_priced,
+                                 bool_and({_near("filed", "n.turned", SAME)}) AS turned_filed,
+                                 bool_or({_near("filed", "n.turned", SAME)}) AS turned_any_filed
+                          FROM mine JOIN near n USING (cik, cusip) GROUP BY ALL),
+                 book AS (SELECT l.cik, max(l.cover_value * coalesce(x.factor, 1.0)) AS cover,
+                                 sum(l.value_usd * coalesce(x.factor, 1.0)) AS value
+                          FROM _long l LEFT JOIN _fac x ON x.cik = l.cik AND x.period = l.period
+                          WHERE l.period = ? AND l.cik IN (SELECT cik FROM m) GROUP BY ALL),
+                 k AS (SELECT m.*, CASE
+                              -- a count over a split first: as it stands it is on the other share basis, and a holder's
+                              -- own count says more than its report's total
+                              WHEN s.turned_priced AND NOT s.turned_any_filed AND s.any_filed IS NOT TRUE
+                                   THEN 'near shares'
+                              WHEN s.turned_filed AND NOT s.turned_any_priced AND s.any_priced IS NOT TRUE
+                                   THEN 'near value'
+                              WHEN s.all_priced AND NOT s.any_filed THEN 'near shares'
+                              WHEN s.all_filed AND NOT s.any_priced THEN 'near value'
+                              WHEN s.cik IS NULL AND m.off < 1 AND m.names >= {MIN_NAMES}
+                                   AND {_near("m.ratio", "1.0", SAME)} AND {_near("b.cover", "b.value", SWAP_WIDE)}
+                                   AND m.shares * m.px > greatest(b.cover, b.value) THEN 'near shares'
+                              END AS how
+                       FROM m SEMI JOIN sure USING (cusip) LEFT JOIN seen s ON s.cik = m.cik AND s.cusip = m.cusip
+                       LEFT JOIN book b ON b.cik = m.cik)
+            SELECT rid, cik, CAST(? AS DATE), cusip, filer_name, value, factor, shares, how,
+                   CASE how WHEN 'near shares' THEN value ELSE shares * px END,
+                   CASE how WHEN 'near shares' THEN value / px ELSE shares END
+            FROM k WHERE how IS NOT NULL""")
+        con.execute(fix)
 
     @staticmethod
     def _map(con: duckdb.DuckDBPyConnection) -> int:
@@ -1419,13 +1662,13 @@ class OwnershipServe:
                    [("cusip", "TEXT"), ("period", "DATE"), ("ticker", "TEXT")])
         # The current CUSIP has no period of its own: it is refused for a period in which Compustat's dated history
         # gives the CUSIP to another security (or gives it with no dates), as a reused CUSIP would be (#236).
-        _by_period(con, periods, "_m_cur", """SELECT * FROM (
+        _by_period(con, periods, "_m_cur", f"""SELECT * FROM (
             WITH s AS (SELECT cusip, min(ticker) AS ticker, min(gvkey) AS gvkey, min(iid) AS iid FROM _sp_security
                        WHERE cusip IS NOT NULL GROUP BY ALL HAVING count(DISTINCT ticker) = 1)
             SELECT c.cusip, c.period, s.ticker,
                    s.gvkey IS NOT NULL AND EXISTS (
                        SELECT 1 FROM _owners o WHERE o.cusip = c.cusip
-                       AND NOT (o.gvkey = s.gvkey AND o.iid IS NOT DISTINCT FROM s.iid)
+                       AND NOT {_OWN_LINE}
                        AND (o.efffrom IS NULL OR o.efffrom <= c.period)
                        AND (o.effthru IS NULL OR c.period <= o.effthru)) AS refused
             FROM _cp c JOIN s ON s.cusip = c.cusip WHERE c.period = ?)""",
@@ -1452,29 +1695,38 @@ class OwnershipServe:
                                      AND (o.effthru IS NULL OR c.period <= o.effthru)
                        WHERE c.period = ? AND coalesce(b.refused, true) GROUP BY ALL
                        HAVING count(DISTINCT o.gvkey || '/' || coalesce(o.iid, '')) = 1),
-                 span AS (SELECT min(period) AS lo, max(period) AS hi FROM sec13f_filer_period),
+                 span AS (SELECT max(period) AS hi FROM sec13f_filer_period),
                  d AS (SELECT w.cusip, w.period, w.gvkey, w.iid, w.no_cur, min(t.tic) AS tic FROM w
                        JOIN _sp_tic t ON t.gvkey = w.gvkey AND t.iid IS NOT DISTINCT FROM w.iid
                                      AND (t.valid_from IS NULL OR t.valid_from <= w.period)
                                      AND (t.valid_to IS NULL OR w.period < t.valid_to)
-                       GROUP BY ALL HAVING count(DISTINCT t.tic) = 1)
-            SELECT d.cusip, d.period, d.gvkey, d.iid, d.tic FROM d, span
+                       GROUP BY ALL HAVING count(DISTINCT t.tic) = 1),
+                 -- #3198: a renamed security is one name over its whole history, the newest of the served span, as a
+                 -- listed one is; its symbol of the period only where the newest is refused below (SGMO, SGMOQ)
+                 newest AS (SELECT gvkey, iid, arg_max(tic, (coalesce(valid_from, DATE '1900-01-01'), tic)) AS tic
+                            FROM _sp_tic, span WHERE valid_from IS NULL OR valid_from <= span.hi GROUP BY gvkey, iid),
+                 c AS (SELECT cusip, period, gvkey, iid, no_cur, tic, false AS renamed FROM d
+                       UNION ALL
+                       SELECT d.cusip, d.period, d.gvkey, d.iid, d.no_cur, n.tic, true
+                       FROM d JOIN newest n ON n.gvkey = d.gvkey AND n.iid IS NOT DISTINCT FROM d.iid AND n.tic <> d.tic)
+            SELECT d.cusip, d.period, arg_max(d.tic, d.renamed) AS tic FROM c d, span
             WHERE d.tic NOT IN (SELECT ticker FROM _sp_tickers)
-              -- unheld CUSIP: no other gvkey's symbol anywhere in the served span, as the ticker key would join two
-              -- companies' quarters (MON, DCT, DTV: 325 symbols on 17 Dec 2026; WBD's 2002-2009 one is outside it)
+              -- unheld CUSIP: no other gvkey's symbol then or later in the served span, as the ticker key would join
+              -- two companies' quarters (MON, DCT, DTV). The symbol's last company keeps it (#3149: UTZ, once Coca-Cola
+              -- Hellenic's; VAL and ITGR); an earlier one is refused here, so the two never share it.
               AND NOT EXISTS (SELECT 1 FROM _sp_tic x WHERE x.tic = d.tic AND x.gvkey <> d.gvkey
-                              AND (x.valid_from IS NULL OR x.valid_from <= CASE WHEN d.no_cur THEN span.hi
+                              AND (x.valid_from IS NULL OR x.valid_from <= CASE WHEN d.no_cur OR d.renamed THEN span.hi
                                                                                  ELSE d.period END)
-                              AND (x.valid_to IS NULL OR CASE WHEN d.no_cur THEN span.lo ELSE d.period END
-                                                         < x.valid_to))
-              AND NOT EXISTS (SELECT 1 FROM d y WHERE y.tic = d.tic AND y.period = d.period
-                              AND (y.gvkey <> d.gvkey OR y.iid IS DISTINCT FROM d.iid)))""",
+                              AND (x.valid_to IS NULL OR d.period < x.valid_to))
+              -- another security's symbol of the period goes before this one's newest
+              AND NOT EXISTS (SELECT 1 FROM c y WHERE y.tic = d.tic AND y.period = d.period AND (d.renamed OR NOT y.renamed)
+                              AND (y.gvkey <> d.gvkey OR y.iid IS DISTINCT FROM d.iid))
+            GROUP BY d.cusip, d.period)""",
                    [("cusip", "TEXT"), ("period", "DATE"), ("ticker", "TEXT")])
         con.execute(f"""CREATE OR REPLACE TEMP TABLE _m_figi AS
             SELECT f.cusip, f.ticker, s.gvkey, s.iid,
                    s.gvkey IS NOT NULL AND EXISTS (SELECT 1 FROM _owners o WHERE o.cusip = f.cusip)
-                   AND NOT EXISTS (SELECT 1 FROM _owners o WHERE o.cusip = f.cusip AND o.gvkey = s.gvkey
-                                   AND o.iid IS NOT DISTINCT FROM s.iid) AS refused
+                   AND NOT EXISTS (SELECT 1 FROM _owners o WHERE o.cusip = f.cusip AND {_OWN_LINE}) AS refused
             FROM (SELECT cusip, min(ticker) AS ticker FROM _figi WHERE ticker IN (SELECT ticker FROM _sp_security)
                   GROUP BY cusip HAVING count(DISTINCT ticker) = 1) f
             JOIN {SP_TICKER} s ON s.ticker = f.ticker""")
@@ -1692,8 +1944,8 @@ class OwnershipServe:
         Per filer and ticker the change in shares against the quarter before, split-adjusted as the ticker flows
         are (``_PAIRS``), times the quarter's 13F price of the ticker (value over shares); a name every holder left
         takes the quarter before's price, put on the quarter's basis. Only filers that reported both quarters trade
-        (#732); ``filers`` counts them. A ticker that became reportable in the quarter adds no dollars
-        (#2664). A quarter whose quarter before the store does not hold has no row."""
+        (#732); ``filers`` counts them. A ticker that became reportable in the quarter, or stopped being it, adds no
+        dollars (#2664, #2849). A quarter whose quarter before the store does not hold has no row."""
         common.create_table(con, "sec13f_type_flow", TYPE_FLOW)
         _by_period(con, _periods_of(con, "_pairs"), "sec13f_type_flow", f"""
             WITH d AS MATERIALIZED (
@@ -1912,13 +2164,13 @@ class OwnershipServe:
                           f"{names} names, left as filed (${value:,.0f}): VALUE or share counts wrong"))
         for cik, period, cusip, name, old, new in con.execute(f"""
                 SELECT cik, period, cusip, filer_name, old_value, new_value FROM _rowfix
-                WHERE how = 'value'
+                WHERE how IN ('value', 'near value')
                 ORDER BY abs(old_value - new_value) DESC, cik, period, cusip LIMIT {ROWS_TOP}""").fetchall():
             found.append(("value_row_replaced", f"{cik}|{period}|{cusip}",
                           f"{name or cik}, {period}, {cusip}: ${old:,.0f} read at the 13F's own price, ${new:,.0f}"))
         for cik, period, cusip, name, old, new, value in con.execute(f"""
                 SELECT cik, period, cusip, filer_name, old_shares, new_shares, new_value FROM _rowfix
-                WHERE how <> 'value'
+                WHERE how NOT IN ('value', 'near value')
                 ORDER BY old_shares / new_shares * new_value DESC, cik, period, cusip LIMIT {ROWS_TOP}""").fetchall():
             found.append(("share_row_replaced", f"{cik}|{period}|{cusip}",
                           f"{name or cik}, {period}, {cusip}: {old:,.0f} shares read as {new:,.0f} (${value:,.0f})"))
@@ -1970,6 +2222,26 @@ class OwnershipServe:
             SELECT cik, period, NULL, NULL, value, value * 100 / book, NULL FROM rest WHERE value > book * 1e-9
             ORDER BY 1, 2, 7 NULLS LAST""")
         return common.count(con, "sec13f_filer_holdings")
+
+    @staticmethod
+    def _corrected(con: duckdb.DuckDBPyConnection) -> int:
+        """``sec13f_corrected``: per ticker, quarter and filer the lines ``_far_rows`` corrected, summed: ``shares`` and
+        ``value`` as every other table counts them, ``filed_shares`` and ``filed_value`` as the filing had them, and
+        ``how``, each rule that read them (#3167). The filer's own factor alone is no correction of a line: the filed VALUE
+        is read with it or as it stands in the filing, whichever is nearer the value counted, and a line in dollars of a
+        filer read in thousands goes back to what was filed, so it has no row where the two are within ``AS_FILED``."""
+        return common.create_table(con, "sec13f_corrected", CORRECTED, f"""
+            SELECT m.ticker, r.period, r.cik, max(r.filer_name) AS filer_name,
+                   string_agg(DISTINCT r.how, ', ' ORDER BY r.how) AS how,
+                   sum(r.new_shares / coalesce(v.units, 1)) AS shares, sum(r.new_value) AS value,
+                   sum(r.old_shares / coalesce(v.units, 1)) AS filed_shares,
+                   sum(if(abs(ln(r.old_value / r.factor / r.new_value)) < abs(ln(r.old_value / r.new_value)),
+                          r.old_value / r.factor, r.old_value)) AS filed_value
+            FROM _rowfix r JOIN sec13f_cusip_map m ON m.cusip = r.cusip AND m.period = r.period
+            LEFT JOIN _moved v ON v.cusip = r.cusip AND r.period BETWEEN v.first AND v.last
+            WHERE m.ticker IS NOT NULL
+              AND NOT (r.new_shares = r.old_shares AND {_near("r.new_value", "r.old_value / r.factor", AS_FILED)})
+            GROUP BY m.ticker, r.period, r.cik ORDER BY 1, 2, 3""")
 
     @staticmethod
     def _style(con: duckdb.DuckDBPyConnection, as_of: date) -> int:
@@ -2059,6 +2331,9 @@ class OwnershipServe:
         if summary.get("shares_replaced"):
             ctx.notes.append(f"{summary['shares_replaced']} holdings whose share count was wrong by 300 times or more: "
                              "read as value over price, or swapped back")
+        if summary.get("near_replaced"):
+            ctx.notes.append(f"{summary['near_replaced']} holdings 3 to 300 times from the 13F's own price: the column "
+                             "the filer's other quarters or its report's total show to be wrong read again")
         if summary.get("succeeded"):
             ctx.notes.append(f"{summary['succeeded']} filers succeeded by another (UW's successions): counted as their "
                              "successor across the hand-over, not as a stop")

@@ -26,7 +26,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -40,7 +39,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -50,6 +52,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.revenuechaser.v2.BuildConfig
@@ -235,12 +238,13 @@ fun BoardScreen(
                 } else if (side == null && shown.isEmpty()) {
                     item { CardText(kit.noFilterMatch) }
                 } else {
+                    val shares = faceShares(rows)
                     items(rows, key = { it.id + it.muted }) { r ->
                         RcRowCard(
                             r,
                             onList = r.ticker != null && r.ticker in onListSet,
                             onWatch = r.ticker?.let { t -> { watchFor = t } },
-                            shares = kit.faceShares,
+                            shares = shares,
                         ) { open = r.id }
                     }
                 }
@@ -249,8 +253,8 @@ fun BoardScreen(
                         if (tab != null && tab.pool.isNotEmpty()) {
                             RcButton(poolButton(showPool, tab.pool.size), { showPool = !showPool }, Modifier.padding(12.dp, 8.dp, 12.dp, 0.dp))
                         }
-                        // #61: the Long-term footer also names the companies left out, so it is not cut at two lines.
-                        RcFooter(footer(kit, parsed, tab, shown?.size, head, snapshot, nowMs), if (tab?.rowsFrom == "long_term") 6 else 2)
+                        // #61: the Long-term footer also names the companies left out; at 1.15 the others lost their build at two lines.
+                        RcFooter(footer(kit, parsed, tab, shown?.size, head, snapshot, nowMs), 6)
                     }
                     Spacer(Modifier.height(8.dp))
                 }
@@ -327,8 +331,8 @@ fun RcRowCard(
     r: ScreenRow,
     onList: Boolean = false,
     onWatch: (() -> Unit)? = null,
-    /** Each face figure's share of line 2; null for equal ones. */
-    shares: List<Float>? = null,
+    /** Each face figure's share of line 2, see [faceShares]. */
+    shares: List<Float> = faceShares(listOf(r)),
     onClick: () -> Unit,
 ) {
     val c = LocalRc.current
@@ -345,11 +349,22 @@ fun RcRowCard(
                 StateChip(g.label, g.state)
             }
         }
-        Row(Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Where the figures and their labels do not fit side by side, each label stands over its figure, on every card of the list.
+        // 40 dp are the page's and the card's own edges.
+        val over = shares.sum() * LocalDensity.current.fontScale > LocalConfiguration.current.screenWidthDp - 40
+        Row(
+            if (over) Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 6.dp) else Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             r.face.forEachIndexed { i, l ->
-                Cell(shares?.getOrNull(i) ?: 1f, if (i == 0) Place.Left else if (i == r.face.lastIndex) Place.Right else Place.Middle) {
+                val place = if (i == 0) Place.Left else if (i == r.face.lastIndex) Place.Right else Place.Middle
+                if (over) Column(Modifier.weight(shares[i]), horizontalAlignment = if (place == Place.Right) Alignment.End else Alignment.Start) {
+                    Text(l.label, color = c.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(l.value.ifEmpty { DASH } + if (l.key == "score" && l.partial && l.detail != null) " ${l.detail}" else "", color = tone(l), fontSize = 13.sp, style = Tabular, maxLines = 1)
+                } else Cell(shares[i], place) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(l.label, color = c.muted, fontSize = 11.sp, maxLines = 1)
+                        // A line too short for both cuts the label, never the figure.
+                        Text(l.label, color = c.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         Spacer(Modifier.width(4.dp))
                         Text(l.value.ifEmpty { DASH }, color = tone(l), fontSize = 13.sp, style = Tabular, maxLines = 1)
                         // #61: a marked figure says why ("2/3"), so the colour does not say it alone.
@@ -449,7 +464,12 @@ fun FundSections(r: ScreenRow, countries: JsonObject?, nowMs: Long) {
         return
     }
     val rail = remember(r, countries) { railFor(r.payload, countries, nowMs) }
-    RAIL_SECTIONS.forEach { title ->
+    // A Turnaround row carries no gates, period or audit at all: a line of "—" sections says nothing there.
+    val empty = if ("gates" in r.payload) emptySet() else setOfNotNull(
+        "Gates", "Period and statements".takeIf { rail.period.isEmpty() }, "Countries".takeIf { rail.countries == null },
+        "Events and audit".takeIf { rail.event == null && rail.audit.isEmpty() }, "Badges".takeIf { rail.badges.isEmpty() },
+    )
+    (RAIL_SECTIONS - empty).forEach { title ->
         SheetTitle(title)
         when (title) {
             "Gates" -> if (rail.gates.isEmpty()) SheetLine(DASH) else rail.gates.forEach { GateBlock(it) }
@@ -461,7 +481,7 @@ fun FundSections(r: ScreenRow, countries: JsonObject?, nowMs: Long) {
                 rail.events.forEach { SheetLine(it) }
             }
             else -> if (rail.badges.isEmpty()) SheetLine(DASH) else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                rail.badges.forEach { b -> if (b == "DISTORTED" || b == "OLD YEAR") Chip(b, c.amber, c.amberSoft) else Chip(b, c.fg, c.card2) }
+                rail.badges.forEach { b -> if (b == "Distorted" || b == "Old year") Chip(b, c.amber, c.amberSoft) else Chip(b, c.fg, c.card2) }
             }
         }
     }
@@ -469,7 +489,8 @@ fun FundSections(r: ScreenRow, countries: JsonObject?, nowMs: Long) {
 
 @Composable
 internal fun SheetLine(text: String) {
-    Text(text, color = LocalRc.current.fg, fontSize = 12.5.sp, modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(vertical = 8.dp))
+    // "≥" stays with its figure, not alone at the end of a line.
+    Text(text.replace(Regex("([≥≤]) "), "$1\u00A0"), color = LocalRc.current.fg, fontSize = 12.5.sp, modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(vertical = 8.dp))
 }
 
 @Composable
@@ -500,9 +521,9 @@ internal fun GateBlock(g: GateView) {
         Text(g.name, color = c.bright, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.width(8.dp))
         when (g.verdict) {
-            "PASS" -> Chip(g.verdict, c.pos, c.posSoft)
-            "FAIL" -> Chip(g.verdict, c.neg, c.negSoft)
-            else -> Chip(g.verdict, c.amber, c.amberSoft)
+            "PASS" -> Chip(codeWord(g.verdict), c.pos, c.posSoft)
+            "FAIL" -> Chip(codeWord(g.verdict), c.neg, c.negSoft)
+            else -> Chip(codeWord(g.verdict), c.amber, c.amberSoft)
         }
         Spacer(Modifier.width(8.dp))
         Text(g.head, color = c.muted, fontSize = 12.sp, style = Tabular, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -544,20 +565,31 @@ fun RcSegmented(
     off: Set<String> = emptySet(), onSelect: (String) -> Unit,
 ) {
     val c = LocalRc.current
-    Row(modifier.fillMaxWidth().height(28.dp).clip(RoundedCornerShape(6.dp)).background(c.card2),
-        horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+    Layout({
         options.forEach { (key, label) ->
             val on = key == selected
             Box(
-                Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(6.dp))
+                Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp))
                     .background(if (on) c.accentSoft else c.card2).clickable(enabled = key !in off, role = Role.RadioButton) { onSelect(key) }.semantics { this.selected = on }
-                    .alpha(if (key in off) 0.45f else 1f),
+                    .alpha(if (key in off) 0.45f else 1f).padding(horizontal = 4.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 // Five labels share 411 dp: the type steps down a size rather than cutting a word.
                 Text(label, color = if (on) c.accent else c.fg, fontSize = if (options.size > 4) 11.sp else 12.5.sp, maxLines = 1,
                     softWrap = false)
             }
+        }
+    }, modifier.fillMaxWidth().height(28.dp).clip(RoundedCornerShape(6.dp)).background(c.card2)) { boxes, room ->
+        val gap = 2.dp.roundToPx()
+        val whole = room.maxWidth - gap * (boxes.size - 1)
+        val needs = boxes.map { it.maxIntrinsicWidth(room.maxHeight) }
+        // Equal parts while every label fits its own; else each takes what its label needs and an equal share of the rest ("Russell 1000Russell 2000").
+        val spare = (whole - needs.sum()) / boxes.size.coerceAtLeast(1)
+        val parts = if (needs.all { it * boxes.size <= whole }) needs.map { whole / boxes.size } else needs.map { (it + spare).coerceAtLeast(0) }
+        val placed = boxes.mapIndexed { i, box -> box.measure(Constraints.fixed(parts[i], room.maxHeight)) }
+        layout(room.maxWidth, room.maxHeight) {
+            var x = 0
+            placed.forEach { it.placeRelative(x, 0); x += it.width + gap }
         }
     }
 }

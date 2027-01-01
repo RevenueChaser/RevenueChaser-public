@@ -62,17 +62,10 @@ SNAP_FROM = dtime(16, 15)       # New York, D's close plus a margin
 SNAP_UNTIL = dtime(23, 45)      # New York, same evening
 RETYPE_SESSIONS = 2             # the newest sessions typed again every run (a pending row can turn stale)
 STATUSES = ("pending", "matched", "stale", "missing")
-#: Refusals that are about one contract: the record is written (the contract was read, the gateway does not know it),
-#: so the list can still end ``done``. Any other refusal with no value beside it (10197 while avo's live user is
-#: logged in, 354 not subscribed, ...) is the gateway's, not the contract's: the record is not written and the
-#: contract stays due for the next run (#1778 review note 1).
-CONTRACT_ERRORS = frozenset({200})
-
-
-def refused(quote: dict) -> bool:
-    """A quote that is only a gateway-side refusal: an error that is not about the contract, and no value."""
-    return (quote.get("error") is not None and quote["error"] not in CONTRACT_ERRORS
-            and all(quote.get(k) is None for k in ("volume", "oi", "close")))
+#: What the store reads of a quote. A quote that holds none of it and an error that is the gateway's, not the
+#: contract's (``ibkr_spx_chain.refused``: 10197 while avo's live user is logged in, 354 not subscribed, ...), is not
+#: written: the contract stays due for the next run (#1778 review note 1).
+VALUE_KEYS = ("volume", "oi", "close")
 
 
 def session_root(session: date) -> Path:
@@ -108,17 +101,13 @@ def wanted(session: date) -> list[ibkr_tws.OptionContract]:
 
 def read_snapshot(session: date) -> dict[int, dict]:
     """``{conId: record}`` of ``session``'s snapshot (empty without one)."""
-    path = snapshot_path(session)
-    if not path.exists():
-        return {}
-    with gzip.open(path, "rt") as f:
-        return {int(r["conId"]): r for r in map(json.loads, f) if r}
+    return {int(r["conId"]): r for r in ibkr_spx_chain.read_jsonl_gz(snapshot_path(session))}
 
 
 def occ_symbol(rec: dict) -> str:
     """The OCC symbol UW keyed the table by: the trading class (``SPXW``) or symbol, ``YYMMDD``, C/P, strike x 1000."""
-    root = (rec.get("tradingClass") or rec["symbol"]).replace(" ", "").upper()
-    return f"{root}{rec['expiry'][2:8]}{rec['right']}{int(round(float(rec['strike']) * 1000)):08d}"
+    return ibkr_spx_chain.occ_symbol(rec.get("tradingClass") or rec["symbol"], rec["expiry"], rec["right"],
+                                     rec["strike"])
 
 
 def contract_rows(session: date, snap: dict[int, dict], nxt: dict[int, dict], nxt_done: bool, nxt_over: bool,
@@ -206,10 +195,11 @@ class IBKRFarContracts:
                     quotes = client.option_quotes(req, part, WAIT_S)
                     req += len(part)
                     at = datetime.now(calendar.NY).isoformat(timespec="seconds")
-                    kept = [c for c in part if not refused(quotes[c.con_id])]
-                    if not kept:
-                        # A whole batch refused by the gateway: nothing usable was read, so nothing is written and
-                        # the run stops; the contracts stay due and the session cannot end ``done`` on refusals.
+                    kept = [c for c in part if not ibkr_spx_chain.refused(quotes[c.con_id], VALUE_KEYS)]
+                    if all(ibkr_spx_chain.refused(quotes[c.con_id], VALUE_KEYS, frozenset()) for c in part):
+                        # A whole batch refused by the gateway, or answered with notices only: nothing usable was
+                        # read, so nothing is written and the run stops; the contracts stay due and the session cannot
+                        # end ``done`` on refusals.
                         code = quotes[part[0].con_id]["error"]
                         if not state["read"]:
                             raise base.SourceDown(f"IBKR gateway {host}:{port} refused market data (IBKR {code})")

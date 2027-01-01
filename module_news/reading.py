@@ -28,9 +28,16 @@ read once more, :data:`SECOND_AFTER_HOURS` after it ended, when enough new ones 
 27 Dec 2026). The first reading stays as it was, for a backtest that asks what was known then; the second has its own
 table (``news_reading_second``), and :func:`api_rows` serves it as the hour's reading with the first one inside it.
 
+An hour too long for one reply (#3389)
+--------------------------------------
+The writer thinks inside :data:`MAX_TOKENS`, so a long hour can end with no answer, or with half of one. Its headlines are then
+asked in two halves, and a half that is cut too in two again (:data:`HALVINGS`), and :func:`_merge` makes one reading of the
+answers. The hour is stored whole or not at all. One that is still cut is left: its second reading is not asked again.
+
 What it costs
 -------------
-One call an hour (one for each missed hour a pass catches up, at most :data:`CATCH_UP_HOURS`, and one for a second reading), to the writer :mod:`core.llm_jobs` holds for the job ``news.reading`` — EVREN by default, which
+One call an hour (one for each missed hour a pass catches up, at most :data:`CATCH_UP_HOURS`, and one for a second reading; an
+hour that is halved takes up to seven), to the writer :mod:`core.llm_jobs` holds for the job ``news.reading`` — EVREN by default, which
 has no fee and no call cap. An hour with no stored headline asks nothing at all. A paid writer is refused here
 even when the Settings page names one: a scheduled pass is a standing cost, and a paid run needs avo's own word
 each time (``CLAUDE.md``, Keys), so the pass stores nothing and says so unless it is started with
@@ -45,7 +52,7 @@ import json
 import re
 import time
 
-from revenuechaser.core import llm_jobs, llm_writers, rawstore
+from revenuechaser.core import llm_backup, llm_jobs, llm_writers, rawstore
 from revenuechaser.module_news import store_reads
 
 #: The LLM job id; its ``(provider, model)`` pair is the Settings choice (``core.llm_jobs``), EVREN by default.
@@ -61,11 +68,15 @@ CATCH_UP_HOURS = 6
 SECOND_AFTER_HOURS = 4
 SECOND_MIN_NEW = 3
 SECOND_MIN_PART = 0.25
+#: ``news_meta``'s list of the hours (their ends) whose second answer held nothing to store (#3198) or was cut (#3389).
+ASKED_KEY = "reading_second_empty"
 #: At most this many headlines go into one call, newest first (an hour of the broad tape runs to a few hundred).
 MAX_HEADLINES = 200
 #: EVREN thinks inside ``max_tokens`` (its floor is 4096, ``core.providers.evren``). Measured 7 Dec 2026 18:20: a
 #: 61-headline hour spent 3669 of 4096 on thinking and the JSON was cut mid-quote, so nothing was stored (#1950).
 MAX_TOKENS = 8_192
+#: How often an hour whose reply is cut at :data:`MAX_TOKENS` is halved: at most four parts, so 200 headlines go 50 at a time.
+HALVINGS = 2
 #: The longest a stored value may be; a field is a short answer, never a paragraph.
 MAX_VALUE = 240
 MAX_QUOTE = 400
@@ -119,14 +130,19 @@ def pending(now: float | None = None) -> list[tuple[float, float]]:
     return [(end - k * WINDOW_S, end - (k - 1) * WINDOW_S) for k in range(hours, 0, -1)]
 
 
+def _asked() -> set[float]:
+    return {float(e) for e in json.loads(store_reads.meta_value(ASKED_KEY) or "[]")}
+
+
 def second_pending(now: float | None = None) -> list[tuple[float, float]]:
     """The hours this pass reads a second time, oldest first (#3044): ended :data:`SECOND_AFTER_HOURS` ago, or up to
     :data:`CATCH_UP_HOURS` passes earlier, not read a second time yet, and with enough headlines the first reading did not
-    have. An hour that has no first reading counts as one that read none."""
+    have. An hour that has no first reading counts as one that read none. An hour whose second answer held nothing to store,
+    or was cut, was asked too, and is not asked again (:data:`ASKED_KEY`, #3198, #3389)."""
     _, end = window(now)
     ends = [end - k * WINDOW_S for k in range(SECOND_AFTER_HOURS + CATCH_UP_HOURS - 1, SECOND_AFTER_HOURS - 1, -1)]
     read = {float(r["window_end"]): int(r["headlines"] or 0) for r in store_reads.readings_since(ends[0])}
-    done = {float(r["window_end"]) for r in store_reads.readings_since(ends[0], store_reads.READING_SECOND)}
+    done = {float(r["window_end"]) for r in store_reads.readings_since(ends[0], store_reads.READING_SECOND)} | _asked()
     held = store_reads.headlines_held(ends, WINDOW_S)
 
     def enough(e: float) -> bool:
@@ -220,6 +236,82 @@ def parse(reply: str, rows: list[dict]) -> tuple[list[dict], list[str]]:
     return out, unsourced
 
 
+class Unread(RuntimeError):
+    """The hour has no whole answer: a reply was cut at :data:`MAX_TOKENS` with few headlines too, or one part gave no field.
+    The hour's own fault, not the writer's."""
+
+
+def _is_object(reply: str) -> bool:
+    """Whether the reply is a JSON object; one that is not is not kept in ``llm_cache`` either."""
+    try:
+        return isinstance(json.loads(reply or ""), dict)
+    except ValueError:
+        return False
+
+
+def _ask(writer: llm_backup.Writer, rows: list[dict], start: float, end: float,
+         halvings: int, part: bool = False) -> list[tuple[list[dict], str, tuple[str, str]]]:
+    """``(headlines, reply, (provider, model))`` of each call it took, newest headlines first. Raises the writer's error, or
+    :class:`Unread` as soon as one part is cut that may not be halved, or gave no field to store: half an hour is no reading of
+    it. An hour asked whole may give none; :func:`parse` says so."""
+    usage: dict = {}
+    try:
+        # The DeepSeek API thinks only when asked, and without it half the fields came in a form that cannot be stored (30 Dec
+        # 2026, ten hours: 20 kept and 22 dropped; with it 47 and 1, at most 21 s). EVREN's model thinks by itself.
+        reply, pair = writer.ask(SYSTEM, prompt(rows, start, end), thinking=True, max_tokens=MAX_TOKENS, json_mode=True,
+                                 prompt_version=PROMPT_VERSION, validate=_is_object, usage=usage)
+        if usage.get("finish_reason") != "length" or _is_object(reply):
+            fields, why = parse(reply, rows)
+            if part and not fields:
+                raise Unread(f"one part of the hour, {len(rows)} headlines, gave nothing to store: {'; '.join(why)}")
+            return [(rows, reply, pair)]
+        why = "the reply was cut at max_tokens (finish_reason length) in the middle"
+    except llm_jobs.Error as exc:
+        if usage.get("finish_reason") != "length":
+            raise
+        why = str(exc)
+    if halvings < 1 or len(rows) < 2:
+        raise Unread(f"{why}; asked with {len(rows)} headlines")
+    half = (len(rows) + 1) // 2
+    return (_ask(writer, rows[:half], start, end, halvings - 1, part=True)
+            + _ask(writer, rows[half:], start, end, halvings - 1, part=True))
+
+
+def _named(symbol: str, rows: list[dict]) -> int:
+    """How many of the headlines name ``symbol``, in their tickers or, unless it is one letter ("A"), in their words."""
+    name = symbol.split(":")[-1].strip().lstrip("$").upper()
+    word = re.compile(rf"(?<![A-Za-z0-9]){re.escape(name)}(?![A-Za-z0-9])")
+    return sum(bool(word.search(f"{(r.get('headline') or '') if len(name) > 1 else ''} {r.get('tickers') or ''}")) for r in rows)
+
+
+def _merge(parts: list[tuple[list[dict], list[str]]], rows: list[dict]) -> tuple[list[dict], list[str]]:
+    """One reading of the ``(fields, unsourced)`` of an hour's parts, newest part first.
+
+    A field is the newest part's that answered it, except two that speak of the whole hour. The tone is the one of the parts
+    that were not quiet, and "mixed" when those disagree; ``most_named`` is the answer that the most of all the hour's
+    headlines name. A field keeps the sentence and the writer of the part it came from."""
+    if len(parts) == 1:
+        return parts[0]
+    out: list[dict] = []
+    for name in FIELDS:
+        said = [f for fields, _ in parts for f in fields if f["field"] == name]
+        if not said:
+            continue
+        kept = said[0]
+        if name == "tone":
+            loud = [f for f in said if f["value"] != "quiet"]
+            kept = (loud or said)[0]
+            if len({f["value"] for f in loud}) > 1:
+                kept = {**kept, "value": "mixed"}
+        elif name == "most_named":
+            kept = max(said, key=lambda f: _named(f["value"], rows))        # the first of equals: the newest part's
+        out.append(kept)
+    have = {f["field"] for f in out}
+    dropped = dict.fromkeys(u for _, unsourced in parts for u in unsourced)
+    # What a part left out is no loss when another part gave it, and "no field at all" is said only when that is the hour's.
+    return out, [u for u in dropped if not have or (u.split(":")[0] in FIELDS and u.split(":")[0] not in have)]
+
+
 def store(fields: list[dict], *, start: float, end: float, provider: str, model: str, headlines: int,
           run_id: str = "", now: float | None = None, second: bool = False) -> int:
     """Write the hour's fields, and refuse one without its sentence. ``second`` writes them beside the first reading.
@@ -236,7 +328,8 @@ def store(fields: list[dict], *, start: float, end: float, provider: str, model:
                              f"from and the headline id it was copied from (#1234)")
         rows.append({"window_end": end, "field": f["field"], "window_start": start, "value": f["value"],
                      "quote": f["quote"], "headline_id": f["headline_id"], "source": f.get("source"),
-                     "published_at": f.get("published_at"), "provider": provider, "model": model,
+                     "published_at": f.get("published_at"),
+                     "provider": f.get("provider") or provider, "model": f.get("model") or model,
                      "prompt_version": PROMPT_VERSION, "headlines": int(headlines),
                      "run_id": run_id, "run_at": at})
     if rows:
@@ -245,43 +338,63 @@ def store(fields: list[dict], *, start: float, end: float, provider: str, model:
 
 
 def run(*, run_id: str = "", now: float | None = None, allow_paid: bool = False,
-        window_end: float | None = None, second: bool = False) -> dict:
-    """One hourly pass: read the finished hour's stored headlines, ask the writer once, store what it sourced.
+        window_end: float | None = None, second: bool = False, writer: llm_backup.Writer | None = None) -> dict:
+    """One hourly pass: read the finished hour's stored headlines, ask the writer, store what it sourced.
 
     ``window_end`` names an earlier finished hour to read instead (one of :func:`pending`, or of :func:`second_pending`
-    with ``second``).
+    with ``second``). ``writer`` is the pass's own, so an hour that found the main writer busy moves the hours after it to the
+    backup too. ``allow_paid`` is about a paid **main** writer; a paid backup is avo's own pick on Settings.
 
     Returns the pass's own account: ``window_start``, ``window_end``, ``headlines``, ``stored``, ``unsourced``
-    (the fields that were dropped, in words), ``provider``, ``model``, ``skipped`` and ``error``. It raises
+    (the fields that were dropped, in words), ``provider``, ``model``, ``parts`` (the calls its headlines were split over),
+    ``skipped``, ``error`` and ``cut`` (the error is this hour's own, such as a reply cut in its thinking, and the writer is
+    not down). It raises
     nothing a timer must handle: an hour with no headline, a paid writer and a writer that could not be reached
     are each a note, never a failed job — the pass runs 24 times a day and one bad hour is not an outage.
     """
     start, end = window(now) if window_end is None else (float(window_end) - WINDOW_S, float(window_end))
     out: dict = {"window_start": start, "window_end": end, "headlines": 0, "stored": 0, "unsourced": [],
-                 "provider": None, "model": None, "skipped": None, "error": None}
+                 "provider": None, "model": None, "parts": 1, "skipped": None, "error": None, "cut": False}
     rows = store_reads.headlines_in_window(start, end, MAX_HEADLINES)
     out["headlines"] = len(rows)
     if not rows:
         out["skipped"] = "no headline was stored in this hour"
         return out
-    provider, model = llm_jobs.pair(JOB)
+    writer = writer or llm_backup.Writer(JOB)
+    provider, model = writer.main
     out["provider"], out["model"] = provider, model
     if llm_writers.get(provider).paid and not allow_paid:
         out["skipped"] = (f"{provider} is a paid writer: an hourly pass is a standing cost, so it needs avo's own "
                           f"word (CLAUDE.md, Keys). Nothing was asked and nothing was stored.")
         return out
     try:
-        reply = llm_jobs.client(JOB).complete(SYSTEM, prompt(rows, start, end), model=model,
-                                              max_tokens=MAX_TOKENS, json_mode=True,
-                                              prompt_version=PROMPT_VERSION)
-    except llm_jobs.Error as exc:
+        # avo's word for a paid main writer is for one call, so its hour is not halved.
+        asked = _ask(writer, rows, start, end, 0 if llm_writers.get(provider).paid else HALVINGS)
+    except (Unread, llm_jobs.Error, llm_jobs.PeakHours) as exc:
         out["error"] = str(exc)
+        out["cut"] = not isinstance(exc, (llm_jobs.TransientError, llm_jobs.AuthError, llm_jobs.PeakHours, llm_jobs.BudgetSpent))
+        if second and isinstance(exc, Unread):
+            _remember_asked(end, now)
         return out
-    fields, unsourced = parse(reply, rows)
-    out["unsourced"] = unsourced
+    out["provider"], out["model"] = provider, model = asked[-1][2]
+    out["parts"] = len(asked)
+    parts = []
+    for part, reply, (by, its_model) in asked:
+        fields, unsourced = parse(reply, part)
+        parts.append(([{**f, "provider": by, "model": its_model} for f in fields], unsourced))
+    fields, out["unsourced"] = _merge(parts, rows)
     out["stored"] = store(fields, start=start, end=end, provider=provider, model=model, headlines=len(rows),
                           run_id=run_id, now=now, second=second)
+    if second and not out["stored"]:
+        _remember_asked(end, now)
     return out
+
+
+def _remember_asked(end: float, now: float | None) -> None:
+    """Note that the hour's second reading was asked and left nothing in the store, so no later pass asks it again."""
+    asked = sorted({e for e in _asked() if e > end - 24 * WINDOW_S} | {end})
+    rawstore.write_rows(store_reads.META, [{"key": ASKED_KEY, "value": json.dumps(asked),
+                                            "run_at": time.time() if now is None else float(now)}])
 
 
 def latest_rows(limit_hours: int = 24, now: float | None = None, table: str = store_reads.READING) -> list[dict]:

@@ -256,7 +256,7 @@ fun rotDotWords(f: RotFund): List<String> {
     return listOfNotNull(
         "${f.ticker} ${f.name}",
         last?.let { "Ratio ${fixed(it.ratio, 1)} · Momentum ${fixed(it.momentum, 1)}" },
-        "${f.quadrant.lowercase()} for ${if (f.weeksAtLeast) "at least " else ""}${f.weeksInQuadrant} wk · vs SPY 4w ${move(f.rs[1])} · 12w ${move(f.rs[2])}",
+        "${rotTitle(f.quadrant)} for ${if (f.weeksAtLeast) "at least " else ""}${f.weeksInQuadrant} wk · vs SPY 4w ${move(f.rs[1])} · 12w ${move(f.rs[2])}",
         if (f.differs.isEmpty()) null else "position in ${f.differs.lowercase()}, held by the band",
     )
 }
@@ -268,7 +268,7 @@ fun rotTrailPaths(t: RotTrail, d: RotBoard, p: RotPlace, hidden: Set<String>): L
         val stops = e.stops.mapIndexed { i, s ->
             s?.let {
                 listOf(
-                    rotLabel(e.ticker, e.name), "${weeks[i].day} (${weeks[i].label}) · ${rotTitle(it.quadrant)}", "RS-Ratio ${fixed(it.ratio, 2)} · RS-Momentum ${fixed(it.momentum, 2)}",
+                    rotLabel(e.ticker, e.name), "${plainDays(weeks[i].day)} (${weeks[i].label}) · ${rotTitle(it.quadrant)}", "RS-Ratio ${fixed(it.ratio, 2)} · RS-Momentum ${fixed(it.momentum, 2)}",
                     "RS 1W ${rotSigned(it.rs[0])} · 1M ${rotSigned(it.rs[1])} · 3M ${rotSigned(it.rs[2])}",
                 )
             }
@@ -285,7 +285,7 @@ fun rotTrailPaths(t: RotTrail, d: RotBoard, p: RotPlace, hidden: Set<String>): L
 // ── the list ──
 
 val ROT_COLUMNS = listOf(
-    "ticker" to "Ticker", "name" to "Name", "quadrant" to "Quadrant", "rs_1w" to "RS 1W", "rs_1m" to "RS 1M", "rs_3m" to "RS 3M", "ratio" to "RS-Ratio", "momentum" to "RS-Mom",
+    "ticker" to "Ticker", "name" to "Name", "quadrant" to "Quadrant", "rs_1w" to "RS 1W", "rs_1m" to "RS 1M", "rs_3m" to "RS 3M", "ratio" to "RS-Ratio", "momentum" to "RS-Momentum",
     "close" to "Price", "flow_1w" to "Flow 1W", "flow_4w" to "Flow 4W", "holders" to "Holders", "held" to "$ held",
 ).map { (key, label) -> column(key, label) }
 
@@ -314,7 +314,7 @@ fun rotList(d: RotBoard, p: RotPlace, sort: Sort?, money: (String) -> RotMoney):
 /** The figures of a row, in the web's two sets of columns: label, text, tone. */
 fun rotFigures(f: RotFund, m: RotMoney, tab: String): List<Triple<String, String, String>> {
     fun axis(label: String, v: Double?) = Triple(label, v?.let { rotFixed(it, 1) } ?: DASH, rotTone(v?.minus(100)))
-    if (tab == "rotation") return listOf("RS 1W", "RS 1M", "RS 3M").mapIndexed { i, label -> Triple(label, rotSigned(f.rs[i]), rotTone(f.rs[i])) } + axis("RS-Ratio", f.ratio) + axis("RS-Mom", f.momentum)
+    if (tab == "rotation") return listOf("RS 1W", "RS 1M", "RS 3M").mapIndexed { i, label -> Triple(label, rotSigned(f.rs[i]), rotTone(f.rs[i])) } + axis("RS-Ratio", f.ratio) + axis("RS-Mom.", f.momentum)
     return listOf(
         Triple("Price", f.price, "zero"), Triple("Flow 1W", m.flow1w.text, rotTone(m.flow1w.n)), Triple("Flow 4W", m.flow4w.text, rotTone(m.flow4w.n)),
         Triple("Holders", m.holders.text, "zero"), Triple("$ held", m.held.text, "zero"),

@@ -74,6 +74,8 @@ class SwingTest {
     private fun row(id: String) = tab.rows.first { it.id == id }
     private fun o(s: String) = Json.parseToJsonElement(s).jsonObject
     private fun rules(id: String) = SWING_SAMPLE.obj("parts")!!.obj("swing-gates-000")!!.obj("tickers")!!.obj(id)
+    /** The shared sample may still have v1's own form of these three. */
+    private fun plain(text: String) = text.replace("Scanned Universe", "Scanned universe").replace("Avg Quality", "Average quality").replace("$-", "-$")
     private fun strings(l: List<JsonElement>) = l.map { (it as JsonPrimitive).content }
 
     @Test fun cellsAndLevelsPrintWhatTheWebPrints() {
@@ -130,7 +132,7 @@ class SwingTest {
     @Test fun theSheetListsEachGatesRulesFromTheRowsOwnPart() {
         assertEquals("swing-gates-000", SWING_KIT.detailPart!!(row("NWND").payload))
         val rail = swingRail(row("NWND").payload, rules("NWND"), head)
-        assertEquals(said.obj("rules")!!.mapValues { (k, _) -> strings(said.obj("rules")!!.arr(k)) }, rail.gates.associate { it.name to it.rules })
+        assertEquals(said.obj("rules")!!.mapValues { (k, _) -> strings(said.obj("rules")!!.arr(k)).map(::plain) }, rail.gates.associate { it.name to it.rules })
         assertEquals(listOf("PASS 8/8", "PASS 5/5", "PASS 7/7"), rail.gates.map { "${it.verdict} ${it.head}" })
         assertEquals("Industrials · Machinery", rail.sector)
         assertEquals("Direction ✓" to "pass", rail.direction to rail.directionState)
@@ -186,7 +188,7 @@ class SwingTest {
     }
 
     @Test fun scanPanelAndFoldInV1Words() {
-        assertEquals(strings(said.arr("tiles")), swingTiles(head).map { "${it.label} ${it.value} | ${it.comparison}" })
+        assertEquals(strings(said.arr("tiles")).map(::plain), swingTiles(head).map { "${it.label} ${it.value} | ${it.comparison}" })
         assertEquals("82.0", swingTiles(o("""{"avg_quality":82}""")).last().value)
         assertEquals(List(5) { DASH }, swingTiles(null).map { it.value })
         assertEquals(emptyList<String>(), swingProblems(head))

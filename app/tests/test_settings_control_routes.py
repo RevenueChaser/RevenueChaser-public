@@ -536,10 +536,11 @@ def test_the_fetch_part_leaves_out_what_grafana_draws_and_keeps_only_datasets_wi
     plain = {"dataset": "sec/forms", "providers": [], "calendar": False, "coverage": None, "issues_open": 0,
              "fill": {"cells": [], "why": "no tier"}}
     view = {"read_at_iso": "2026-12-13T11:00:00+00:00", "fill_enabled": False, "fill_off_why": "off",
-            "gateway": {"login": "https://x"}, "universe": {"sets": [], "include": [], "tickers": {"E": ["SPY"]}},
+            "gateway": {"login": "https://x"}, "universe": {"sets": [], "include": [], "tickers": {"E": ["SPY"]}, "filled_session": "2026-12-11"},
             "files": [{"name": "prices", "color": "#1", "datasets": [filled]},
                       {"name": "sec_forms", "color": "#2", "datasets": [plain]}]}
     got = report.fetch_extras(view)
     assert [f["name"] for f in got["files"]] == ["prices"]
     assert set(got["files"][0]["datasets"][0]) == {"dataset", "providers", "fill", "calendar"}
     assert "gateway" not in got and got["universe"]["tickers"] == {"E": ["SPY"]} and got["spine"] is None
+    assert got["universe"]["filled_session"] == "2026-12-11", "the bar count names its session"

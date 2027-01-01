@@ -16,7 +16,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -28,9 +27,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.revenuechaser.v2.contract.RcColors
@@ -232,7 +235,7 @@ fun Sec13fScreen(
                     if (ui.showEmpty || shown.empties > 0) RcButton(f13EmptiesText(ui.showEmpty, shown.empties), { ui.showEmpty = !ui.showEmpty }, Modifier.fillMaxWidth())
                 }
             }
-            item { RelAbout((listOf(head.help) + head.legend).joinToString("\n\n"), aboutOpen) { aboutOpen = !aboutOpen } }
+            item { RelAbout((listOf(head.help) + head.legend + F13_CORRECTED).joinToString("\n\n"), aboutOpen) { aboutOpen = !aboutOpen } }
             item {
                 RcFooter(
                     "${head.source} · as of ${asofText(run.asof, nowMs)}${parseAsofMs(run.asof)?.let { ", ${age(nowMs - it)}" } ?: ""} · build ${run.runId.take(8)}" +
@@ -305,7 +308,7 @@ private fun F13Card(l: F13Line, head: F13Head, onList: Boolean, onWatch: () -> U
             F13Columns(4, line) { q ->
                 val change = "ch_${q.key}"
                 // The first quarter shown has none before it to compare with.
-                F13Figure(head.label(q), l.text("sh_${q.key}"), l.tone("sh_${q.key}"), if (q === quarters.last()) null else l.text(change) to l.tone(change))
+                F13Figure(head.label(q), l.text("sh_${q.key}"), l.tone("sh_${q.key}"), if (q === quarters.last()) null else l.text(change) to l.tone(change), "sh_${q.key}" in l.fixed)
             }
         }
         val older = f13Older(l, head)
@@ -314,7 +317,7 @@ private fun F13Card(l: F13Line, head: F13Head, onList: Boolean, onWatch: () -> U
                 line.forEach { s ->
                     Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(s.label, color = c.muted, fontSize = 12.sp, modifier = Modifier.weight(1f).alignByBaseline(), maxLines = 1)
-                        Text(l.text(s.key), color = if (older == null) c.of(l.tone(s.key)) else c.muted, fontSize = 12.sp, style = Tabular, modifier = Modifier.alignByBaseline())
+                        Text(l.text(s.key), color = if (older == null) c.of(l.tone(s.key)) else c.muted, fontSize = 12.sp, style = Tabular, modifier = Modifier.alignByBaseline().corrected(s.key in l.fixed, c.amber))
                     }
                 }
                 if (line.size == 1) Spacer(Modifier.weight(1f))
@@ -331,11 +334,17 @@ internal fun <T> F13Columns(n: Int, line: List<T>, content: @Composable (T) -> U
     repeat(n - line.size) { Spacer(Modifier.weight(1f)) }
 }
 
+/** The dotted line under a number the build corrected, as wide as the number (#3167; avo, 29 Dec 2026). */
+internal fun Modifier.corrected(on: Boolean, color: Color) = if (!on) this else drawBehind {
+    val y = size.height - 0.5.dp.toPx()
+    drawLine(color, Offset(0f, y), Offset(size.width, y), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(1.dp.toPx(), 2.dp.toPx())))
+}
+
 /** A label, its figure, and the change beside it. */
 @Composable
-internal fun F13Figure(label: String, text: String, tone: String, change: Pair<String, String>?) {
+internal fun F13Figure(label: String, text: String, tone: String, change: Pair<String, String>?, fixed: Boolean = false) {
     val c = LocalRc.current
     Text(label, color = c.muted, fontSize = 11.sp, lineHeight = 15.sp, maxLines = 1)
-    Text(text, color = c.of(tone), fontSize = 13.sp, fontWeight = FontWeight.Medium, style = Tabular, maxLines = 1)
-    change?.let { (said, of) -> Text(said, color = if (of == "zero") c.muted else c.of(of), fontSize = 11.sp, style = Tabular, maxLines = 1) }
+    Text(text, color = c.of(tone), fontSize = 13.sp, fontWeight = FontWeight.Medium, style = Tabular, maxLines = 1, modifier = Modifier.corrected(fixed, c.amber))
+    change?.let { (said, of) -> Text(said, color = if (of == "zero") c.muted else c.of(of), fontSize = 11.sp, lineHeight = if (fixed) 15.sp else TextUnit.Unspecified, style = Tabular, maxLines = if (fixed) 2 else 1) }
 }

@@ -213,7 +213,7 @@ describe('the Watch lists screen', () => {
     await waitFor(() =>
       expect(screen.getByText('The watch list could not be read: The database is currently locked by another process: python. Stop that process')).toBeTruthy(),
     );
-    expect(screen.getByText('Your lists are kept. Press REFRESH to try again.')).toBeTruthy();
+    expect(screen.getByText('Your lists are kept. Press Refresh to try again.')).toBeTruthy();
   });
 
   it('an unreadable option list: says so on its view and leads back to the other lists', async () => {
@@ -222,7 +222,7 @@ describe('the Watch lists screen', () => {
       '/first/board': boardOf(payload(['NASDAQ:NVDA'])),
     });
     await waitFor(() => expect(screen.getByText('The option list could not be read right now.')).toBeTruthy());
-    expect(screen.getByText('watch list option: no file. Press REFRESH to try again; the other lists open as usual.')).toBeTruthy();
+    expect(screen.getByText('watch list option: no file. Press Refresh to try again; the other lists open as usual.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Open the first list' }));
     await waitFor(() => expect(screen.getByText('NVDA')).toBeTruthy());
   });
@@ -244,7 +244,7 @@ describe('the Watch lists screen', () => {
     const calls = open('/?view=watchlists', { '/first/board': boardOf(payload(['NASDAQ:NVDA'])), '/watchlists/core': () => answer({ ok: true, payload: payload(['NASDAQ:NVDA']) }) });
     await waitFor(() => expect(screen.getByText('Mine · 1 symbol · 2 sections')).toBeTruthy());
     expect(screen.getByText('Read by the jobs')).toBeTruthy();
-    expect(screen.getByText('Prices as of 2026-12-11')).toBeTruthy();
+    expect(screen.getByText('Prices as of 11 Dec 2026')).toBeTruthy();
     expect(screen.getByText('Export').getAttribute('href')).toBe('/api/v1/proxy/api/watchlists/core/export.txt');
     for (const name of ['Rename list', 'Edit description', 'New list', 'Delete list']) expect(screen.getByText(name)).toBeTruthy();
     expect(screen.getByText('What am I looking at?')).toBeTruthy();
@@ -497,5 +497,39 @@ describe('the Watch lists screen', () => {
     await new Promise((done) => setTimeout(done, 0));
     fireEvent.keyDown(box, { key: 'ArrowDown' });
     expect(screen.queryByText('MSFX')).toBeNull();
+  });
+
+  it("a tick in the tile's menu reads the open table and the picker again, and REFRESH reads the menu's lists (#3379)", async () => {
+    const mine = (tickers: string[]) => () => answer({ lists: [{ id: 'core', name: 'Core', group: 'Your lists', tickers }] });
+    const routes: Record<string, () => Promise<Response>> = {
+      '/api/watchlists': mine(['NVDA', 'AMD']),
+      '/first/board': boardOf(payload(['NASDAQ:NVDA', 'NASDAQ:AMD'])),
+      '/core/board': boardOf(payload(['NASDAQ:AMD'])),
+      '/core/tick/NVDA': () => answer({ ok: true, on: false }),
+    };
+    const calls = open('/?view=watchlists', routes);
+    fireEvent.click(await screen.findByRole('button', { name: 'NVDA — watch lists' }));
+    fireEvent.click(await screen.findByRole('menuitemcheckbox', { name: /Core/ }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'NVDA — watch lists' })).toBeNull());
+    expect(screen.getByRole('button', { name: 'AMD — watch lists' })).toBeTruthy();
+    expect(screen.getByRole('menuitemcheckbox', { name: /Core/ }).getAttribute('aria-checked')).toBe('false'); // the menu stays open
+
+    const reads = () => calls.filter((c) => c.url.endsWith('/api/watchlists')).length;
+    const before = reads();
+    fireEvent.click(screen.getByRole('button', { name: /^refresh$/i }));
+    await waitFor(() => expect(reads()).toBe(before + 1));
+  });
+
+  it('a tick whose table cannot be read again is not called unsaved (#3379)', async () => {
+    open('/?view=watchlists', {
+      '/api/watchlists': () => answer({ lists: [{ id: 'core', name: 'Core', group: 'Your lists', tickers: ['NVDA'] }] }),
+      '/first/board': boardOf(payload(['NASDAQ:NVDA'])),
+      '/core/board': () => answer({ ok: false, error: 'store locked' }, 503),
+      '/core/tick/NVDA': () => answer({ ok: true, on: false }),
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'NVDA — watch lists' }));
+    fireEvent.click(await screen.findByRole('menuitemcheckbox', { name: /Core/ }));
+    expect(await screen.findByText(/The change is stored, but this table could not be read again: store locked/)).toBeTruthy();
+    expect(screen.queryByText(/Not saved/)).toBeNull();
   });
 });

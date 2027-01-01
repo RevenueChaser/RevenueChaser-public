@@ -51,7 +51,6 @@ INDEX_PATH = "/financial-pdfs/{year}FD.zip"
 PDF_PATH = "/ptr-pdfs/{year}/{doc_id}.pdf"
 PER_MINUTE = 30          # politeness: the Clerk publishes no limit
 MAX_PDFS = 150           # a daily run's share; a backfill has none
-META_SUFFIX = ".meta.json"
 SCHEMA = [("doc_id", "TEXT"), ("year", "INTEGER"), ("filer_name", "TEXT"), ("state_district", "TEXT"),
           ("filing_date", "DATE"), ("status", "TEXT"), ("line", "INTEGER"), ("owner", "TEXT"),
           ("asset_name", "TEXT"), ("asset_type", "TEXT"), ("symbol", "TEXT"), ("source_symbol", "TEXT"),
@@ -79,8 +78,7 @@ def pdf_path(year: int, doc_id: str) -> Path:
     return raw_dir() / str(year) / f"{doc_id}.pdf"
 
 
-def _meta(raw: Path) -> Path:
-    return raw.with_name(raw.name + META_SUFFIX)
+_meta = base.meta_path
 
 
 def is_paper(doc_id: str) -> bool:
@@ -282,12 +280,14 @@ class HousePtr:
         self._pacer(ctx).wait()
         return base.http_get(ctx, PROVIDER, url, accept=(404,))
 
-    def _year(self, ctx: base.RunContext, year: int, limit: int | None) -> Path | None:
+    def _year(self, ctx: base.RunContext, year: int, limit: int | None, *, may_miss: bool = True) -> Path | None:
         """Read the year's index and ask its PTRs not yet stored (at most ``limit``); the index's raw file when the
-        year has something new to type, else None."""
+        year has something new to type, else None. Without ``may_miss`` a year with no index is a failed run (#3195)."""
         url = BASE + INDEX_PATH.format(year=year)
         r = self._get(ctx, url)
         if r.status_code == 404:
+            if not may_miss:
+                raise base.SourceError(f"house: no index for {year} (HTTP 404)", status=404)
             return None
         filings = parse_index(r.content)                  # refuse a foreign answer before it is kept
         raw = index_path(year)
@@ -317,7 +317,13 @@ class HousePtr:
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
         years = [as_of.year - 1, as_of.year] if as_of.month == 1 else [as_of.year]
-        return [raw for year in years if (raw := self._year(ctx, year, MAX_PDFS)) is not None]
+        try:                                              # only a January may lack its own year's index: not published yet
+            return [raw for year in years if (raw := self._year(
+                ctx, year, MAX_PDFS, may_miss=as_of.month == 1 and year == as_of.year)) is not None]
+        except base.SourceError:
+            # What this run stored reads as unchanged the next time, so it is typed although the run fails (#3195).
+            self.to_parquet_all(ctx, [index_path(y) for y in years if index_path(y).exists()])
+            raise
 
     def backfill(self, ctx: base.RunContext, start: date | None, end: date) -> None:
         """Every year of the range is typed again from its raw files, new or not: a parser change reaches the

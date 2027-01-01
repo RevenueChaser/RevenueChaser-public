@@ -232,16 +232,18 @@ def _names(tickers: set[str]) -> dict[str, str]:
 def _calendar(day: date, days: tuple) -> tuple[list[dict], date | None]:
     """The two days' rows of the served calendars (``fundamentals.earnings_event``): Finnhub's, then Alpha Vantage's
     for a name Finnhub does not list (#1860, ``core.earnings_dates.calendar_rows``), in the screener's row shape, and
-    the newest snapshot day used. ``([], None)`` when the need cannot answer or no calendar is fresh."""
+    the newest snapshot day used. Four more weeks are asked for, because only a calendar's rows show its newest snapshot, and a
+    row that one no longer lists is no report (#2830). ``([], None)`` when the need cannot answer or no calendar is fresh."""
     try:
-        ans = needs.ask("fundamentals.earnings_event", as_of=day, start=min(days), end=max(days))
+        ans = needs.ask("fundamentals.earnings_event", as_of=day, start=min(days), end=max(days) + timedelta(days=28))
     except Exception as exc:  # noqa: BLE001 - a need that cannot answer must not stop the other parts
         logger.warning("welcome earnings: fundamentals.earnings_event could not be read: %s", exc)
         return [], None
     used, as_of = earnings_dates.calendar_rows(ans.rows, day)
     return [{"ticker": str(r["ticker"]).upper(), "report_date": r.get("report_date"),
              "report_session": r.get("report_time"), "report_time": r.get("report_time"), "full_name": None,
-             "expected_move_perc": None, "implied_move_perc": None} for r, _ in used], as_of
+             "expected_move_perc": None, "implied_move_perc": None}
+            for r, _ in used if _as_day(r.get("report_date")) in days], as_of
 
 
 def _earnings(now: float, run_id: str) -> int:

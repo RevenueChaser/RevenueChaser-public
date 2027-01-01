@@ -19,6 +19,8 @@ NAMES = (
     "forecast_purge",          # scripts/purge_earnings_radar_er0.py (RC-ER0)
     "rcdata_build",            # rcdata/build/__main__.py: the market-store builder (#206)
     "sec_reads_ask",           # rcdata/build/sec_reads/reads.py: one asker at a time (#894)
+    "evren_turn",              # core/providers/evren.py: the reader and the hourly News jobs take turns
+    "evren_news",              # app/runners.py: a News job is at EVREN, whoever started it
 )
 
 

@@ -534,7 +534,7 @@ def _dataset_row(card: dict, ds, kind: str, universe_view: dict, now: datetime, 
                  mode: str = "full", file_mode: str | None = None, own: str | None = None) -> dict:
     name = str(card["dataset"])
     meta = screen.DATASETS.get(name)
-    from revenuechaser.rcdata.build import base
+    from revenuechaser.rcdata.build import base, due
     status = _status_of(card)
     pill, words = STATUS_PILL.get(status, ("p-bad", status))
     providers = tuple(getattr(ds, "providers", ()) or ())
@@ -567,7 +567,8 @@ def _dataset_row(card: dict, ds, kind: str, universe_view: dict, now: datetime, 
         "next_due": (card.get("schedule") or {}).get("next_due"),
         "next_words": next_run_words(card.get("schedule"), _check_of(card), as_of_kind(ds), card.get("cadence"),
                                      attended=attended, starts_by_hand=bool(getattr(ds, "starts_by_hand", False)),
-                                     timer=timer, now=now, mode=mode, starts=getattr(ds, "due_from_ny", None)),
+                                     timer=timer, now=now, mode=mode, starts=getattr(ds, "due_from_ny", None),
+                                     ended=due.SOURCE_ENDS.get(name)),
         "limits": getattr(ds, "limits", None),
         "since_words": since_words(card.get("schedule")),
         "backfill": card.get("backfill"), "calendar": name in CALENDARS,
@@ -618,7 +619,7 @@ def _pass_words(when: datetime, *, recurring: bool = False) -> str:
 def next_run_words(schedule: dict | None, check: dict | None, kind: str | None, cadence: str | None, *,
                    attended: bool, starts_by_hand: bool, timer: dict | None, now: datetime,
                    mode: str = "full", starts: time | timedelta | None = None, slot: dict | None = None,
-                   hours: tuple[int, ...] | None = None) -> str:
+                   hours: tuple[int, ...] | None = None, ended: date | None = None) -> str:
     """When the hourly pass first runs a dataset, by the rules of ``rcdata.build.due.is_due``.
 
     ``check`` is the newest check (``result``, ``checked_on``, ``next_check_due``), None when it never built; ``kind``
@@ -627,10 +628,13 @@ def next_run_words(schedule: dict | None, check: dict | None, kind: str | None, 
     (``due_from_ny``: the SEC reads' night check), a ``timedelta`` from that day's midnight when it starts on a later day
     (option trades: 06:00 the day after); ``slot`` its start time (``ops.dataset_slot``), which a daily or
     weekly dataset waits for (``due._slot_waits``); ``hours`` the Amsterdam hours its file is fetched at
-    (``due.fetch_hours``, avo 24 Nov 2026: a fetch time per DuckDB), None for every hour."""
+    (``due.fetch_hours``, avo 24 Nov 2026: a fetch time per DuckDB), None for every hour;
+    ``ended`` its last day in ``due.SOURCE_ENDS``."""
     from revenuechaser.core import calendar
     from revenuechaser.rcdata.build import due
     schedule = schedule or {}
+    if ended is not None and calendar._as_ny(now).date() > ended:
+        return "not followed any more"
     if schedule.get("paused"):
         return "skips until Resume"
     if attended:

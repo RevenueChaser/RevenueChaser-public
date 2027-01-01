@@ -19,7 +19,7 @@ function bars(n: number, base: number) {
 }
 
 const REGISTRY = {
-  sizes: [1, 5, 15],
+  sizes: [1, 5, 15, 60],
   limits: { price: 4, own: 2 },
   indicators: [
     { id: 'ema', label: 'EMA', rule: 'exponential mean of the closes', pane: 'price', presets: [[20], [50]], params: [{ name: 'length', min: 2, max: 400, step: 1 }] },
@@ -153,7 +153,7 @@ for (const theme of ['light', 'dark'] as const) {
   test(`live screen, ${theme}: prices, candles, another ticker, no scroll, no CSP refusal`, async ({ page }) => {
     mkdirSync(SHOTS, { recursive: true });
     const errors = await open(page, theme);
-    await expect(page.locator('tr[data-sym="CCC"]')).toContainText('close 22 Dec · line cap');
+    await expect(page.locator('tr[data-sym="CCC"]')).toContainText(/close 22 Dec( 2026)? · line cap/); // the page names a year that is over
 
     const chart = page.locator('.rc-live-chart');
     await expect(chart.locator('[data-rc="candle-last"]')).toBeVisible();
@@ -186,6 +186,10 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(canvas.locator('canvas').first()).toBeVisible();
     const plain = (await canvas.boundingBox())!.height;
 
+    const hour = page.waitForRequest(/bars\/AAA\?since=0&tf=60$/);
+    await chart.getByRole('button', { name: '1h', exact: true }).click();
+    await hour;
+    await expect(chart.locator('[data-rc="chart-method"]').first()).toContainText('ten days');
     const five = page.waitForRequest(/bars\/AAA\?since=0&tf=5$/);
     await chart.getByRole('button', { name: '5m', exact: true }).click();
     await five;

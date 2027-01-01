@@ -7,13 +7,15 @@ import json
 import logging
 import threading
 import time
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from revenuechaser.core.providers import evren
 from revenuechaser.core.providers.unusual_whales import UWClient
 from revenuechaser.core.config import OUTPUT_DIR
 from revenuechaser.module_earnings_radar.pipeline import EarningsPipeline
-from revenuechaser.core import calendar, job_lock, ledger, v2_widget_parts
+from revenuechaser.core import board_record, calendar, job_lock, ledger, v2_widget_parts
 from . import board_alerts
 from .jobs import GAPS, JobMessage, run_id
 
@@ -244,6 +246,7 @@ def _calendar_event(item: dict, d: date, session: str) -> dict | None:
         "results_date": item.get("results_date", ""),      # an 8-K with results long before that filing (#2890)
         "day_state": item.get("day_state", ""),      # what the store says of a day that has come, and why (#2990)
         "day_note": item.get("day_note", ""),
+        "cik": item.get("cik"), "awaited_period": item.get("awaited_period"),      # which report this is (#3183)
     }
 
 
@@ -400,7 +403,7 @@ def run_earnings_range(uw=None, start: date | None = None, end: date | None = No
     except OSError as exc:
         raise RuntimeError(f"The page on the board could not be kept ({exc}), so nothing was written.") from exc
     export_html(cards, events, nrc, filename=str(EARNINGS_LATEST.relative_to(OUTPUT_DIR)),
-                filter_stats=pipeline._filter_stats, run_at=run_at)
+                filter_stats=pipeline._filter_stats, run_at=run_at, data_day=getattr(pipeline, "data_day", None))
     counts = _earnings_counts(len(tickers), len(cards), sources)
     if not cards:
         # E23: an empty table with a "done" job reads as a broken Fetch. Say why.
@@ -1075,6 +1078,7 @@ def run_asymmetric_growth(uw, refresh_universe: bool = False, no_fetch: bool = F
             header = None
         result = stored_result(header)
     else:
+        read_from = board_record.builds()
         result = run_asymmetric_growth_hunter(uw, refresh_universe=refresh_universe, no_fetch=False, run_id=run)
     _write_output("asymmetric_growth", json.dumps(result, ensure_ascii=False, default=str), "latest", ext="json")
     # The page and its cards (S7, K10 #383 C6a): the cards go to the gzip payload file next to the page.
@@ -1098,7 +1102,19 @@ def run_asymmetric_growth(uw, refresh_universe: bool = False, no_fetch: bool = F
         # two boards to run. A freeze *error* propagates, so the job shows it.
         from revenuechaser.module_asymmetric_growth import freeze as ag_freeze
         ag_freeze.freeze_result(result, run_id=run)
+        _record_day("ag_record", "Asymmetric Growth daily record", ticker_store.rows_from_cards(result["cards"]), result,
+                    ag_freeze.model_version(), read_from)
     return ASYMMETRIC_GROWTH_LATEST
+
+
+def _record_day(table: str, label: str, rows: list[dict] | None, payload: dict, rule_version: str, read_from: dict) -> None:
+    """The board's own figures of the session, in its own file (#3019). A refused day is a job note, like a freeze's."""
+    dropped = (payload.get("data_quality") or {}).get("dropped") or {}
+    failed = sum(int(n or 0) for n in (dropped.get("compute_error"), dropped.get("edgar_fetch_failed"),
+                                       (payload.get("summary") or {}).get("score_errors"),
+                                       *(s["count"] for s in payload.get("funnel_steps") or () if s.get("key") == "fetch_failed")))
+    board_record.write(table, label, rows or [], payload, failed=failed, rule_version=rule_version, read_from=read_from,
+                       run_id=_freeze_run_id())
 
 
 def _end_empty_fetch(payload: dict, no_fetch: bool) -> None:
@@ -1125,7 +1141,9 @@ def run_swing(uw, refresh_universe: bool = False, no_fetch: bool = False) -> Pat
     from revenuechaser.module_swing_potential.report import render_swing_board
     from revenuechaser.module_swing_potential.v2_layout import layout as swing_layout
 
-    payload = run_scan(uw, refresh_universe=refresh_universe, no_fetch=no_fetch)
+    scored: dict = {}                     # the rows a Fetch stored, for the day's record
+    read_from = {} if no_fetch else board_record.builds()
+    payload = run_scan(uw, refresh_universe=refresh_universe, no_fetch=no_fetch, rows_sink=scored)
     save_payload(payload)
     html, data = render_swing_board(payload)
     view, rules = v2_split.split(data, payload.get(v2_split.RECLAIMS))   # v2's default view; v1's file stays whole
@@ -1136,6 +1154,8 @@ def run_swing(uw, refresh_universe: bool = False, no_fetch: bool = False) -> Pat
         board_alerts.after_run("module_swing_potential", payload, (data or {}).get("rows"), _run_asof(payload))
         from revenuechaser.module_swing_potential import freeze as swing_freeze
         swing_freeze.freeze_payload(payload, run_id=_freeze_run_id())
+        _record_day("swing_record", "Swing daily record", scored.get("scores"), payload, swing_freeze.model_version(payload),
+                    read_from)
     _end_empty_fetch(payload, no_fetch)
     return SWING_LATEST
 
@@ -1157,12 +1177,14 @@ def run_lifecycle(uw=None) -> Path:
 
 def run_chart_setups(uw=None) -> Path:
     """The Chart Setups board (#68): one scan of the stored daily bars. ``uw`` is unused: no provider is asked."""
-    from revenuechaser.module_chart_setups import build
+    from revenuechaser.module_chart_setups import build, record
 
+    read_from = board_record.builds()
     path, payload = build.run()
     _end_empty_fetch(payload, no_fetch=False)
     if payload["prices_outage"]:
-        raise JobMessage(PRICES_OUTAGE)
+        raise JobMessage(PRICES_OUTAGE)           # a short list is not the session's record: the next run writes it (#3019)
+    record.write(payload, read_from=read_from, run_id=_freeze_run_id())
     return path
 
 
@@ -1178,7 +1200,9 @@ def run_fundamentals(uw, refresh_universe: bool = False, no_fetch: bool = False)
     from revenuechaser.module_fundamentals.report import (render_fundamental_board, v2_head_part, v2_matrix_part,
                                                           v2_split)
 
-    payload = run_scan(uw, refresh_universe=refresh_universe, no_fetch=no_fetch)
+    scored: dict = {}                     # the rows a Fetch stored, for the day's record
+    read_from = {} if no_fetch else board_record.builds()
+    payload = run_scan(uw, refresh_universe=refresh_universe, no_fetch=no_fetch, rows_sink=scored)
     save_payload(payload)
     html, data = render_fundamental_board(payload)
     view, detail = v2_split(data)         # the v2 envelope's default view; the payload file keeps every key
@@ -1192,6 +1216,8 @@ def run_fundamentals(uw, refresh_universe: bool = False, no_fetch: bool = False)
         fundamentals_freeze.freeze_payload(payload, run_id=_freeze_run_id())
         fundamentals_freeze.freeze_turnaround(payload, run_id=_freeze_run_id())     # #67, its own source
         fundamentals_freeze.freeze_long_term(payload, run_id=_freeze_run_id())      # #61, its own source
+        _record_day("fundamentals_record", "Fundamentals daily record", scored.get("scores"), payload,
+                    fundamentals_freeze.model_version(payload.get("setting_overrides")), read_from)
     _end_empty_fetch(payload, no_fetch)
     return FUNDAMENTALS_LATEST
 
@@ -1305,8 +1331,9 @@ def run_value_chain(uw=None, no_fetch: bool = False) -> Path:
     says what it read. Off the layer it pulls the latest 10-K/20-F and slices Item 1/4. The ``no_fetch`` path
     re-renders the stored links with zero network.
     """
-    from revenuechaser.module_value_chain import engine, report
+    from revenuechaser.module_value_chain import engine, record, report
 
+    read_from = {} if no_fetch else board_record.builds()
     payload = engine.run(no_fetch=no_fetch, run_id=None if no_fetch else _freeze_run_id())
     _write_to(VALUE_CHAIN_JSON, json.dumps(payload, ensure_ascii=False, default=str))
     # v2 (#1796, #1769): the page, the board envelope (the company list) and one part per shard of companies, each
@@ -1315,6 +1342,8 @@ def run_value_chain(uw=None, no_fetch: bool = False) -> Path:
     from revenuechaser.module_value_chain import layout
     _write_board(VALUE_CHAIN_LATEST, report.render_value_chain_dashboard(payload), report.board_payload(payload),
                  asof=_run_asof(payload), extras={**layout.graph_parts(payload), **report.v2_head_part(payload)})
+    if not no_fetch:
+        record.write(read_from=read_from, run_id=_freeze_run_id())        # which links this Fetch changed (#3019)
     fetch = payload.get("fetch") or {}
     if not no_fetch and fetch.get("corpus") == "layer":
         raise JobMessage(_value_chain_layer_message(payload))
@@ -1398,11 +1427,12 @@ def run_relatedness(uw=None, no_fetch: bool = False, usd_cap: float | None = Non
     # The model is a parameter (PR 362 review S1): a Refresh and a Save beside a Fetch never change a module default.
     provider, model = rel_settings.writer()[0], rel_settings.chosen_model()
     try:
-        # One id per Fetch (jobs.py:97): its result history header (#388). A Refresh records nothing.
+        # One id per Fetch (jobs.py:97), also its record's (#3019). A Refresh records nothing.
         payload = engine.run(no_fetch=no_fetch, run_id=None if no_fetch else _freeze_run_id(),
                              provider=provider, model=model, usd_cap=usd_cap)
     except engine.AlreadyRunning as exc:
         raise JobMessage(str(exc)) from exc
+    failed = payload.pop("record_error", None)
     _write_to(RELATEDNESS_JSON, json.dumps(payload, ensure_ascii=False, default=str))
     # Peers first, so a page loaded from the new HTML never asks for a list that is not written yet.
     _write_relatedness_peers(payload.get("peers") or {})
@@ -1412,6 +1442,8 @@ def run_relatedness(uw=None, no_fetch: bool = False, usd_cap: float | None = Non
                  # ``rel-head``: what v1's page shows around the rows.
                  extras=None if keep_v2 else {**report.detail_parts(payload), **v2_widget_parts.relatedness(payload),
                                               **v2_split.head_part(payload)}, keep_v2=keep_v2)
+    if failed:                            # the record's (#3019): the board stands, the job is red
+        raise failed
     # A Fetch that left work pending is not a silent success: say what is done and what waits.
     # A Refresh (v1's GET, v2's job) stores nothing in the board's database and must never raise (C-F6), so the
     # job message is Fetch-only.
@@ -1577,18 +1609,52 @@ def run_news_x_follow(uw=None) -> dict | None:
     return {"counts": {"read": got["read"], "stored": got["stored"], "refused": 0}}
 
 
-def run_news_sentiment(uw=None) -> None:
+#: How long a News job that was started without its timer waits for EVREN's turn. The SEC reader gives it away between two
+#: requests; the job stands in the short lane, so it does not wait for longer.
+NEWS_TURN_S = 120.0
+
+
+@contextmanager
+def _news_at_evren(job_id: str, evren_busy: bool):
+    """EVREN for one News job, from its start to its end: yields whether EVREN is another run's, so the job may not ask it.
+
+    The job holds ``evren.NEWS_LOCK`` itself. Its timer (``scripts/board_fetch.py``) holds the turn, but it may end first (its
+    time is up, the dashboard did not answer, it was stopped), and a job a person starts has no timer: that one waits for the
+    turn here. A job that will not ask EVREN holds neither lock: ``evren_busy`` is the timer's word that it got no turn, and
+    EVREN may be neither of the job's writers."""
+    from revenuechaser.core import llm_backup
+    if evren_busy or not llm_backup.may_ask_evren(job_id):
+        yield evren_busy
+        return
+    with job_lock.acquire(evren.NEWS_LOCK, wait=NEWS_TURN_S) as alone:
+        held = job_lock.holders()
+        readers = {pid for name, pid in held if name == "sec_reads_ask"}
+        if alone and any(name == evren.TURN_LOCK and pid not in readers for name, pid in held):
+            yield False                          # the timer's, held for this job
+            return
+        with job_lock.acquire(evren.TURN_LOCK, wait=NEWS_TURN_S if alone else 0) as got:
+            if alone and got:
+                yield False
+                return
+    yield True                                   # with neither lock: the reader goes on beside the backup
+
+
+def run_news_sentiment(uw=None, evren_busy: bool = False) -> None:
     """The News board's sentiment pass (avo 13 Dec 2026): the job ``news.sentiment``'s writer (Settings; EVREN by
     default) reads the non-X headlines that have no label under the current prompt and the labels are stored in
     ``news_sentiment``. Queued by ``RC-News-Sentiment-Hourly`` every hour at :50.
 
     A writer that refuses (peak hours, the day cap, the gate) is a note, never a failed job, like the hourly
-    reading: the headlines wait for the next hour.
+    reading: the headlines wait for the next hour. ``evren_busy``: the timer found EVREN's turn taken and the job has a
+    backup writer that is ready (``scripts/board_fetch.py``).
     """
     from revenuechaser.module_news import sentiment_llm
-    out = sentiment_llm.run(run_id=run_id())
+    with _news_at_evren(sentiment_llm.JOB, bool(evren_busy)) as busy:
+        out = sentiment_llm.run(run_id=run_id(), evren_busy=busy)
     note = (f"News sentiment: {out['scored']} headlines labelled by {out['provider']} {out['model']}"
             f" ({out['asked']} asked, {out['unusable']} unusable)")
+    if out["moved"]:
+        note += f"; the backup writer, because {out['moved']}"
     if out["spent_usd"] is not None:
         note += f"; {out['provider']} spend today {out['spent_usd']:.4f} USD"
     if out["stopped"]:
@@ -1599,7 +1665,7 @@ def run_news_sentiment(uw=None) -> None:
     return None
 
 
-def run_news_reading(uw=None, allow_paid: bool = False) -> None:
+def run_news_reading(uw=None, allow_paid: bool = False, evren_busy: bool = False) -> None:
     """The News board's hourly reading pass (#1234): EVREN reads the hour's stored headlines and the reading is
     stored as fixed-schema fields, each carrying the sentence it came from (``news_reading``).
 
@@ -1610,12 +1676,21 @@ def run_news_reading(uw=None, allow_paid: bool = False) -> None:
     answer are each a note, because the pass runs 24 times a day and the shell alerts every job message.
     """
     from revenuechaser.module_news import reading
+    with _news_at_evren(reading.JOB, bool(evren_busy)) as busy:
+        return _read_the_news(allow_paid, busy)
+
+
+def _read_the_news(allow_paid: bool, evren_busy: bool) -> None:
+    from revenuechaser.core import llm_backup
+    from revenuechaser.module_news import reading
     hours = reading.pending()
+    writer = llm_backup.Writer(reading.JOB, evren_busy=evren_busy)     # one for the pass: see ``reading.run``
+    cut = 0
     for start, end in hours:                 # oldest first; all but the last are hours an earlier pass missed (#1969)
         late = end != hours[-1][1]
         said = "News reading" + (time.strftime(" (missed hour to %H:00 UTC)", time.gmtime(end)) if late else "")
         # A paid run is avo's word for one call: the hour that has just finished, never the missed ones.
-        out = reading.run(run_id=run_id(), allow_paid=bool(allow_paid) and not late, window_end=end)
+        out = reading.run(run_id=run_id(), allow_paid=bool(allow_paid) and not late, window_end=end, writer=writer)
         if out["skipped"]:
             if not late:                     # a missed hour with no headline or a paid writer is no job message
                 ledger.add_note(f"{said}: nothing stored ({out['skipped']})")
@@ -1623,23 +1698,38 @@ def run_news_reading(uw=None, allow_paid: bool = False) -> None:
         if out["error"]:
             # The writer is down for every hour alike, and one call can wait 10 minutes: say it once and stop,
             # so the job does not hold the dashboard busy. The next pass finds the same hours pending.
+            # An hour too long for one reply is no reason to leave the hours after it: the pass goes on, once (#3377).
             ledger.add_note(f"{said}: the writer did not answer ({out['error']})")
+            cut += 1
+            if out.get("cut") and cut == 1:
+                continue
             return None
         if late and not out["stored"]:       # asked, nothing sourced: it may be asked again, so no message each time
             continue
         note = (f"{said}: {out['stored']} of {len(reading.FIELDS)} fields stored from {out['headlines']} "
                 f"headlines, written by {out['provider']} {out['model']}")
+        if out.get("parts", 1) > 1:
+            note += f", asked in {out['parts']} parts"
+        if writer.moved:
+            note += f"; the backup writer, because {writer.moved}"
         if out["unsourced"]:
             note += f"; {len(out['unsourced'])} dropped for want of a source sentence: " + "; ".join(out["unsourced"])
         ledger.add_note(note)
+    cut = 0                                          # a cut hour above says nothing of these (#3389)
     for _start, end in reading.second_pending():     # after the first readings, so they never wait for it (#3044)
         said = "News reading, second" + time.strftime(" (hour to %H:00 UTC)", time.gmtime(end))
-        out = reading.run(run_id=run_id(), window_end=end, second=True)      # never on a paid writer
+        out = reading.run(run_id=run_id(), window_end=end, second=True, writer=writer)      # never on a paid main writer
         if out["error"]:
             ledger.add_note(f"{said}: the writer did not answer ({out['error']})")
+            cut += 1
+            if out.get("cut") and cut == 1:
+                continue
             return None
-        if out["stored"]:
-            ledger.add_note(f"{said}: {out['stored']} of {len(reading.FIELDS)} fields stored from {out['headlines']} headlines")
+        if not out["skipped"]:               # an answer without a field to store says so too, once and why (#3198)
+            why = "" if out["stored"] else "; " + "; ".join(out["unsourced"])
+            split = f", asked in {out['parts']} parts" if out.get("parts", 1) > 1 else ""
+            ledger.add_note(f"{said}: {out['stored']} of {len(reading.FIELDS)} fields stored from {out['headlines']} "
+                            f"headlines{split}{why}")
     return None
 
 

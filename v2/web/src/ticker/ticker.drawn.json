@@ -1,11 +1,11 @@
 {
  "full": {
   "module_earnings_radar": {
-   "scope": "Tier B — Watchlist — AM",
+   "scope": "Tier B, watchlist",
    "lines": [
-    ["Reports", "12/24 AM", "", ""],
-    ["Action", "OPTIONS_BULL", "pos", ""],
-    ["Direction", "BULLISH_LEAN", "pos", ""],
+    ["Reports", "24 Dec, before open", "", ""],
+    ["Action", "Trade, bullish", "pos", ""],
+    ["Direction", "▲ Bullish", "pos", ""],
     ["Confidence", "62%", "pos", ""],
     ["Expected move", "6.4%", "", ""]
    ],
@@ -125,11 +125,11 @@
  },
  "broken": {
   "module_earnings_radar": {
-   "scope": "Tier B — Watchlist — AM",
+   "scope": "Tier B, watchlist",
    "lines": [
-    ["Reports", "12/24 AM", "", ""],
-    ["Action", "OPTIONS_BULL", "pos", ""],
-    ["Direction", "BULLISH_LEAN", "pos", ""],
+    ["Reports", "24 Dec, before open", "", ""],
+    ["Action", "Trade, bullish", "pos", ""],
+    ["Direction", "▲ Bullish", "pos", ""],
     ["Confidence", "62%", "pos", ""],
     ["Expected move", "6.4%", "", ""]
    ],
@@ -206,6 +206,25 @@
    ["Strong sell", "0", "", ""]
   ],
   "notes": []
+ },
+ "insiders": {
+  "scope": "Last 12 months: 4 buys and 5 sales on the open market, 5 other trades",
+  "rows": [
+   ["sale", "18 Dec", "Stone Avery", "Chief Executive Officer", "Sale", "10b5-1 plan", "8,000", "$397.06", "$3.2M"],
+   ["buy", "15 Dec", "Reyes Dana", "Director", "Buy", "", "1,500", "$393.80", "$591K"],
+   ["", "10 Dec", "Stone Avery", "Chief Executive Officer", "Shares kept for tax", "", "5,100", "$391.00", "$2.0M"],
+   ["", "10 Dec", "Stone Avery", "Chief Executive Officer", "Option exercise", "", "12,000", "$85.00", "$1.0M"],
+   ["", "2 Dec", "Vale Robin", "Chief Financial Officer", "Grant", "", "20,000", "—", "—"],
+   ["sale", "17 Nov", "Harbor Point Capital Partners LP and 3 more", "10% owner", "Sale", "", "250,000", "$372.40", "$93.1M"],
+   ["buy", "5 Nov", "Vale Robin", "Chief Financial Officer", "Buy", "price in the filing cannot be right", "100", "—", "—"],
+   ["sale", "20 Aug", "Kim Jules", "Director", "Sale", "", "4,000", "$310.25", "$1.2M"],
+   ["", "12 Jun", "Kim Jules", "Director", "Gift", "", "1,000", "—", "—"],
+   ["buy", "11 May", "Reyes Dana", "Director", "Buy", "", "2,000", "$237.10", "$474K"],
+   ["", "4 Mar", "Harbor Point Capital Partners LP and 3 more", "10% owner", "Conversion", "", "40,000", "—", "—"],
+   ["sale", "10 Feb", "Stone Avery", "Chief Executive Officer", "Sale", "10b5-1 plan", "6,000", "$173.90", "$1.0M"],
+   ["sale", "27 Jan", "Kim Jules", "Director", "Sale", "", "2,500", "$163.55", "$409K"],
+   ["buy", "9 Jan", "Ortiz-Lindqvist Lane", "President and Chief Operating Officer, Director", "Buy", "", "3,000", "$151.20", "$454K"]
+  ]
  },
  "valuation": [
   ["DCF · WACC", "9.1%", "", ""],

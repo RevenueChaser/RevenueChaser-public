@@ -153,7 +153,12 @@ TAX_RATE = 0.21
 #     RC-public #2431 BD-P10-D9).
 # 23: cash read from two more SEC tags where the mapped ones report nothing (sec_edgar._fill_cash, RC-public
 #     #2063 T13); moves cards only after the re-extract build.
-SELECTION_VERSION = "23"
+# 24: a trailing year is refused only when its quarters miss the year by more than 2 % of the line and 1 % of revenue
+#     (C53, avo 26 Dec 2026, RC-public #2973); restated years are seen after the re-extract build.
+#     A year with material interest paid, or a table of debt due, is not debt-free (RC-public #2994).
+# 25: a filer without a capex or cash flow line reads growth, its EBITDA margin and Quality on the trailing year when
+#     the quarters give them; its Rule of 40 stays unknown (RC-public #3365).
+SELECTION_VERSION = "25"
 
 # The newest YEAR_SESSIONS + 1 bars (Swing's, the 12-1 window compute_indicators reads) must fit in this many calendar
 # days, else the name drops as ``bar_gap``.

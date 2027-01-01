@@ -74,6 +74,7 @@ describe('the board', () => {
     await drawn(container);
     expect(container.querySelector('[data-rc="rel-sub"]')?.textContent).toBe(
       'Business similarity from 10-K Item 1 / 20-F Item 4 — not price, not supply chainLast sync: Sunday, December 20, 2026 21:20 UTC');
+    expect(container.querySelector('[data-rc="panel-footer"]')?.textContent).toContain(' · as of 20 Dec 22:20 · 2d ago · ');
     const help = container.querySelector('[data-rc="rel-help"]') as HTMLDetailsElement;
     expect(help.open).toBe(false);
     expect(help.textContent).toBe(`What am I looking at?${sample.head.help}`);
@@ -176,7 +177,7 @@ describe('the states of the board (RE7)', () => {
   it('a run without its totals says how to get them, and the rows stay', async () => {
     const { container } = open({ '/part/rel-head': answer({}, 404) });
     await drawn(container);
-    expect(notices(container)).toBe('The totals of this run are not stored. Press REFRESH to write them.');
+    expect(notices(container)).toBe('The totals of this run are not stored. Press Refresh to write them.');
     expect(container.querySelector('[data-rc="rel-tiles"]')).toBeNull();
   });
 

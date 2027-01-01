@@ -1,4 +1,4 @@
-"""Tier rule v10: which SEC-file names the boards screen (Tier A) and why the others are not.
+"""Tier rule v11: which SEC-file names the boards screen (Tier A) and why the others are not.
 
 The rule is the one ``equity_universe`` and ``core/universe.py`` already apply, written once for the spine:
 
@@ -25,7 +25,7 @@ applies it at read time). The type comes from ``core.identity.types.classify_typ
 the ticker rule even before OpenFIGI answered. A name those leave untyped is typed, in this order, by:
 
 1. the ticker (v2): a warrant, unit or right is written ``-WT`` / ``-UN`` / ``-RI`` (NYSE) or with a fifth letter
-   W / U / R (Nasdaq) in the SEC file;
+   W / U / R (Nasdaq; over the counter W only, #3137) in the SEC file;
 2. Compustat's ``tpci`` of the linked security (``TPCI_TYPES``);
 3. the SEC name (v2): an ETF or ETN, a commodity, currency or crypto pool, a pool sponsor's trust, a bank that
    issues ETNs, or (v6, #1334 K-B) a note or baby bond, by the words ``etf.ETN_NAME`` reads (``ETP_NAMES``);
@@ -33,10 +33,11 @@ the ticker rule even before OpenFIGI answered. A name those leave untyped is typ
 
 Rules 3 and 4 never type the issuers' and Cboe's own listed shares (``OWN_SHARES``: JPM, DB, BMO, CBOE).
 
-Last, over a name that is then common or still untyped, Compustat's company SIC: 6770 ("blank checks") or, v10,
-9995 ("non-operating establishments") is a SPAC, only where neither Compustat's current GICS sector (none, or
-Financials -- ``SHELL_SECTORS``, #240) nor an 8-K item 5.06 in the stored filing lists says that the merger closed. A
-name 9995 types also needs a stored filing list. The unit of a SPAC stays ``unit`` and a listed note ``etp`` (NRUC).
+Last, over a name that is then common or still untyped, Compustat's company SIC: 6770 ("blank checks") or, v10, 9995
+("non-operating establishments") is a SPAC, only where neither Compustat's current GICS sector (none, or Financials --
+``SHELL_SECTORS``, #240) nor an 8-K item 5.06 in the stored filing lists says that the merger closed. With no stored
+filing list it is a SPAC too, but for a company the live spine already types common under 9995 and out of the shell
+sector. The unit of a SPAC stays ``unit`` and a listed note ``etp`` (NRUC).
 
 The SIC rule is the only one that reads a column the spine asked for after its first snapshot: until the next
 attended ``wrds/sec_idhist`` backfill the Parquet has no ``sic``, staging reads it as NULL, and the rule types
@@ -52,7 +53,8 @@ import re
 
 from ....core.identity.types import EXCLUDED_TYPES, classify_type, sic_int
 
-VERSION = 10
+VERSION = 11
+# v11 (#3302): a closed-end fund by its Compustat issue type, where no other source types it.
 # v10 (#2750, avo 23 Dec 2026): Compustat files a blank check under SIC 9995, so 77 SPACs stood in Tier A as common.
 # v9 (#1334 K-B, avo 4 Dec 2026 "A"): the last untyped Tier A notes and preferreds, from two sources of their own --
 # Compustat's tpci ``4`` and ``G`` and the Nasdaq fifth letters P, O, N, M, G and Z of an untyped name.
@@ -121,7 +123,9 @@ def tier(exchange: str | None, security_type: str | None, compustat_exchg: int |
 # source, 200 are SPACs and 69 units (a SPAC's unit is the usual ``4``) -- so ``unit``; the four untyped ones
 # (DUKU, PPLC, SOMN, SONN: exchange-traded junior notes) are then no common share either. Of ``G``, 14 of 14 typed
 # rows are preferreds (mandatory and convertible: ALB-PA, EPR-PC, KKR-PD).
-TPCI_TYPES = {"0": "common", "F": "adr", "%": "etp", "R": "etp", "1": "preferred", "4": "unit", "G": "preferred"}
+# ``7`` (v11, #3302): of the spine's 360 rows with it on 30 Dec 2026 OpenFIGI types 351 closed-end funds; five are their
+# preferred shares (the name rule, asked first) and two have no other source.
+TPCI_TYPES = {"0": "common", "F": "adr", "%": "etp", "R": "etp", "1": "preferred", "4": "unit", "G": "preferred", "7": "cef"}
 UNTYPED = ("unknown", "other", None)
 
 # 2a. Compustat's company SIC (``comp.company.sic``). 6770 is "blank checks": the identity master already types a
@@ -177,6 +181,9 @@ NASDAQ_FIFTH = {"W": ("warrant", "W"), "U": ("unit", "U"), "R": ("warrant", "R: 
 NASDAQ_FIFTH.update({"P": ("preferred", "P"), "O": ("preferred", "O"), "N": ("preferred", "N"),
                      "M": ("preferred", "M"), "G": ("etp", "G: note"), "Z": ("etp", "Z: note")})
 
+# A warrant keeps its W when it falls over the counter (CPTKW, #3137). Only the W: the other letters are not measured
+# there, and an OTC name is Tier C whatever its type.
+
 # 3. The SEC name of a product: the fund or trust itself, or for an ETN the bank that issued the note (the SEC file
 # lists BMO's MicroSectors ETNs under BANK OF MONTREAL /CAN/). A royalty trust is an operating type, whatever the
 # commodity in its name. Measured on the 5,800 operating-company symbols of Nasdaq Trader's files (2026-10-28): these
@@ -215,6 +222,8 @@ def ticker_type(ticker: str, exchange: str | None) -> tuple[str, str] | None:
     if (exchange or "").strip().upper() == "NASDAQ" and len(t) == 5 and t.isalpha() and t[-1] in NASDAQ_FIFTH:
         typ, label = NASDAQ_FIFTH[t[-1]]
         return typ, f"ticker_rule(Nasdaq fifth letter {label})"
+    if (exchange or "").strip().upper() == OTC and len(t) == 5 and t.isalpha() and t[-1] == "W":
+        return "warrant", "ticker_rule(OTC fifth letter W)"
     return None
 
 

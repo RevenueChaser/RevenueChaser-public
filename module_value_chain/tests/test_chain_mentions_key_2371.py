@@ -47,9 +47,12 @@ def test_a_short_unresolved_name_is_the_resolved_customer_it_abbreviates():
 
     for short, full, ticker in (("Takeda", "Takeda Pharmaceutical Co Ltd", "TAK"), ("Lilly", "Eli Lilly & Co", "LLY"),
                                 ("T-Mobile", "T-Mobile US Inc", "TMUS")):
-        said, filed = customer(short, "", 100.0, "profile"), customer(full, ticker, 15.81, "compustat")
+        said, filed = customer(short, "", 100.0, "profile"), customer(full, ticker, 15.81, "xbrl")
+        compustat = {**filed, "source": "compustat"}
         for edges in ([said, filed], [filed, said]):
             assert engine._one_per_pair(edges) == [filed], "the filing's row stays"
+        for edges in ([said, compustat], [compustat, said]):
+            assert engine._one_per_pair(edges) == [{**said, "dst_ticker": ticker}], "a confirmed share, before Compustat's (#3304)"
         no_share = customer(full, ticker, None, "profile")
         assert engine._one_per_pair([no_share, said]) == [{**said, "dst_ticker": ticker}], "the share and the ticker"
 
@@ -61,6 +64,61 @@ def test_a_short_unresolved_name_is_the_resolved_customer_it_abbreviates():
     assert engine._one_per_pair([takeda, other_side, other_filer]) == [takeda, other_side, other_filer]
     two = [customer("Bristol Myers Squibb", "BMY", 5.0, "compustat"), customer("Bristol Water", "BW", 6.0, "compustat"),
            customer("Bristol", "", 7.0, "profile")]
+    assert engine._one_per_pair(two) == two, "two candidates decide nothing"
+
+
+def test_a_short_unresolved_name_is_the_longer_one_that_adds_only_a_name_word_3198():
+    """OPHI showed "STEMCELL" and "STEMCELL Technologies" as two customers; neither has a ticker."""
+    short = _edge("STEMCELL", dst_ticker="", relation="customer", source="compustat", share_pct=11.0)
+    full = _edge("STEMCELL Technologies", dst_ticker="", relation="customer")
+    for edges in ([short, full], [full, short]):
+        assert engine._one_per_pair(edges) == [short], "the row with the share"
+        assert engine._one_per_pair([{**e, "share_pct": None, "source": "profile"} for e in edges]) == [
+            {**full, "share_pct": None}], "alike: the full name"
+    stay = [short, {**full, "relation": "supplier"}, {**full, "src": "AMD"}]
+    assert engine._one_per_pair(stay) == stay, "another relation, another filer"
+    two = [_edge(n, dst_ticker="") for n in ("Rafael", "Rafael Technologies", "Rafael Holdings")]
+    assert engine._one_per_pair(two) == two, "two candidates decide nothing"
+    other = [_edge(n, dst_ticker="") for n in ("Merck", "Merck KGaA")]
+    assert engine._one_per_pair(other) == other, "KGaA's own word is no name word"
+    for pair in (("Managed care and other insurers", "International managed care and other insurers"),
+                 ("Customer A", "Customer Group A"), ("Customer A", "Customer A Group")):
+        apart = [_edge(n, dst_ticker="", relation="customer") for n in pair]
+        assert engine._one_per_pair(apart) == apart, pair
+
+
+def test_a_customer_of_one_share_in_two_spellings_is_one_row_3359():
+    """OSW's three cruise lines, CELH's Pepsi and nine others stood in two rows, OSW with 171 % of its revenue."""
+    def customer(name, ticker, share, source, **kw):
+        return _edge(name, **{"dst_ticker": ticker, "relation": "customer", "share_pct": share, "source": source, **kw})
+
+    for name, full, ticker, filed in (
+            ("Pepsi", "Pepsico Inc", "PEP", 43.2), ("GM", "General Motors Co", "GM", 43.2), ("Lowes", "Lowe's Cos Inc", "LOW", 43.2),
+            ("Wal-Mart Stores, Inc.", "Walmart Inc", "WMT", 42.96), ("Norwegian Cruise Lines", "Norwegian Cruise Line Holdings Ltd", "NCLH", 43.2)):
+        said, tag = customer(name, "", 43.2, "profile"), customer(full, ticker, filed, "xbrl")
+        compustat = {**tag, "source": "compustat"}
+        for order in (list, lambda edges: edges[::-1]):
+            assert engine._one_per_pair(order([said, tag])) == [tag], "the filing's tag stays"
+            assert engine._one_per_pair(order([said, compustat])) == [{**said, "dst_ticker": ticker}], "the confirmed share, with the ticker"
+
+    pepsi, full = customer("Pepsi", "", 43.2, "profile"), customer("Pepsico Inc", "PEP", 43.2, "compustat")
+    for other in ({**full, "share_pct": 42.5}, {**full, "share_pct": None}, {**full, "source": "profile"},
+                  {**full, "relation": "supplier"}, {**full, "src": "AMD"}, customer("The Home Depot", "HD", 43.2, "xbrl")):
+        assert engine._one_per_pair([pepsi, other]) == [pepsi, other], other
+    label = customer("Customer A", "", 43.2, "profile")
+    assert engine._one_per_pair([label, full]) == [label, full], "a label is counted, not named"
+    for name, listed, ticker in (("Trader Joe's", "Lowe's Cos Inc", "LOW"), ("General Atomics", "General Dynamics Corp", "GD"),
+                                 ("National Bank of Canada", "Royal Bank Of Canada", "RY"), ("Merck KGaA", "Merck & Co", "MRK"),
+                                 ("Intelsat", "Intel Corp", "INTC")):
+        apart = [customer(name, "", 12.0, "profile"), customer(listed, ticker, 12.0, "compustat")]
+        assert engine._one_per_pair(apart) == apart, "a shared word is no proof"
+    short = [customer("LG", "", 12.0, "profile"), customer("LG Display Co Ltd", "LPL", 12.0, "compustat")]
+    assert len(engine._one_per_pair([{**short[0], "dst_name": "LGs"}, short[1]])) == 2, "two letters name no one"
+    three = [customer("Lowes", "", 43.2, "profile"), customer("Lowe's", "", None, "profile"), customer("Lowe's Cos Inc", "LOW", 43.2, "compustat")]
+    for rows in (three, three[::-1], [three[1], three[0], three[2]]):
+        assert [(e["dst_ticker"], e["share_pct"]) for e in engine._one_per_pair(rows)] == [("LOW", 43.2)], "in any order"
+    two = [customer("Carnival Plc", "CCL", 9.0, "compustat"), customer("Carnival Cruise Line", "", 9.0, "profile"),
+           customer("Carnival Australia", "", 9.0, "profile")]
     assert engine._one_per_pair(two) == two, "two candidates decide nothing"
 
 

@@ -10,8 +10,8 @@ names only, 23:32: "A").
    ``plan.json.gz`` at the session's first run, so a resumed pass asks the same roots.
 2. Per **served** root only (``alpaca_chain.watch_earnings_served``, about 220), every expiration at once, ``WORKERS`` in
    flight (the account's four slots):
-   - ``option/at_time/quote`` at its cutoff: 16:15 New York for an ETF in ``my_universe``, else 16:00
-     (``alpaca_chain.close_of``);
+   - ``option/at_time/quote`` at its cutoff: 16:15 New York for an ETF in ``my_universe``, else 16:00;
+     13:15 and 13:00 on a half day (``alpaca_chain.close_of``, #2867);
    - ``option/history/open_interest`` of D (stamped D 06:30: the close of the session before D, M47);
    - ``option/history/greeks/eod`` of D: the day's bar, the closing bid and ask, ThetaData's greeks and IV, and
      ``underlying_price`` (the underlying's last at about 16:04).
@@ -207,7 +207,8 @@ def by_hand(session: date) -> bool:
 
 
 def cutoff_of(session: date, root: str, etfs: set[str]) -> datetime:
-    """The root's quote cutoff: 16:15 New York for an ETF of ``my_universe``, else 16:00."""
+    """The root's quote cutoff: 16:15 New York for an ETF of ``my_universe``, else 16:00; 13:15 and 13:00 on a half
+    day (#2867)."""
     return alpaca_chain.close_of(session, alpaca_chain.spine_ticker(root) in etfs)
 
 
@@ -332,8 +333,8 @@ def on_own_strikes(contracts, ois: dict) -> dict:
     for low, keys in ((ours, contracts), (theirs, ois)):
         for exp, strike, right in keys:
             low[exp, right] = min(strike, low.get((exp, right), strike))
-    gaps = Counter(round(theirs[g] - low, 3) for g, low in ours.items() if g in theirs)
-    fit, by = max(((share(by), by) for by, _ in gaps.most_common(3) if by > 0), default=(0.0, 0.0))
+    gaps = Counter(by for g, low in ours.items() if g in theirs and (by := round(theirs[g] - low, 3)) > 0)
+    fit, by = max(((share(by), by) for by, _ in gaps.most_common(3)), default=(0.0, 0.0))
     sure = as_is >= SHIFT_DOUBT
     if fit <= as_is or (sure and len(ois) > len(contracts)):         # the day after, the file holds both strike sets
         return ois
@@ -346,7 +347,8 @@ def renamed_roots(session: date) -> set[str]:
     """The roots whose open interest of ``session`` is their old contracts': on a split, a spin-off or a large payout those
     move to ``<ROOT>1`` (``<ROOT>2`` the next time), and the first session that lists new ones under ``<ROOT>`` still serves
     it the old list (#3227; TECL on 11 Dec 2026: 11,752 where the next session has 504). Seen by its non-zero rows, a copy of
-    one such root's in the same answers: 7 to 24 Dec 2026 0.82 or more of them, at most half in every other such pair.
+    one such root's in the same answers: 7 to 24 Dec 2026 0.82 or more of them, at most half in every other such pair. The
+    copy must be as large a part of that root too: a thin new root can hold a few equal rows by chance (#3403).
     shortcut: a ``<ROOT>1`` whose own answer comes late is not seen when the session is typed; type ``<ROOT>`` again with it
     if that ever happens."""
     held = _far_files(session, "oi")
@@ -355,13 +357,15 @@ def renamed_roots(session: date) -> set[str]:
     con = base.scratch_con()
     try:
         return {r[0] for r in con.execute(f"""
-            WITH o AS MATERIALIZED (SELECT symbol, expiration, strike, "right" AS side, TRY_CAST(open_interest AS BIGINT) AS n
+            WITH o AS MATERIALIZED (SELECT DISTINCT symbol, expiration, strike, "right" AS side, TRY_CAST(open_interest AS BIGINT) AS n
                        FROM read_csv({held}, all_varchar = true) WHERE TRY_CAST(open_interest AS BIGINT) > 0),
                  adjusted AS (SELECT * REPLACE (left(symbol, -1) AS symbol), symbol AS name FROM o
                               WHERE regexp_matches(symbol, '[1-9]$')),
                  total AS (SELECT symbol, count(*) AS held FROM o GROUP BY symbol)
-            SELECT DISTINCT symbol FROM o JOIN adjusted USING (symbol, expiration, strike, side, n) JOIN total USING (symbol)
-            GROUP BY symbol, name, held HAVING held >= {RENAMED_ROWS} AND count(*) >= {RENAMED} * held""").fetchall()}
+            SELECT DISTINCT o.symbol FROM o JOIN adjusted a USING (symbol, expiration, strike, side, n)
+                JOIN total ours ON ours.symbol = o.symbol JOIN total theirs ON theirs.symbol = a.name
+            GROUP BY o.symbol, a.name, ours.held, theirs.held
+            HAVING ours.held >= {RENAMED_ROWS} AND count(*) >= {RENAMED} * greatest(ours.held, theirs.held)""").fetchall()}
     finally:
         con.close()
 
@@ -493,9 +497,28 @@ def _quote_tickers(session: date) -> set[str] | None:
         con.close()
 
 
+def _derived_before(session: date) -> tuple[set[str], dict[str, tuple[date, str | None]]]:
+    """The names the session's derived rows already hold: the list set (``option_daily``) and the reporters
+    (``er_options``) with their report. Both empty on a first typing."""
+    listed: set[str] = set()
+    reports: dict[str, tuple[date, str | None]] = {}
+    con = base.scratch_con()
+    try:
+        if (part := tables.partition_path(SOURCE, tables.OPTION_DAILY.name, session)).exists():
+            listed = {r[0] for r in con.execute(
+                f"SELECT DISTINCT ticker FROM read_parquet({base.sql_path(part)})").fetchall()}
+        if (part := tables.partition_path(SOURCE, tables.ER_OPTIONS.name, session)).exists():
+            reports = {t: (day, when) for t, day, when in con.execute(
+                f"SELECT ticker, report_date, report_session FROM read_parquet({base.sql_path(part)})").fetchall()}
+    finally:
+        con.close()
+    return listed, reports
+
+
 def _derive(session: date, served: set[str]) -> list[Path] | None:
     """Derive the frozen UW tables of ``session`` for its served names; None when the job list cannot be read now
-    (the session stays un-derived and the next pass tries again)."""
+    (the session stays un-derived and the next pass tries again). A session derived again keeps every name it had:
+    one that left the list, whose report moved or that never had a quote would keep its old rows (#2867)."""
     if tables.partition_path(tables.LIST_SOURCE, tables.OPTION_EOD.name, session).exists():
         return []                     # owner is per session: a UW session keeps all its UW rows (SPX, other names)
     from ... import read
@@ -503,8 +526,9 @@ def _derive(session: date, served: set[str]) -> list[Path] | None:
         listed = set(names.list_names())
     except read.JobListUnreadable:
         return None
-    sets = {"list": set(served) & (listed - {"SPX"})}
-    reports = {t: v for t, v in names.coming_reports(session).items() if t in served}
+    held, held_reports = _derived_before(session)
+    sets = {"list": (set(served) & listed | held) - {"SPX"}}
+    reports = {**held_reports, **{t: v for t, v in names.coming_reports(session).items() if t in served}}
     return chain_derived.derive_session(session, sets, reports)
 
 
@@ -686,7 +710,10 @@ class ThetaDataOptionChain:
             late = late_count(session)
             plan = base.read_raw_json(plan_path(session))
             etfs = set(plan["etfs"])
-            served = alpaca_chain.watch_earnings_served(session)
+            # A session typed again serves the names it had, no fewer and no more (#2867: 24 Dec 2026): the watch list
+            # and the reports move on, a name left out would keep its old rows, and one added since was never asked
+            # for its cutoff quote.
+            served = _quote_tickers(session) or alpaca_chain.watch_earnings_served(session)
             if not served:
                 continue                      # the watch list is unreadable: typed on a later pass, not marked
             a_plan = alpaca_chain.read_plan(session)
@@ -724,7 +751,7 @@ class ThetaDataOptionChain:
                     quotes.extend(quote_rows(rows))
 
             for root in () if late_only else sorted(quoted):
-                typed(root, {s: _csv(answer_path(session, s, root)) for s in STEMS})
+                typed(root, {s: [r for r in _csv(answer_path(session, s, root)) if r.get("symbol")] for s in STEMS})
             for root, answers in far_answers(session, late_only):
                 if root not in quoted:
                     typed(root, answers)

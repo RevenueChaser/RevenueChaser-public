@@ -14,7 +14,7 @@ from revenuechaser.module_earnings_radar.rules import (
     rule5_positioning, rule6_macro, rule7_accounting, rule8_sentiment,
 )
 from revenuechaser.module_earnings_radar.composite import compute_composite_scores, select_action, classify_bias, classify_conviction, recommend_options_structure
-from revenuechaser.module_earnings_radar import financials, report_day, report_inputs, shown, store_reads, stored_inputs
+from revenuechaser.module_earnings_radar import financials, report_day, report_inputs, results, shown, store_reads, stored_inputs
 from revenuechaser.core import calendar
 from revenuechaser.rcdata import read
 from revenuechaser.core import universe as _spine
@@ -80,17 +80,17 @@ def r6_beta(bars: list, yield_by_date: dict[str, float],
     return beta, yield_beta_tstat(stock_by_date, yield_by_date or {}, beta, gap_sessions)
 
 
-def _gap_sessions(hist: list, bars: list) -> set[str]:
-    """The reaction session (core/reaction_anchor) of every reported print in ``hist`` that falls in ``bars``:
-    the earnings-gap days R6's beta drops (docs/module_earnings_radar/redesign.md R6, review N1)."""
-    out = set()
-    for h in hist or []:
-        if h.get("actual_eps") is None or not h.get("report_date"):
-            continue
-        anchor = reaction_anchor(bars, str(h["report_date"])[:10], h.get("report_time"))
-        if anchor:
-            out.add(anchor[0])
-    return out
+def _gap_sessions(days, bars: list, accepted) -> set[str]:
+    """The reaction session of every report of ``days`` (ISO report days) that falls in ``bars``: the earnings-gap days R6's
+    beta drops (docs/module_earnings_radar/redesign.md R6, review N1). ``accepted`` are the times of the company's 8-Ks with
+    results; a report they do not settle (``shown.reaction_session``, most often a foreign company's) stays in the beta."""
+    held = {str(b.get("date") or b.get("datetime") or "")[:10] for b in bars or []} - {""}
+    if not held or not accepted:
+        return set()
+    # A report's session is its own day or the next one: a week before the first bar holds every day that can reach it.
+    first = (date.fromisoformat(min(held)) - timedelta(days=7)).isoformat()
+    recent = {d for d in (str(day or "")[:10] for day in days) if first <= d <= max(held)}
+    return {s for s in (shown.reaction_session(d, accepted) for d in recent) if s in held}
 
 
 def _agh_context(ticker: str) -> dict:
@@ -186,6 +186,7 @@ class EarningsPipeline:
         self._past_closes = None
         self._confirmed = None
         self._releases = None
+        self._filing_days = None
         self._evenings_before = None
         # The stored IV30 and IV rank of the names that will be scored, from ``iv_daily`` (#1640), read once.
         self._iv_store = None
@@ -199,6 +200,7 @@ class EarningsPipeline:
         self._financials: dict[str, tuple[list[dict], str]] = {}
         # The stored estimate snapshots for the tickers that will be scored (E6, #372, D14).
         self._estimates = None
+        self._estimate_quarters = None
         # Which tickers read their year of bars from the store and which have none (the input_sources note).
         self._ohlc_stored: set = set()
         # The evening's option set of the scored names (avo's O1 = A): R4's GEX levels, strikes and term structure.
@@ -228,6 +230,7 @@ class EarningsPipeline:
             "ohlc": {"stored": 0, "missing": 0},
             "estimates": {"stored": 0, "missing": 0},
             "estimates_note": None,
+            "estimate_quarters": {},
             "financials": {},
             "options": {"stored": 0, "missing": 0},
             "options_note": None,
@@ -352,6 +355,19 @@ class EarningsPipeline:
             self.input_sources["estimates"] = {"stored": len(rows), "missing": len(named - set(rows))}
             self.input_sources["estimates_note"] = note.get("label")
         return self._estimates
+
+    def _warm_estimate_quarters(self, tickers) -> None:
+        """Whether each stored estimate is about the card's own report (#3183), after ``_warm_earnings_tape``, which can name the day."""
+        cards = {}
+        for t in tickers:
+            if row := (self._estimates or {}).get(t):
+                cal = self.cal_meta.get(t, {})
+                cards[t] = (cal.get("cik"), stored_inputs._as_date(self._report_date(t)), stored_inputs._as_date(cal.get("awaited_period")),
+                            row.get("quarter_end"))
+        self._estimate_quarters = stored_inputs.estimate_quarters(cards)
+        self.input_sources["estimate_quarters"] = dict(Counter(
+            why if why in (stored_inputs.RIGHT, stored_inputs.UNDATED, stored_inputs.OPEN) else
+            "not known" if why.startswith(stored_inputs.UNKNOWN) else "of another quarter" for why in self._estimate_quarters.values()))
 
     def _report_date(self, ticker: str) -> str:
         """The report day the card is scored for, as ISO text: the calendar's, else the stored tape's, else ``""``."""
@@ -540,7 +556,11 @@ class EarningsPipeline:
         self.input_sources["reported"] = (
             "none" if reported is None else {"stored": len(reported), "missing": len(scoring) - len(reported)})
         self._releases = stored_inputs.release_times(self._reported)
+        timed = sum(1 for times in self._releases.values() if times)
+        self.input_sources["release_times"] = {"stored": timed, "missing": len(self._reported) - timed}
+        self._filing_days = stored_inputs.filing_days(self._reported)
         self._warm_estimates()
+        self._warm_estimate_quarters(scoring)
         self._warm_er_options(scoring)
         self._confirmed = stored_inputs.confirmed_reports({t: stored_inputs._as_date(self._report_date(t)) for t in scoring})
         self._evenings_before = store_reads.evenings_before(
@@ -593,8 +613,9 @@ class EarningsPipeline:
         )
         wl = watchlist or set()
         import math
-        
+
         scored = []
+        to_score: dict[str, tuple] = {}   # a name past the gates: volume, open interest, premium, move; None = unknown
         stats = {"opt_vol": 0, "oi": 0, "dollar_vol": 0, "em_low": 0, "em_high": 0}
         for t in self.tickers:
             self._filter_stats["total"] += 1
@@ -656,13 +677,27 @@ class EarningsPipeline:
             self._filter_stats["passed"] += 1
             self._filter_outcome[t] = ("passed", [])
             
-            # Pre-score
+            # The pre-score needs the whole day's moves, so it is filled in below; the name keeps its place here.
+            to_score[t] = (opt_vol, None if oi_unknown else oi, dollar_opt_vol, None if em_unknown else em)
+            scored.append((t, 0.0))
+
+        # Pre-score. An unknown is not 0 (#3405). An unknown open interest is left out and the other three carry its
+        # weight. An unknown move is not left out: the terms are not on one scale (the move's log is 2.8 to 5.5 within
+        # the gates, the others start at 5.3 to 10.8), so sharing its weight out would put every name whose report is
+        # out above the same name with a 25 % move. It counts as the median known move of this run's names past the
+        # gates; with none known, all of them stay at 0 and the rest orders them.
+        known = [em for *_, em in to_score.values() if em is not None]
+        typical = statistics.median(known) if known else 0.0
+        for i, (t, _) in enumerate(scored):
+            if t not in to_score:
+                continue
+            opt_vol, oi, dollar_opt_vol, em = to_score[t]
             pre = (0.35 * math.log(1 + opt_vol) +
-                   0.30 * math.log(1 + oi) +
+                   0.30 * math.log(1 + (oi or 0)) +
                    0.20 * math.log(1 + dollar_opt_vol) +
-                   0.15 * math.log(1 + em * 10))
-            scored.append((t, round(pre, 2)))
-        
+                   0.15 * math.log(1 + (typical if em is None else em) * 10))
+            scored[i] = (t, round(pre / 0.70 if oi is None else pre, 2))
+
         # Store scores for use in _score()
         self._pre_scores = {t: s for t, s in scored}
         
@@ -681,6 +716,11 @@ class EarningsPipeline:
             self._filter_stats["excluded"].append({"ticker": t, "reasons": ["cap"]})
             self._filter_stats["by_reason"]["cap"] = self._filter_stats["by_reason"].get("cap", 0) + 1
         return result
+
+    @property
+    def data_day(self) -> str | None:
+        """The newest session (ISO) of the closes this run's cards show; None before a run, or when no close was read (#3033)."""
+        return max((bars[-1]["date"] for bars in (self._past_closes or {}).values() if bars), default=None)
 
     def _reported_series(self, ticker: str) -> list[dict]:
         """R2's input: the company's quarters of ``earnings_reported`` reported by today, in the shape
@@ -845,7 +885,9 @@ class EarningsPipeline:
             short_as_of=shorts.get("settlement_date"),
             si_basis=shorts.get("si_basis"),
         )
-        beta, beta_t = r6_beta(ohlc, self._dgs10_cache or {}, _gap_sessions(hist, ohlc))
+        # The company's reported quarters, and this card's own report once it is out (avo, 31 Dec 2026).
+        report_days = [r.get("report_date") for r in (self._reported or {}).get(ticker.upper()) or [] if r.get("eps_reported") is not None]
+        beta, beta_t = r6_beta(ohlc, self._dgs10_cache or {}, _gap_sessions([*report_days, own_day if out else ""], ohlc, eight_ks))
         # rate_event_overlap: FOMC/CPI within the print's ±1 trading day, from the stored economic calendar
         # (E5d, #372). None (the store does not span the window) or a noisy beta (|t| < 2): R6's warning stands
         # without the rate event.
@@ -856,7 +898,9 @@ class EarningsPipeline:
         r7 = _score_accounting(fin_records, no_financials)
         r8 = _score_sentiment(flow, self._warm_transcripts().get(ticker))
 
-        r1 = rule1_drivers.score((self._estimates or {}).get(ticker), report_out=out)
+        quarter = (self._estimate_quarters or {}).get(ticker, stored_inputs.UNDATED)
+        r1 = rule1_drivers.score((self._estimates or {}).get(ticker), report_out=out, confirmed=quarter == stored_inputs.RIGHT,
+                                 other_quarter="" if quarter in (stored_inputs.RIGHT, stored_inputs.UNDATED, stored_inputs.OPEN) else quarter)
         composite = compute_composite_scores(r1=r1, r2=r2, r3=r3, r4=r4, r5=r5, r6=r6, r7=r7, r8=r8)
         direction = composite["direction_score"]
         vol_edge = composite["volatility_edge_score"]
@@ -923,7 +967,7 @@ class EarningsPipeline:
             if rule_name in ("rule1_drivers", "rule3_financial", "rule7_accounting"):
                 # R1 is logged only (E6): it speaks in its audit row, not in the thesis. The thesis is cut at
                 # 200 characters and NRC reads "beat"/"miss" from it, so R1's text could move NRC (review S5).
-                # R3 and R7 have no vote (#2350): their text would push out R8's, the rule that has one.
+                # R3 and R7 have no vote (#2350): their text would push out what R5 and R8 read.
                 continue
             for reason in result.reasons:
                 if reason and "no " not in reason[:5] and "neutral" not in reason[:10] and "fundamentals not" not in reason:
@@ -960,6 +1004,7 @@ class EarningsPipeline:
             "fin_records": fin_records,
             "current_price": spot,
             "calendar_event": cal_raw,
+            "estimate_quarter_end": ((self._estimates or {}).get(ticker) or {}).get("quarter_end"),
             "rotation_quadrant": rotation_quadrant,
             "rotation_basis": rotation_basis,
             "watchlist": ticker in self._watchlist,
@@ -1000,8 +1045,8 @@ class EarningsPipeline:
             }
 
         # R4 is not a direction rule (0% weight, excluded from rule_results), so
-        # surface it explicitly — otherwise its reasons never reach the Why chips
-        # and OPTIONS_*/SHARES_* actions are a black box.
+        # surface it explicitly: the page shows its option figures without the
+        # score, the daily record keeps the score too (avo, 31 Dec 2026).
         if r4 is not None and r4.available and r4.score is not None:
             rule_audit["rule4_volatility"] = {
                 "label": "Vol Edge",
@@ -1039,7 +1084,7 @@ class EarningsPipeline:
         oi = _fmt_int(scr.get("total_open_interest") or scr.get("open_interest"))
 
         try:
-            beats = store_reads.beat_history(ticker)
+            beats = results.mark_unfiled(store_reads.beat_history(ticker), (self._filing_days or {}).get(ticker.upper()), today_ny())
         except Exception as exc:  # noqa: BLE001 - a display column; the card stands without it
             logger.warning("beat history %s: %s", ticker, exc)
             beats = []
@@ -1049,8 +1094,9 @@ class EarningsPipeline:
             ticker=ticker, name=name, company=ticker, cluster=get_cluster_label(cluster),
             sector=sector,
             earnings_date=ed, earnings_time=report_time_raw, report_time_label=report_time_label,
-            day_note=(f"The {cal_raw['filed_form']} was filed on {report_date}, so this report is out. The calendar still "
-                      f"waits for it on {cal_raw['calendar_date']}."
+            day_note=((f"A result of the awaited quarter is stored for {report_date}" if cal_raw["filed_form"] == stored_inputs.RESULT
+                       else f"The {cal_raw['filed_form']} was filed on {report_date}")
+                      + f", so this report is out. The calendar still waits for it on {cal_raw['calendar_date']}."
                       + (f" An 8-K with results came earlier, on {cal_raw['results_date']}." if cal_raw.get("results_date") else "")
                       ) if cal_raw.get("filed_form") else cal_raw.get("day_note") or "",
             day_state=cal_raw.get("day_state") or "",
@@ -1928,7 +1974,7 @@ def _score_accounting(records: list, why: str) -> RuleResult:
 
 
 def _score_sentiment(flow: dict, halves: dict | None = None) -> RuleResult:
-    """R8: retail call share from flow-recent votes; the last reported call's tone is stored in shadow only.
+    """R8: retail call share from flow-recent prints; the last reported call's tone is stored in shadow only.
 
     ``halves`` is one name's entry from ``store_reads.transcript_halves``: management's prepared remarks and Q&A
     answers of its last reported call. Their Loughran-McDonald rates go into ``raw_metrics["text_shadow"]`` (with the

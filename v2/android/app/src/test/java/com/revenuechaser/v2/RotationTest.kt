@@ -12,6 +12,7 @@ import com.revenuechaser.v2.ui.ROTATION_PATH
 import com.revenuechaser.v2.ui.RotAnswer
 import com.revenuechaser.v2.ui.RotBox
 import com.revenuechaser.v2.ui.RotFrame
+import com.revenuechaser.v2.ui.RotHeatAnswer
 import com.revenuechaser.v2.ui.RotHeatView
 import com.revenuechaser.v2.ui.RotHoldings
 import com.revenuechaser.v2.ui.RotLens
@@ -47,6 +48,7 @@ import com.revenuechaser.v2.ui.str
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -85,6 +87,22 @@ fun rotAnswerWithAGap(): RotAnswer {
 }
 fun rotExtras() = parseRotExtras(body("extras"))
 fun rotHeat() = parseRotHeat(body("heatmap"))
+/** The same week with every fund near 100, as the live board had it on 31 Dec 2026: the dots stand close and so would their names. */
+fun rotAnswerCrowded(): RotAnswer {
+    val board = SAMPLE.obj("board")!!
+    fun near(v: JsonElement, by: Double) = JsonPrimitive(100 + ((v as JsonPrimitive).content.toDouble() - 100) * by)
+    val rows = board.getValue("rows").jsonArray.map { it.jsonObject }.map { row ->
+        val points = row["points"] as? JsonArray ?: return@map row
+        JsonObject(row + mapOf("points" to JsonArray(points.mapIndexed { i, p -> if (p !is JsonArray) p else JsonArray(listOf(near(p[0], if (i == points.lastIndex) 0.35 else 1.0), near(p[1], if (i == points.lastIndex) 0.35 else 1.0), p[2])) })))
+    }
+    return parseRotation(JsonObject(board + mapOf("rows" to JsonArray(rows))).toString().encodeToByteArray())
+}
+/** The eleven sectors by their size of 31 Dec 2026: the small ones have small tiles and long names. */
+fun rotHeatSectors(): RotHeatAnswer {
+    val caps = listOf("Technology" to 34, "Financial Services" to 13, "Consumer Cyclical" to 11, "Healthcare" to 10, "Communication Services" to 10, "Industrials" to 8, "Consumer Defensive" to 5, "Energy" to 3, "Utilities" to 2, "Real Estate" to 2, "Basic Materials" to 2)
+    val stocks = caps.mapIndexed { i, (name, cap) -> """["S$i","Sample $i","$name","All",$cap.0,-0.7,0.1,0.2,0.3,0.4,0.5]""" }
+    return parseRotHeat("""{"ok":true,"map":{"as_of":"2027-03-12","periods":["1D","1W","1M","3M","6M","1Y"],"stops":[3,6,12,25,35,50],"stocks":$stocks,"universes":[{"id":"sp500","name":"S&P 500","idx":${caps.indices.toList()}}]}}""".encodeToByteArray())
+}
 fun rotTrail() = RotTrail(SAMPLE.obj("trail")!!)
 fun rotHoldings(ticker: String) = RotHoldings(SAMPLE.obj("holdings")!!.obj(ticker)!!)
 
@@ -133,7 +151,7 @@ class RotationTest {
     @Test fun theFiguresOfARow() {
         val f = board.byTicker.getValue("SEAA")
         assertEquals(
-            listOf("RS 1W +0.5% pos", "RS 1M +0.8% pos", "RS 3M -1.0% neg", "RS-Ratio 99.7 neg", "RS-Mom 99.7 neg"),
+            listOf("RS 1W +0.5% pos", "RS 1M +0.8% pos", "RS 3M -1.0% neg", "RS-Ratio 99.7 neg", "RS-Mom. 99.7 neg"),
             rotFigures(f, money("SEAA"), "rotation").map { (a, b, c) -> "$a $b $c" },
         )
         assertEquals(
@@ -173,18 +191,18 @@ class RotationTest {
 
     @Test fun aDotSaysWhatV1Says() {
         assertEquals(
-            listOf("SEBB Sample Banks", "Ratio 100.1 · Momentum 100.1", "improving for 1 wk · vs SPY 4w +4.7% · 12w -6.3%", "position in leading, held by the band"),
+            listOf("SEBB Sample Banks", "Ratio 100.1 · Momentum 100.1", "Improving for 1 wk · vs SPY 4w +4.7% · 12w -6.3%", "position in leading, held by the band"),
             rotDotWords(board.byTicker.getValue("SEBB")),
         )
-        assertEquals("improving for 1 wk · vs SPY 4w — · 12w —", rotDotWords(board.byTicker.getValue("SEII")).last())
+        assertEquals("Improving for 1 wk · vs SPY 4w — · 12w —", rotDotWords(board.byTicker.getValue("SEII")).last())
         assertEquals(listOf(4, 8, 13), listOf(4, 8, 13).map { rotPaths(board, home.copy(weeks = it)).first().points.size })
     }
 
     /** #3068: the count stopped at a week that is not stored, so the run may be longer. */
     @Test fun aRunThatEndsAtAMissingWeekIsAtLeastSoLong() {
         val fund = rotAnswerWithAGap().board!!.byTicker.getValue("SEDD")
-        assertEquals("leading for at least 2 wk", rotDotWords(fund)[2].substringBefore(" ·"))
-        assertEquals("leading for 2 wk", rotDotWords(board.byTicker.getValue("SEDD"))[2].substringBefore(" ·"))
+        assertEquals("Leading for at least 2 wk", rotDotWords(fund)[2].substringBefore(" ·"))
+        assertEquals("Leading for 2 wk", rotDotWords(board.byTicker.getValue("SEDD"))[2].substringBefore(" ·"))
     }
 
     @Test fun theTrailHasADotAWeek() {
@@ -192,7 +210,7 @@ class RotationTest {
         val all = rotTrailPaths(t, board, home, emptySet())
         assertEquals(List(9) { 8 }, all.map { it.points.size })
         assertEquals(listOf("SEII"), all.filter { null in it.points }.map { it.ticker })
-        assertEquals(listOf("SEAA — Sample Energy", "2027-03-12 (W10 2027) · Lagging", "RS-Ratio 99.70 · RS-Momentum 99.74", "RS 1W +0.5% · 1M +0.8% · 3M -1.0%"), all.first().stops!!.last())
+        assertEquals(listOf("SEAA — Sample Energy", "12 Mar 2027 (W10 2027) · Lagging", "RS-Ratio 99.70 · RS-Momentum 99.74", "RS 1W +0.5% · 1M +0.8% · 3M -1.0%"), all.first().stops!!.last())
         assertFalse("SEAA" in rotTrailPaths(t, board, home, setOf("SEAA")).map { it.ticker })
         assertEquals(listOf(6.0 to 0.9, 1.2 to 0.15), listOf(rotFaded(0), rotFaded(12)))
     }

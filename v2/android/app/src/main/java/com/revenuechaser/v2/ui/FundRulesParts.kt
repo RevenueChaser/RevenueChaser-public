@@ -15,7 +15,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -117,7 +116,7 @@ private fun RuleLine(s: RuleSlider, value: Double, count: Judged, onChange: (Dou
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(s.label, color = c.fg, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
         Text("${whole(count.pass)}/${whole(count.all)}", color = c.muted, fontSize = 11.sp, style = Tabular)
-        Text(s.text(value), color = c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, style = Tabular, textAlign = TextAlign.End, modifier = Modifier.width(56.dp))
+        Text(s.text(value), color = c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, style = Tabular, textAlign = TextAlign.End, modifier = Modifier.width(56.letters))
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         RcButton("−", { set(value - s.step) }, Modifier.semantics { contentDescription = "${s.label}: lower" })

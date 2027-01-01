@@ -49,7 +49,8 @@ def test_every_options_table_has_a_dataset_and_the_options_kind():
         assert read.KIND_OF_TABLE[name] == "options"
         assert read.DATASET_OF_TABLE[name] in (uw_list.NAME, uw_screener.NAME, "ibkr/far_contracts",
                                                "alpaca/option_chain", "ibkr/spx_chain", "thetadata/spx_chain",
-                                               "thetadata/vix_chain", "thetadata/option_trades")
+                                               "thetadata/vix_chain", "thetadata/option_trades",
+                                               "thetadata/report_option_days")
 
 
 def test_no_options_file_yet_reads_as_no_rows():

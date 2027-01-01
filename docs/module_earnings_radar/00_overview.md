@@ -30,14 +30,14 @@ Calendar → Ticker → Per-Rule Scoring → Composite → Direction + Confidenc
 | R3 Financial Quality | 0% | Sector-adaptive fundamental quality; scored and shown, no vote since 23 Dec 2026 until a forward test shows an edge | No vote |
 | R5 Positioning | 0% | A tag (flow lean, squeeze fuel), never a direction vote; its read shows in the drawer | Tag |
 | R7 Accounting | 0% | Sloan accruals; scored and shown, no vote since 23 Dec 2026 until a forward test shows an edge | No vote |
-| R8 Sentiment | 10% | Retail call share (momentum; `R8_SIGN` tunable) | ✅ Active |
+| R8 Sentiment | 0% | Retail call share (momentum; `R8_SIGN` tunable); scored and shown, no vote until a test shows an edge | No vote |
 
 ## Inactive / Special
 
 | Rule | Role | Why |
 |------|------|-----|
 | R1 Drivers | Revenue growth drivers | Requires 3rd-party supplier data |
-| R4 Volatility | Direction-free options edge | Separate volatility_edge_score |
+| R4 Volatility | Direction-free option figures | Separate volatility_edge_score, in the daily record only; the page shows the figures without it |
 | R6 Macro | Warning-only layer | Warns on the card, never blocks or creates a trade |
 | R0 NRC | Pre-filter | Categorizes into Tier A/B/C/Ignore |
 
@@ -46,9 +46,10 @@ Calendar → Ticker → Per-Rule Scoring → Composite → Direction + Confidenc
 ```
 direction_score = Σ(weight_i × score_i) / Σ(weight_i)    [available rules only]
 confidence_score = 100 × Σ(weight_i × coverage_i) / 0.45 × (1 − disagreement_penalty)
-                   [numerator: available rules only; denominator: fixed, `COVERAGE_WEIGHT_TOTAL`; R8 alone reads at most 22.2]
+                   [numerator: available rules only; denominator: fixed, `COVERAGE_WEIGHT_TOTAL`]
 ```
 
+- **Today no rule votes**: direction and confidence are 0 on every card, and the action is WATCH, until a rule passes its test
 - **disagreement penalty**: 0.20 when R3 and R7 land on opposite signs while both have a weight above 0 (no other pair counts); off since 23 Dec 2026
 - **Capped**: direction ∈ [-100, 100], confidence ∈ [0, 100]
 
@@ -89,7 +90,8 @@ confidence_score = 100 × Σ(weight_i × coverage_i) / 0.45 × (1 − disagreeme
 ### Shown, and read by no rule (#2819)
 
 Since Unusual Whales ended (#1860) these card fields come from the store, through `module_earnings_radar/shown.py`. They are
-kept apart from the rules' inputs: R4 still has no price and no past moves, R6 still knows no past report day.
+kept apart from the rules' inputs: R4 still has no price and no past moves. R6 reads one thing of them: the reaction
+days of past reports, only to leave them out of its beta (31 Dec 2026).
 
 | Field | From | Empty when |
 |---|---|---|
@@ -111,6 +113,25 @@ report (at most five calendar days before it), and the company stays on the page
 is stored, the move is empty and neither move gate judges the name. Volume, open interest and premium are the newest
 evening's in every case. The report's day is the calendar's, or the filing day of the 8-K with results next to it. A name whose
 calendar day is still ahead counts as coming, also when such an 8-K is out: it can be a preliminary result.
+
+**Which calendar rows make a card (#2830).** Only a row the calendar's newest snapshot that covers its day still lists
+(`core/earnings_dates.py`; Welcome, News and the screeners read the same rule). A dropped day gives a card only where the store
+shows that the report is out. A coming row closes, and its card moves to the day the report came out, when a 10-Q, 10-K, 20-F or
+40-F of the awaited period is filed, or when a result of that period is stored and a filing stands by it: the stored day alone
+can be a guess. A company that filed a 10-Q or 10-K in the last three years needs one, or an 8-K with results, within ten days
+of the result (three where the calendar's day is within ten too), and the nearest of them is from before the calendar's day; any
+other a 20-F or 40-F within three days of it, or a 6-K, once the filing lists reach past the third session after the calendar's
+day and hold no 6-K as near to that day or nearer. The card stays on the report's day after the calendar's day has passed. A
+10-Q that follows the release by days moves the card no further when an 8-K with results was filed within three days of the
+stored day; with one further off the 10-Q's own day is the surer one. A dropped day speaks against nothing, and a result on that
+very day keeps the card there, as does one stored for a day after it; a failed read of the filings shows no dropped day, because
+most of them never were a report; the company's row of another period does not count as the same report. A 6-K alone closes
+nothing: the stored filing list names no item and no period for it.
+
+**Which stored results a card shows (#2830, `module_earnings_radar/results.py`).** Not one of exactly 0 against an estimate of
+0.05 or more, and not the same result and estimate under two quarters reported less than 50 days apart. A result whose estimate
+is on another share basis stays without the estimate. A result of a 10-Q filer without an 8-K with results, 10-Q, 10-K, 6-K,
+20-F or 40-F within ten days stays and has a dashed edge.
 
 ## Sector Classification
 

@@ -110,7 +110,7 @@ describe('the risk score', () => {
       ...part, composite: null, regime: 'DEGRADED', degraded_reasons: ['VIX: newest value 2026-12-01', 'AUD/JPY: no rows'],
       inputs: [part.inputs[0], input('vix', 50, '20.0', true), part.inputs[2], part.inputs[4]],
     }));
-    expect(body.rows[0]).toMatchObject({ cells: { value: null, reads: 'DEGRADED', what: 'VIX: newest value 2026-12-01; AUD/JPY: no rows' }, partial: ['reads'] });
+    expect(body.rows[0]).toMatchObject({ cells: { value: null, reads: 'Degraded', what: 'VIX: newest value 1 Dec 2026; AUD/JPY: no rows' }, partial: ['reads'] });
     expect(body.rows[2].partial).toEqual(['asof']);
     expect(body.rows[4]).toMatchObject({ id: 'audjpy', cells: { value: null, reads: null, what: null } });
   });
@@ -210,10 +210,10 @@ describe('the boards tiles (#1834 N7)', () => {
   it('prints each board\'s stored number with its own day, in a fixed order', () => {
     const body = tiles(BOARDS_WIDGET.select(PART['macro-boards']));
     expect(body.tiles.map((t) => [t.id, t.label, t.value, t.comparison])).toEqual([
-      ['swing', 'Swing regime', 'RISK-OFF', 'SPY 724.36 vs 200-day 732.84 · 8 Dec'],
-      ['turnaround', 'Turnaround kept', '54', 'frozen 10 Dec · model 1+20e423c8'],
+      ['swing', 'Swing regime', 'Risk-off', 'SPY 724.36 vs 200-day 732.84 · 8 Dec'],
+      ['turnaround', 'Turnaround kept', '54', 'counted 10 Dec'],
       ['sector', 'Strongest sector', 'XLY 102.3', 'Consumer Cyclical · RS-Ratio vs SPY · 10 Dec'],
-      ['earnings', 'Earnings Radar cards', '51', 'frozen 10 Dec · model 3+c6264de5'],
+      ['earnings', 'Earnings Radar cards', '51', 'counted 10 Dec'],
     ]);
     for (const t of body.tiles) expect(String(t.value).length).toBeLessThanOrEqual(15);
   });
@@ -240,24 +240,23 @@ describe('the boards tiles (#1834 N7)', () => {
     const part = PART['macro-boards'] as { tiles: { swing: Record<string, unknown> } };
     const none = { ...part, tiles: { ...part.tiles, swing: { ...part.tiles.swing, spy_missing: true } } };
     const missing = tiles(BOARDS_WIDGET.select(none)).tiles[0];
-    expect([missing.value, missing.comparison]).toEqual(['RISK-OFF', 'SPY bar missing · 8 Dec']);
+    expect([missing.value, missing.comparison]).toEqual(['Risk-off', 'SPY bar missing · 8 Dec']);
   });
 
-  it('clamps a long value, drops an unknown model version and treats a null tile as missing', () => {
+  it('clamps a long value and treats a null tile as missing', () => {
     const part = PART['macro-boards'] as { tiles: Record<string, Record<string, unknown>> };
     const odd = {
       ...part,
       tiles: {
         ...part.tiles,
         swing: null,
-        turnaround: { ...part.tiles.turnaround, model_version: null },
         sector: { ...part.tiles.sector, ticker: 'VERYLONGTICKER' },
         earnings: { ...part.tiles.earnings, ticker: undefined },
       },
     };
     const out = tiles(BOARDS_WIDGET.select(odd)).tiles;
     expect([out[0].value, out[0].comparison]).toEqual(['—', undefined]);
-    expect(out[1].comparison).toBe('frozen 10 Dec');
+    expect(out[1].comparison).toBe('counted 10 Dec');
     expect(out[2].value).toBe('VERYLONG… 102.3');
     expect(String(out[2].value).length).toBe(15);
     const noRs = { ...part, tiles: { ...part.tiles, sector: { ...part.tiles.sector, rs_ratio: null } } };

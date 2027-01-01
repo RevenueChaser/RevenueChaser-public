@@ -36,7 +36,8 @@ name: tests
 # SELECTIVE run fails it on purpose. No check is required by a ruleset.
 # A pull request that starts a new design also needs its DFSS acceptance table for a green merge-gate
 # (scripts/dfss_gate.py, step `dfss` of job plan; #1957), and one that changes a board's calculation its live read
-# (scripts/live_check_gate.py, step `live`).
+# (scripts/live_check_gate.py, step `live`), and one that changes a v2 screen its read against the design skills
+# (scripts/design_check_gate.py, step `design`).
 on:
   pull_request:
     branches: [main]
@@ -89,6 +90,8 @@ jobs:
       dfss_note: ${{ steps.dfss.outputs.dfss_note }}
       live: ${{ steps.live.outputs.live }}
       live_note: ${{ steps.live.outputs.live_note }}
+      design: ${{ steps.design.outputs.design }}
+      design_note: ${{ steps.design.outputs.design_note }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -153,7 +156,7 @@ jobs:
         # `DFSS: n/a - <reason>` in its body (#1957; avo 8 Dec 2026 01:41 Amsterdam, "hepsi A"). The step only writes
         # the output `dfss` (pass, fail or skipped) and never fails this job, so the tests of the same run still
         # run; job merge-gate reads it. The body comes from the event, so after editing the body push, or add the
-        # label full-ci: an edit alone starts no run. Any other event leaves the output empty, which is "skipped".
+        # label full-ci: an edit alone starts no run. Any event but a pull request leaves the output empty.
         if: github.event_name == 'pull_request'
         continue-on-error: true
         working-directory: revenuechaser
@@ -174,6 +177,17 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: python scripts/live_check_gate.py "$BASE" || { echo "live=fail"; echo "live_note=live_check_gate.py crashed before its verdict"; } >> "$GITHUB_OUTPUT"
+      - id: design
+        # A pull request that changes a v2 screen says in its body that it was read against the three design skills, or
+        # `Design check: n/a - <reason>` (avo 28 Dec 2026 23:45 Amsterdam, "Zorunlu olsun, Earnings Radar'la başla"). Same
+        # contract as `dfss` above: it never fails this job, merge-gate reads the output, a body edit alone starts no run.
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        working-directory: revenuechaser
+        env:
+          BASE: origin/${{ github.base_ref }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: python scripts/design_check_gate.py "$BASE" || { echo "design=fail"; echo "design_note=design_check_gate.py crashed before its verdict"; } >> "$GITHUB_OUTPUT"
 
   unit:
     needs: plan
@@ -547,6 +561,9 @@ jobs:
           DFSS_NOTE: ${{ needs.plan.outputs.dfss_note }}
           LIVE: ${{ needs.plan.outputs.live }}
           LIVE_NOTE: ${{ needs.plan.outputs.live_note }}
+          DESIGN: ${{ needs.plan.outputs.design }}
+          DESIGN_NOTE: ${{ needs.plan.outputs.design_note }}
+          EVENT: ${{ github.event_name }}
           OTHER_LABEL: ${{ github.event.action == 'labeled' && github.event.label.name != 'full-ci' }}
           last: ${{ needs.earlier-gate.outputs.last }}
         run: |
@@ -557,10 +574,17 @@ jobs:
           if [ "$PLAN" != success ]; then echo "::error::plan $PLAN: this run tested nothing (plan failed)."; exit 1; fi
           # The Android job runs only when v2/android changed; when it ran it must pass, whatever the mode.
           [ "$ANDROID" = success ] || [ "$ANDROID" = skipped ] || { echo "::error::android=$ANDROID"; exit 1; }
-          # A new design without its DFSS acceptance table is not merge-ready, whatever the mode (#1957). Empty: not judged.
+          # A new design without its DFSS acceptance table is not merge-ready, whatever the mode (#1957). Empty: see below.
           if [ "$DFSS" = fail ]; then echo "::error::DFSS: ${DFSS_NOTE:-no acceptance table} Edit the PR body, then push or add the label full-ci."; exit 1; fi
-          # A changed board calculation that nobody read on the live data is not merge-ready either. Empty: not judged.
+          # A changed board calculation that nobody read on the live data is not merge-ready either.
           if [ "$LIVE" = fail ]; then echo "::error::Live check: ${LIVE_NOTE:-no live read named} Edit the PR body, then push or add the label full-ci."; exit 1; fi
+          # Nor is a changed v2 screen that was not read against the design skills.
+          if [ "$DESIGN" = fail ]; then echo "::error::Design check: ${DESIGN_NOTE:-no design read named} Edit the PR body, then push or add the label full-ci."; exit 1; fi
+          # On a pull request each of the three writes a verdict, "skipped" too. None means its step never started: bash cannot
+          # take a PR body over 128 KB (#3342).
+          if [ "$EVENT" = pull_request ] && { [ -z "$DFSS" ] || [ -z "$LIVE" ] || [ -z "$DESIGN" ]; }; then
+            echo "::error::A gate gave no verdict (DFSS '$DFSS', Live check '$LIVE', Design check '$DESIGN'). Is the PR body over 128 KB? Shorten it, then push or add the label full-ci."; exit 1
+          fi
           if [ "$MODE" = SKIP ]; then echo "A PR's FULL run already tested this tree green; nothing new to test."; exit 0; fi
           if [ "$MODE" = DOCS ]; then echo "Docs only: no file a test can read changed; nothing to test."; exit 0; fi
           if [ "$MODE" != FULL ]; then echo "::error::SELECTIVE run: not a merge gate. Label the PR full-ci for a FULL run on this head."; exit 1; fi

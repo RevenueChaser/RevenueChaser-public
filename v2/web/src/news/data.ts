@@ -1,6 +1,7 @@
 /** The News board as v2 draws it: what `/api/news/v2` answers (`module_news/v2_split.py`, v1's own rows and words) and
  * the rules of v1's page script (`module_news/report.py` `_JS`, `_TQ_JS`), ported. `v1.test.ts` runs v1's own
  * functions beside these. Pure. */
+import { plainDays, wordsOf } from '../format/format';
 
 export type Dots = { dots: string; dots_label: string };
 export type Release = Dots & {
@@ -40,6 +41,10 @@ export type Answer = {
   health: unknown[]; calendar: Calendar; highlight: Highlight | null; no_highlight: string; lanes: Record<LaneKey, Lane>;
   foot: string; help: string[];
 };
+
+/** The call's card as a reader writes it: `2026Q4` is `Q4 2026`. What the call or the release said stays as it was said. */
+export const plainCard = (card: Card | null): Card | null =>
+  wordsOf(card, ['quote', 'src'], (text) => plainDays(text).replace(/\b(\d{4})Q([1-4])\b/g, 'Q$2 $1'));
 
 export const PAGES = [['cal', 'Calendar'], ['heads', 'Headlines'], ['x', 'X']] as const;
 export const TABS = [['econ', 'Economic'], ['fda', 'FDA'], ['earn', 'Earnings'], ['ipo', 'IPO']] as const;

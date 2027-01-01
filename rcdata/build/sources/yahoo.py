@@ -11,8 +11,8 @@ the library (1.7.0, 29 Oct 2026) ``^MOVE`` gave 5,925 daily bars from 12 Nov 200
 backfill; counted under the ``yfinance`` provider, not paced (avo 23 Nov 2026, #1473).
 Raw: ``raw/yahoo/history/<as-of>/<SERIES>.json``,
 the bars as ``[day, open, high, low, close]``. A bar is dated by the exchange's own day; a bar of a day whose session
-is not over when it was fetched is skipped (16:00 New York; the risk score's three trade on into the evening, so theirs
-is kept from the next New York day on), and the next fetch brings it complete.
+is not over when it was fetched is skipped (MOVE: 16:00 New York; the others wait for the next New York day), and the
+next fetch brings it complete.
 
 ``RC_YAHOO_BASE`` is a test seam, because yfinance has no base URL of its own: when it is set (read at each call, so
 a test that sets it late is not sent to the real Yahoo), ``_history`` reads
@@ -35,11 +35,11 @@ SOURCE, DATASET_DIR = "yahoo", "history"
 PROVIDER = "yfinance"
 SYMBOLS = {"MOVE": "^MOVE", "WHEATF": "ZW=F", "AUDJPY": "AUDJPY=X", "COPPERF": "HG=F", "GOLDF": "GC=F"}
 NY = ZoneInfo("America/New_York")
-# shortcut: one New York cut-off for MOVE and wheat; wheat settles at 13:20 Chicago, so its bar waits up to two hours
-# longer than it must. Upgrade to a per-symbol close if a same-afternoon wheat bar ever matters.
 CLOSED_HOUR = 16
 # These trade past CLOSED_HOUR, and a raw file is fetched once per as-of day, so an unfinished close would stay a day.
-NEXT_DAY = frozenset({"AUDJPY", "COPPERF", "GOLDF"})
+# Wheat: its bar of the fetch's own day is a live quote, which before a contract expires is of the next contract while the
+# days before it are of the old one (566.50 on the evening of 9 Dec 2026, 539.50 in the next file; #3068).
+NEXT_DAY = frozenset({"AUDJPY", "COPPERF", "GOLDF", "WHEATF"})
 
 
 def _history(symbol: str) -> list[list]:

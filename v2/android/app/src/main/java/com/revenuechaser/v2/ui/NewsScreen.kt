@@ -26,7 +26,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -250,7 +249,7 @@ fun NewsScreen(
         item {
             CoPanel {
                 CoQuiet(d.eyebrow)
-                Text(d.title, color = c.bright, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                RcTitle(d.title)
                 CoQuiet(d.sub)
                 CoQuiet(d.updated)
             }
@@ -275,7 +274,7 @@ fun NewsScreen(
                 newsGroups(d.lane("x").rows).forEach { g ->
                     item(key = "group ${g.key}") {
                         CoPanel {
-                            Heading(g.name)
+                            RcTitle(g.name)
                             CoQuiet(g.line)
                             g.rows.forEachIndexed { i, r -> key(r.id) { HeadlineRow(r, first = i == 0) } }
                         }
@@ -296,9 +295,6 @@ fun NewsScreen(
 
 @Composable
 private fun Checked(snapshot: Snapshot?, clock: () -> Long) = RcFooter("Live read${snapshot?.savedAtMs?.let { " · checked ${age(clock() - it)}" } ?: ""}")
-
-@Composable
-private fun Heading(text: String) = Text(text, color = LocalRc.current.bright, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
 
 // ── Calendar ──
 
@@ -324,12 +320,12 @@ private fun CalendarPanel(d: NewsAnswer, ui: NewsUiState, clock: () -> Long) = C
             Next(cal.nextFda?.let { (left, name, at) -> Triple({ left }, name, at) }, cal.noneLeftFda)
             if (catalysts.isEmpty()) CoQuiet(cal.noCatalyst) else Events(catalysts)
             if (cal.undated.isNotEmpty()) {
-                Heading(cal.later)
+                SheetTitle(cal.later)
                 Events(cal.undated)
             }
         }
         "earn" -> {
-            Heading(cal.earnTitle)
+            RcTitle(cal.earnTitle)
             CoQuiet(cal.earnCount)
             CoQuiet(cal.earnNote)
             cal.earnEmpty?.let { CoQuiet(it) }
@@ -341,7 +337,7 @@ private fun CalendarPanel(d: NewsAnswer, ui: NewsUiState, clock: () -> Long) = C
                 if (e.rows.isEmpty()) CoQuiet(cal.earnEmptyDay)
                 e.rows.forEach { r ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(r.ticker, color = c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(56.dp).alignByBaseline())
+                        Text(r.ticker, color = c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(56.letters).alignByBaseline())
                         Text(r.company, color = c.fg, fontSize = 12.5.sp, modifier = Modifier.weight(1f).alignByBaseline())
                         Text(r.at, color = c.muted, fontSize = 11.5.sp, modifier = Modifier.alignByBaseline())
                     }
@@ -353,7 +349,7 @@ private fun CalendarPanel(d: NewsAnswer, ui: NewsUiState, clock: () -> Long) = C
             // By place: a title carries its count, and a new one must not close the group.
             var open by rememberSaveable { mutableStateOf(emptyList<Int>()) }
             cal.ipoGroups.forEachIndexed { i, (title, rows) ->
-                Heading(title)
+                SheetTitle(title)
                 Events(if (i in open) rows else rows.take(cal.ipoShown))
                 if (rows.size > cal.ipoShown) RcButton(if (i in open) "Show fewer" else "+ ${rows.size - cal.ipoShown} more", { open = if (i in open) open - i else open + i })
             }
@@ -419,7 +415,7 @@ private fun Events(rows: List<NewsEvent>) {
         rows.forEach { e ->
             val tone = if (e.past) c.muted else c.bright
             Row(Modifier.fillMaxWidth().background(if (e.highlight) c.accentSoft else Color.Transparent).padding(vertical = 8.dp, horizontal = if (e.highlight) 6.dp else 0.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(e.time, color = tone, fontSize = 12.5.sp, style = Tabular, modifier = Modifier.width(52.dp))
+                Text(e.time, color = tone, fontSize = 12.5.sp, style = Tabular, modifier = Modifier.width(52.letters))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         CoQuiet(e.kind)
@@ -436,16 +432,17 @@ private fun Events(rows: List<NewsEvent>) {
     }
 }
 
-/** Two labelled values beside each other; a long one takes its lines in its own half. */
+/** Two labelled values beside each other; where one is longer than half a line, each has the whole line. */
 @Composable
-private fun Values(first: Pair<String, String>, second: Pair<String, String>, tone: Color) = Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+private fun Values(first: Pair<String, String>, second: Pair<String, String>, tone: Color) {
     val c = LocalRc.current
-    listOf(first, second).forEach { (label, value) ->
-        Text(buildAnnotatedString {
-            withStyle(SpanStyle(color = c.muted, fontSize = 11.sp)) { append("$label  ") }
-            append(value)
-        }, color = tone, fontSize = 12.5.sp, style = Tabular, modifier = Modifier.weight(1f))
-    }
+    val both = listOf(first, second)
+    @Composable fun Value(it: Pair<String, String>, modifier: Modifier) = Text(buildAnnotatedString {
+        withStyle(SpanStyle(color = c.muted, fontSize = 11.sp)) { append("${it.first}  ") }
+        append(it.second)
+    }, color = tone, fontSize = 12.5.sp, style = Tabular, modifier = modifier)
+    if (both.any { (label, value) -> label.length + value.length > 20 }) both.forEach { Value(it, Modifier) }
+    else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) { both.forEach { Value(it, Modifier.weight(1f)) } }
 }
 
 @Composable
@@ -457,7 +454,7 @@ private fun Tag(text: String, tone: Color = LocalRc.current.muted) {
 @Composable
 private fun HighlightPanel(d: NewsAnswer) = CoPanel {
     val c = LocalRc.current
-    Heading("Highlight")
+    RcTitle("Highlight")
     val h = d.highlight ?: return@CoPanel CoQuiet(d.noHighlight)
     Text(h.event, color = c.bright, fontSize = 13.sp)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -472,7 +469,7 @@ private fun HighlightPanel(d: NewsAnswer) = CoPanel {
 
 @Composable
 private fun LaneHead(lane: NewsLane, clock: () -> Long) = CoPanel {
-    Heading(lane.title)
+    RcTitle(lane.title)
     CoQuiet(lane.freshAt?.let { "last data ${newsTime(it)} · ${age(clock() - (it * 1000).toLong())}" } ?: "no data in this lane yet")
     if (lane.rows.isEmpty()) CoQuiet(lane.empty)
 }
@@ -537,7 +534,7 @@ private fun StockBox(names: NewsNames?, stock: NewsStock?, asking: Set<String>, 
         focus.clearFocus()
     }
     val rows = names?.rows.orEmpty()
-    Heading("News for one stock")
+    RcTitle("News for one stock")
     RcInput(
         typed, "Ticker or company name, e.g. NVDA", { typed = it }, Modifier.fillMaxWidth().onFocusChanged { picking = it.isFocused },
         // Go takes the best match; where the names could not be read, the symbol as it was typed.
@@ -603,10 +600,10 @@ private fun LazyListScope.storedNews(d: StoredNews, source: String, onSource: (S
 @Composable
 private fun CallPanel(call: NewsCall) = CoPanel {
     val c = LocalRc.current
-    Heading(call.title)
+    RcTitle(call.title)
     CallRow(call.head)
     call.sections.forEach { (title, rows) ->
-        Text(title, color = c.fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        SheetTitle(title)
         rows.forEach {
             CallRow(it)
             HorizontalDivider(color = c.border)

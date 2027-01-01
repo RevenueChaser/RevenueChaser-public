@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
+import { plainDays } from '../format/format';
 import { TODAY_PANELS, type Answer } from './data';
 import sample from './today.sample.json';
 import { READ_MS, TodayFooter, TodayHeader, TodayPanel, useToday } from './today';
@@ -89,7 +90,7 @@ it('draws both days of earnings, the names on his lists marked, and how many mor
   expect([...days[0].querySelectorAll('li')].map((li) => li.textContent)).toEqual(
     day.earnings.days[0].rows.map((r) => `${r.ticker}${r.mine ? 'on my list' : ''}${r.name}${r.session}${r.move}`));
   expect(days[0].textContent).toContain('and 2 more companies');
-  expect(panel('today-earnings').textContent).toContain(day.earnings.note);
+  expect(panel('today-earnings').textContent).toContain(plainDays(day.earnings.note));
 });
 
 it("draws the builder's files with their state, the fault's words and its age (WE7)", async () => {

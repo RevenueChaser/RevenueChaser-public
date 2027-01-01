@@ -518,17 +518,41 @@ def test_one_early_report_does_not_cut_the_first_month_of_the_quarters_debt(sets
     """#3017: a set's reports end in three months, and a few funds file a month early. Every month stays
     (1 + 2 + 4 + 8); an amendment for the month before them is the older quarter's (16). Red on base: three months
     back from the early report cut the first month's fund."""
-    ends = [first, second, third, early, older]
-    accs = [f"000000{i}-26-000001" for i in range(1, 6)]
-    rows = {"SUBMISSION": [(a, "15-APR-2026", "NPORT-P/A" if e == older else "NPORT-P", "31-DEC-2026", e)
-                           for a, e in zip(accs, ends)],
-            "REGISTRANT": [(a, str(100 + i), f"FUND {i}") for i, a in enumerate(accs)],
-            "FUND_REPORTED_INFO": [(a, f"Income {i}", f"S00000000{i}", "100", "100") for i, a in enumerate(accs)],
+    ends = [(e, "15-APR-2026", "NPORT-P") for e in (first, second, third, early)]
+    assert _reports_debt(sets, monkeypatch, quarter, [*ends, (older, "15-APR-2026", "NPORT-P/A")]) == [
+        (quarter, "CRWV", 4, 15.0)]
+
+
+@pytest.mark.parametrize("quarter, moved, in_time, late", [("2024q1", "31-OCT-2023", "02-JAN-2024", "04-JAN-2024"),
+                                                           ("2024q2", "31-JAN-2024", "01-APR-2024", "05-APR-2024")])
+def test_a_report_whose_deadline_moved_into_the_quarter_counts_in_it(sets, monkeypatch, quarter, moved, in_time, late):
+    """#3156: 60 days after 31 Oct 2023 is a Saturday before New Year, so 142 funds filed on time in the 2024q1 set, one
+    day before its window ($14.5bn of debt). Theirs counts (1); a late report for the same month does not (2)."""
+    assert _reports_debt(sets, monkeypatch, quarter, [(moved, in_time, "NPORT-P"), (moved, late, "NPORT-P")]) == [
+        (quarter, "CRWV", 1, 1.0)]
+
+
+def test_a_late_amendment_does_not_hide_the_report_a_fund_filed_on_time(sets, monkeypatch):
+    """#3156, outside read of 28 Dec 2026: 10 funds of 2024q2 filed the moved month on time and amended it later. The
+    amendment is outside the window and was the newest, so the fund had no debt. The report filed on time counts (1)."""
+    assert _reports_debt(sets, monkeypatch, "2024q2", [("31-JAN-2024", "01-APR-2024", "NPORT-P"),
+                                                       ("31-JAN-2024", "10-APR-2024", "NPORT-P/A")], one_fund=True) == [
+        ("2024q2", "CRWV", 1, 1.0)]
+
+
+def _reports_debt(sets, monkeypatch, quarter, reports, one_fund=False) -> list[tuple]:
+    """The served debt of ``quarter``'s set with one fund per ``(report date, filing date, form)`` in ``reports`` (or
+    all of them of ``one_fund``), the n-th holding 2**n dollars of one CoreWeave note."""
+    accs = [f"000000{i}-26-000001" for i in range(1, len(reports) + 1)]
+    funds = [0 if one_fund else i for i in range(len(reports))]
+    rows = {"SUBMISSION": [(a, filed, form, "31-DEC-2026", end) for a, (end, filed, form) in zip(accs, reports)],
+            "REGISTRANT": [(a, str(100 + i), f"FUND {i}") for a, i in zip(accs, funds)],
+            "FUND_REPORTED_INFO": [(a, f"Income {i}", f"S00000000{i}", "100", "100") for a, i in zip(accs, funds)],
             "FUND_REPORTED_HOLDING": [(a, str(i), "CoreWeave Inc", "N/A", "CoreWeave Inc", "21873SAA1", "1", "PA",
                                        "USD", str(2 ** i), "0.1", "Long", "DBT", "CORP", "US")
                                       for i, a in enumerate(accs)],
             "IDENTIFIERS": [],
-            "DEBT_SECURITY": [(str(i), "01-JUN-2030", "Fixed", "9.25", "N", "", "") for i in range(5)]}
+            "DEBT_SECURITY": [(str(i), "01-JUN-2030", "Fixed", "9.25", "N", "", "") for i in range(len(reports))]}
     name = f"{quarter}_nport.zip"
     sets.routes.insert(0, (nport.INDEX_PATH, ox.sets_page([FOLDER + name]), 200, {}))
     sets.routes.insert(0, (FOLDER + name, _zip(DEBT_TABLES, rows), 200, {}))
@@ -537,8 +561,7 @@ def test_one_early_report_does_not_cut_the_first_month_of_the_quarters_debt(sets
     monkeypatch.setattr(common, "spine_cusips", lambda: {"21873S108": "CRWV"})
     con = duckdb.connect()
     nport.DATASET.build(base.RunContext(run_id="d2", dataset=nport.NAME), con)
-    assert con.execute(f"SELECT quarter, ticker, funds, value_usd FROM {nport.DEBT}").fetchall() == [
-        (quarter, "CRWV", 4, 15.0)]
+    return con.execute(f"SELECT quarter, ticker, funds, value_usd FROM {nport.DEBT}").fetchall()
 
 
 # ── #1925: debt named through the issuer's GLEIF parent ────────────────────────────────────────────────────────
@@ -704,19 +727,41 @@ def test_a_parent_relationship_with_no_start_date_names_none(sets, monkeypatch):
         ("MSFT", 100.0, 100.0, "Control Note")]
 
 
+def test_a_parent_link_gleif_leaves_out_names_the_reports_up_to_the_day_it_was_last_seen(sets, monkeypatch):
+    """#3465: GLEIF left TD Securities out of its file while the LEI moved to another issuer, and bonds of 2022 lost
+    TD's name. A child the newest file leaves out keeps its last link for the 31 Jul report when it was seen on 7 Aug,
+    not when it was last seen on 24 Jul; a link the newest file ends stays ended. Red on base: the $200 was out."""
+    control, moved, gone, ended = (f"C00000000000000000{n}" for n in (21, 22, 23, 24))
+
+    def link(child, status="ACTIVE"):
+        return child, MSFT_LEI, "IS_ULTIMATELY_CONSOLIDATED_BY", status, "ISSUED", date(2000, 1, 1)
+
+    _write_parent_parquet([link(gone)], day="2026-07-24")
+    _write_parent_parquet([link(control), link(moved), link(ended)], day="2026-08-07")
+    con = _parent_debt(
+        sets, monkeypatch,
+        [_ph("1", "Control Note", "99999A101", "100", control), _ph("2", "Moved Note", "99999A102", "200", moved),
+         _ph("3", "Gone Note", "99999A103", "400", gone), _ph("4", "Ended Note", "99999A104", "800", ended)],
+        ["1", "2", "3", "4"], [link(control), link(ended, "INACTIVE")], "pa10")
+    assert con.execute(f"SELECT ticker, value_usd, via_parent_usd, issuer_names FROM {nport.DEBT}").fetchall() == [
+        ("MSFT", 300.0, 300.0, "Control Note | Moved Note")]
+
+
 # ── #3018: a company's debt stands under its stock, never under its listed note ─────────────────────────────────
 
-def _stock_debt(sets, monkeypatch, spine, holds, shares=(), parents=()):
+def _stock_debt(sets, monkeypatch, spine, holds, shares=(), parents=(), undated=()):
     """``{ticker: (value_usd, via_parent_usd)}`` of one fund's one report (31 Jul 2026) with the debt lines ``holds``
     ``[(cusip, value, lei[, asset category])]``, over a spine file of ``[(ticker, cik, cusip,
-    security_type, tier)]``. Each of ``shares`` ``(cusip, lei)`` is held on three long-equity lines, which ties the LEI to the CUSIP's ticker; ``parents`` are
+    security_type, tier[, name])]``; the lines of a CUSIP in ``undated`` have a debt row and no maturity. Each of
+    ``shares`` ``(cusip, lei)`` is held on three long-equity lines, which ties the LEI to the CUSIP's ticker;
+    ``parents`` are
     GLEIF's ``(child, parent, kind)``."""
     path = serving.live_path("spine")
     path.parent.mkdir(parents=True, exist_ok=True)
     with duckdb.connect(str(path)) as con:
         con.execute("CREATE TABLE security (ticker TEXT, cik TEXT, cusip TEXT, security_type TEXT, tier TEXT, "
                     "name TEXT)")
-        con.executemany("INSERT INTO security VALUES (?, ?, ?, ?, ?, NULL)", spine)
+        con.executemany("INSERT INTO security VALUES (?, ?, ?, ?, ?, ?)", [(*r, None)[:6] for r in spine])
     debt = [_ph(f"D{i}", f"Issuer {i}", cusip, value, *rest) for i, (cusip, value, *rest) in enumerate(holds)]
     equity = [(PARENT_ACC, f"E{i}{n}", "Share", lei, "Share", cusip, "1", "NS", "USD", "10", "0.1", "Long", "EC",
                "CORP", "US") for i, (cusip, lei) in enumerate(shares) for n in range(3)]
@@ -724,7 +769,8 @@ def _stock_debt(sets, monkeypatch, spine, holds, shares=(), parents=()):
             "REGISTRANT": [(PARENT_ACC, "36405", "FUND ONE")],
             "FUND_REPORTED_INFO": [(PARENT_ACC, "Income One", "S000000001", "100", "100")],
             "FUND_REPORTED_HOLDING": debt + equity, "IDENTIFIERS": [],
-            "DEBT_SECURITY": [(h[1], "01-JUN-2030", "Fixed", "9.25", "N", "", "") for h in debt]}
+            "DEBT_SECURITY": [(h[1], "" if h[5] in undated else "01-JUN-2030", "Fixed", "9.25", "N", "", "")
+                              for h in debt]}
     sets.routes.insert(0, (FOLDER + NEW, _zip(DEBT_TABLES, rows), 200, {}))
     _run()
     if parents:
@@ -808,6 +854,54 @@ def test_a_line_over_the_counter_is_the_companys_listed_stock(sets, monkeypatch)
     assert _stock_debt(sets, monkeypatch, spine, [("404280AA1", "100", "N/A"), ("G4634UAA1", "6", "N/A"),
                                                   ("555555AA1", "3", L1)],
                        [("222222200", L2)], [(L1, L2, "ULTIMATELY")]) == {"HSBC": (106.0, 0.0), "OTCA": (3.0, 0.0)}
+
+
+def test_a_share_and_an_adr_over_the_counter_are_one_company(sets, monkeypatch):
+    """#3155: Nissan has no listed line, so its bonds stood under NSANF and NSANY; now under the first by ticker."""
+    spine = [("NSANY", "800937", "654744408", "adr", "C"), ("NSANF", "800937", "J57160129", "common", "C")]
+    assert _stock_debt(sets, monkeypatch, spine, [("654744AA1", "100", "N/A"), ("J57160AA1", "20", "N/A"),
+                                                  ("N/A", "3", L1)], [("654744408", L1)]) == {"NSANF": (123.0, 0.0)}
+
+
+def test_a_share_with_an_empty_debt_row_is_not_debt(sets, monkeypatch):
+    """#3104: up to the 2024q1 set Empower's funds wrote a debt row with no maturity for every stock they held, $22-69bn
+    a quarter. An equity-linked note (a share by category, with a maturity) and a bond with no maturity stay."""
+    spine = [("AAA", "1", "111111100", "common", "A")]
+    assert _stock_debt(sets, monkeypatch, spine,
+                       [("111111100", "500", "N/A", "EC"), ("111111AA1", "10", "N/A", "EC"), ("111111AB9", "3", "N/A")],
+                       undated=("111111100", "111111AB9")) == {"AAA": (13.0, 0.0)}
+
+
+def test_an_lei_of_another_company_on_a_tickers_shares_names_no_debt(sets, monkeypatch):
+    """#3155: the funds wrote Landsea Homes' LEI on the shares of LFAC, a new shell, and its bonds stood under LFAC. The
+    LEI stays where one thing ties it to the ticker: GLEIF lists an ISIN with its issuer number (OLDN, renamed), GLEIF's
+    name fits (FITG), or the name on its bonds does (FITB, whose GLEIF name is an old one). A company's one-word name
+    fits a longer one that holds it (#3171: QXO, whose bonds are QXO Building Products'), and a translated name fits by
+    its first word (#3460: IRSA), but never by an initial (AOSX)."""
+    l4, l5, l6, l7 = ("L000000000000000000" + n for n in "4567")
+    folder = gleif.parquet_dir() / "date=2026-12-03"
+    folder.mkdir(parents=True)
+    rows = ", ".join(f"('{isin}', '{lei}', '{name}')" for isin, lei, name in [
+        ("US51509P1030", L1, "LANDSEA HOMES CORPORATION"), ("US2222221009", L2, "FORMER NAME INC"),
+        ("US9999991009", L3, "GAMMA FOODS INC"), ("US8888881009", l4, "EARLIER NAME INC"),
+        ("US7777771009", l5, "ONEWORD BUILDING PRODUCTS, INC."),
+        ("USP666661009", l6, "TRSA INVERSIONES Y REPRESENTACIONES SA"),
+        ("USP777771009", l7, "OTRA EMPRESA S.A.")])
+    duckdb.sql(f"COPY (SELECT * FROM (VALUES {rows}) t(isin, lei, legal_name)) TO "
+               f"'{folder / 'part-0.parquet'}' (FORMAT parquet)")
+    spine = [("LFAC", "1", "111111100", "common", "A", "Leapfrog Acquisition Corp"),
+             ("OLDN", "2", "222222100", "common", "A", "Present Name Corp"),
+             ("FITG", "3", "333333100", "common", "A", "Gamma Foods"),
+             ("FITB", "4", "444444100", "common", "A", "Issuer 3 Trading"),
+             ("ONEW", "5", "555555100", "common", "A", "Oneword, Inc."),
+             ("TRSA", "6", "666666100", "adr", "A", "TRSA INVESTMENTS & REPRESENTATIONS INC"),
+             ("AOSX", "7", "777777100", "common", "A", "A. O. Smithson Corp")]
+    assert _stock_debt(sets, monkeypatch, spine, [("N/A", "100", L1), ("N/A", "20", L2), ("N/A", "3", L3),
+                                                  ("N/A", "4", l4), ("N/A", "6", l5), ("N/A", "7", l6),
+                                                  ("N/A", "8", l7)],
+                       [("111111100", L1), ("222222100", L2), ("333333100", L3), ("444444100", l4),
+                        ("555555100", l5), ("666666100", l6), ("777777100", l7)]) == {
+        "OLDN": (20.0, 0.0), "FITG": (3.0, 0.0), "FITB": (4.0, 0.0), "ONEW": (6.0, 0.0), "TRSA": (7.0, 0.0)}
 
 
 def test_a_mortgage_backed_security_is_not_the_companys_debt(sets, monkeypatch):

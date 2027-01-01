@@ -99,6 +99,18 @@ def test_iv30_is_the_days_own_and_the_pair_says_its_day():
     assert "Realized vs Implied" not in render.render_html(snap)
 
 
+def test_iv30_of_another_day_names_that_day():
+    """#3150: with no implied vol on the page's own day, the cell showed the last quoted day's and did not say so."""
+    snap = make_snapshot()                       # the page of 2026-08-14
+    rows = [{"date": "2026-08-13", "implied_volatility": "0.121"}, {"date": "2026-08-14", "implied_volatility": "0.130"}]
+
+    def note(payload):
+        snap["realized_vol"] = nm.normalize_realized_vol({"data": payload})
+        return next(c for c in render.glance(snap, {})["cells"] if c["label"] == "IV30")["note"]
+    assert "quoted 2026-08-13" in note([rows[0], {**rows[1], "implied_volatility": None}])
+    assert "quoted" not in note(rows)
+
+
 # ── skew: the twin-block guess is retired; test_skew_f3.py covers the chain-based skew (F3) ──
 
 

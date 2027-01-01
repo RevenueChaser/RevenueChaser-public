@@ -83,6 +83,38 @@ def test_the_utility_total_is_the_revenue_of_a_filer_that_tags_nothing_else():
     assert [r["revenue"] for r in annual] == [1_100]
 
 
+def test_the_regulated_revenue_fills_only_a_period_without_any_other_revenue():
+    # #3133: ONE Gas tags its whole revenue as regulated only, since 2023. The year both tags give proves it is the whole.
+    def year(v, y):
+        return fx._fact(v, f"{y}-12-31", ACCN, FILED, "10-K", "FY", y, f"{y}-01-01")
+
+    def quarter(v, end, start, fp):
+        return fx._fact(v, end, ACCN, FILED, "10-Q", fp, 2025, start)
+    q1, q2 = ("2025-03-31", "2025-01-01", "Q1"), ("2025-06-30", "2025-04-01", "Q2")
+    tags = {
+        "Revenues": [year(900, 2022), quarter(200, *q1)],
+        "UnregulatedOperatingRevenue": [year(300, 2023)],
+        "RegulatedOperatingRevenue": [year(900, 2022), year(700, 2023), year(1_100, 2024), year(1_200, 2021),
+                                      quarter(200, *q1), quarter(220, *q2)],
+        "NetIncomeLoss": [year(n, y) for n, y in ((90, 2022), (91, 2023), (92, 2024))]
+        + [quarter(20, *q1), quarter(21, *q2)],
+    }
+
+    def revenue(**changed):
+        doc = {t: {"units": {"USD": f}} for t, f in {**tags, **changed}.items()}
+        rows = facts.fact_rows({"cik": 1, "entityName": "X", "facts": {"us-gaap": doc}}, "1")[0]
+        return {(r["period_type"], str(r["period_end"])): r for r in rows if r["field"] == "revenue"}
+    rows = revenue()
+    assert {k: r["value"] for k, r in rows.items()} == {
+        ("annual", "2022-12-31"): 900, ("annual", "2024-12-31"): 1_100,        # 2023 has another part; 2021 no statement
+        ("quarterly", "2025-03-31"): 200, ("quarterly", "2025-06-30"): 220}
+    filled = rows[("annual", "2024-12-31")]
+    assert (filled["accn"], filled["first_value"], filled["derived"]) == (ACCN, 1_100, False)
+    # A part (850 beside 900), or nothing beside it to prove it the whole (EQT 2008 to 2012): not filled.
+    for other in ([year(850, 2022), year(1_100, 2024)], [year(1_100, 2024)]):
+        assert set(revenue(RegulatedOperatingRevenue=other)) == {("annual", "2022-12-31"), ("quarterly", "2025-03-31")}
+
+
 def test_the_utility_total_never_takes_a_quarterly_pick():
     q = lambda v, end, start: fx._fact(v, end, ACCN, FILED, "10-Q", "Q1", 2025, start)
     gaap = {

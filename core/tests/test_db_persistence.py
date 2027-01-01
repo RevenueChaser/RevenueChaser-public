@@ -171,6 +171,15 @@ POPULATION: dict[str, str] = {
     "relatedness_theme_etfs": "module_relatedness/tests/test_themes.py::test_match_theme_etfs",
     "forecast_ledger": "core/tests/test_schema_v8_migration.py::test_forecast_ledger_first_write_wins_within_one_bulk_batch",
     "lifecycle_record": "module_lifecycle/tests/test_freeze.py::test_a_press_freezes_every_listed_name_and_its_record",
+    "swing_record": "core/tests/test_board_record.py::test_every_scored_name_is_recorded_with_what_it_came_from",
+    "ag_record": "core/tests/test_board_record.py::test_asymmetric_growth_cards_and_fundamentals_rows_fit_their_records",
+    "fundamentals_record": "core/tests/test_board_record.py"
+                           "::test_asymmetric_growth_cards_and_fundamentals_rows_fit_their_records",
+    "chart_setups_record": "module_chart_setups/tests/test_record.py::test_a_scan_records_its_matches_once_a_session",
+    "value_chain_record": "module_value_chain/tests/test_record_3019.py"
+                          "::test_the_first_fetch_records_every_link_and_a_later_one_only_what_changed",
+    "relatedness_record": "module_relatedness/tests/test_record_3019.py"
+                          "::test_a_run_is_recorded_whole_and_only_when_it_changed_a_score",
     "earnings_rule_record": "module_earnings_radar/tests/test_record.py::test_a_run_writes_every_rule_and_result_of_every_report",
     "news_events": "module_news/tests/test_calendar.py::test_first_build_upserts_every_event_into_the_board_file",
     "news_earnings": "module_news/tests/test_earnings_886.py::test_the_pass_writes_one_row_a_watch_list_name_reporting_next_week",

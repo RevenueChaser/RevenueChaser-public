@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -20,13 +21,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -72,25 +74,30 @@ fun RcRangeBar(low: Double, high: Double, value: Double?, lowLabel: String, high
     }
 }
 
-/** Header strip (contract §7): a 3 dp tick · TITLE · scope after a dot · spacer · a count badge. */
+/** Header strip (contract §7): the title · scope after a dot, smaller · a count badge. */
 @Composable
-fun RcPanelHeader(title: String, scope: String, count: Int?) {
+fun RcPanelHeader(title: String, scope: String?, count: Int?) {
     val c = LocalRc.current
-    Row(Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(3.dp).height(14.dp).background(c.accent))
-        Spacer(Modifier.width(8.dp))
-        Text(
-            "${title.uppercase()} · ${scope.uppercase()}", color = c.bright, fontSize = 12.5.sp,
-            fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
+    Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        RcTitle(title, if (scope == null) Modifier.weight(1f) else Modifier.alignByBaseline(), maxLines = if (scope == null) 2 else 1)
+        if (scope != null) Text(
+            " · $scope", color = c.muted, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).alignByBaseline().padding(end = 6.dp),
         )
         if (count != null) {
             Box(Modifier.clip(RoundedCornerShape(999.dp)).background(c.accentSoft).padding(horizontal = 8.dp, vertical = 2.dp)) {
-                Text("$count", color = c.accent, fontSize = 11.sp, style = Tabular)
+                Text(coWhole(count), color = c.accent, fontSize = 11.sp, style = Tabular)
             }
         }
     }
 }
+
+/** The title of a card, a sheet or a group of cards: larger and bolder than any row under it. */
+@Composable
+fun RcTitle(text: String, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) = Text(
+    text, color = LocalRc.current.bright, fontSize = 18.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold, maxLines = maxLines,
+    overflow = TextOverflow.Ellipsis, modifier = modifier.semantics { heading() },
+)
 
 /** A banner that stays in view (contract §8: warnings are never folded away). */
 @Composable
@@ -166,7 +173,7 @@ fun RowScope.Cell(weight: Float, place: Place, content: @Composable () -> Unit) 
 
 /** The footer line (contract §7): `source · as of … · age · build id`. */
 @Composable
-fun RcFooter(text: String, maxLines: Int = 2) {
+fun RcFooter(text: String, maxLines: Int = 3) {
     Text(
         text, color = LocalRc.current.muted, fontSize = 11.sp, style = Tabular, maxLines = maxLines,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),

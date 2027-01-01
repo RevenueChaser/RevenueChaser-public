@@ -111,7 +111,8 @@ fun f13Flow(all: F13Lines, label: String, mark: String): List<F13Panel> {
 
 // ── a list ──
 
-class F13Figured(val label: String, val text: String, val tone: String = "zero")
+/** [filed] is what the filing had, where the build corrected the figure (#3167). */
+class F13Figured(val label: String, val text: String, val tone: String = "zero", val filed: String? = null)
 /** One row of a tab's list: who it is, its figures, and what stands under them. [values] is what a sort reads. */
 class F13Drawn(
     val id: Int, val symbol: String?, val title: String, val tag: String?, val sub: String, val figures: List<F13Figured>, private val values: Map<String, Any?>,
@@ -149,13 +150,14 @@ class F13Filer(o: JsonObject) {
     val rows = o.objects("holdings").mapIndexed { i, h ->
         val ticker = h.str("ticker") ?: ""
         val change = h.num("change")
-        val moved = when {
-            change == null -> F13Figured("Shares vs prior", DASH)
-            abs(change) < 0.05 -> F13Figured("Shares vs prior", "unchanged", toneOf(change))
-            else -> F13Figured("Shares vs prior", "${if (change > 0) "+" else ""}${fixed(change, 1)}%", toneOf(change))
+        val (said, tone) = when {
+            change == null -> DASH to "zero"
+            abs(change) < 0.05 -> "unchanged" to toneOf(change)
+            else -> "${if (change > 0) "+" else ""}${fixed(change, 1)}%" to toneOf(change)
         }
+        val moved = F13Figured("Shares vs prior", said, tone, h.num("filed_shares")?.let { "${f13Shares(h.num("shares"))}, filed ${f13Shares(it)}" })
         F13Drawn(
-            i, ticker, ticker, null, "", listOf(F13Figured("Weight", percent(h.num("weight"))), F13Figured("Value", f13Money(h.num("value"))), moved),
+            i, ticker, ticker, null, "", listOf(F13Figured("Weight", percent(h.num("weight"))), F13Figured("Value", f13Money(h.num("value")), filed = h.num("filed_value")?.let { "filed ${f13Money(it)}" }), moved),
             mapOf("ticker" to ticker, "weight" to h.num("weight"), "value" to h.num("value"), "change" to change),
         )
     }
