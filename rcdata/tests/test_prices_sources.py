@@ -426,49 +426,60 @@ def test_tradingview_float_one_request_keeps_the_asked_names(http_mock):
     assert set(rows) == {"AAPL", "BRK-B"}, rows
     assert rows["AAPL"]["float_shares"] == 14_700_000_000.4 and rows["AAPL"]["tv_symbol"] == "NASDAQ:AAPL"
     assert rows["BRK-B"]["float_shares"] == 1_300_000_000.0 and rows["BRK-B"]["total_shares"] == 1_400_000_000.0
-    assert ctx.calls["tradingview"][0] == 1
+    assert ctx.calls["tradingview"][0] == 2                             # the float, then the estimates on their own
+
+
+def _tv_scan(http_mock, estimates) -> None:
+    """The scanner: the float's own columns answer AAPL and BRK.B, the estimates' columns answer ``estimates(request)``."""
+    def answer(request):
+        if json.loads(request.content)["columns"] == list(floats.TV_COLUMNS):
+            return 200, json.dumps({"data": [_tv_row("NASDAQ:AAPL", "AAPL", 14.0, 15.0), _tv_row("NYSE:BRK.B", "BRK.B", 13.0, 14.0, "NYSE")]}).encode(), {}
+        return estimates(request)
+    http_mock.add("/america/scan", answer)
+
+
+def _tv_floats(ctx) -> dict:
+    out = floats.TV_FLOAT.to_parquet_all(ctx, floats.TV_FLOAT.fetch(ctx, TUE))
+    return {r["ticker"]: r["float_shares"] for p in out for r in stage.read_rows(p)}
 
 
 def test_tradingviews_next_quarter_estimate_is_typed_beside_the_float(http_mock):
-    row = _tv_row("NASDAQ:AAPL", "AAPL", 14.0, 15.0)
-    row["d"] += [2.5, 1801742400, 1790726400, "USD"]
-    bare = _tv_row("NYSE:BRK.B", "BRK.B", 13.0, 14.0, "NYSE")                # no estimate: no row
-    bare["d"] += [None, None, 1790726400, "USD"]
-    http_mock.add("/america/scan", {"totalCount": 2, "data": [row, bare]})
-    ctx = _ctx(floats.TV)
-    out = floats.TV_FLOAT.to_parquet_all(ctx, floats.TV_FLOAT.fetch(ctx, TUE))
-    assert {r["ticker"] for p in out for r in stage.read_rows(p)} == {"AAPL", "BRK-B"}
+    rows = [{"s": "OTC:AAPL", "d": [9.9, 1801742400, 1790726400, "USD"]},        # a twin whose float is not taken
+            {"s": "NASDAQ:AAPL", "d": [2.5, 1801742400, 1790726400, "USD"]},
+            {"s": "NYSE:BRK.B", "d": [None, None, 1790726400, "USD"]}]           # no estimate: no row
+    _tv_scan(http_mock, lambda _: (200, json.dumps({"data": rows}).encode(), {}))
+    assert _tv_floats(_ctx(floats.TV)) == {"AAPL": 14.0, "BRK-B": 13.0}
     typed = stage.read_rows(base.parquet_root() / "tradingview" / "estimates" / f"date={TUE}" / "part-0.parquet")
     assert [(r["ticker"], r["eps_estimate"], r["currency"], r["last_period_end"], r["next_report_date"]) for r in typed] == [
         ("AAPL", 2.5, "USD", date(2026, 9, 30), date(2027, 2, 4))]
-    assert ctx.calls["tradingview"][0] == 1
 
 
-def test_an_estimate_column_tradingview_refuses_does_not_lose_the_float(http_mock):
-    def answer(request):
-        columns = json.loads(request.content)["columns"]
-        if len(columns) > len(floats.TV_COLUMNS):
-            return 400, b"unknown field", {}
-        return 200, json.dumps({"data": [_tv_row("NASDAQ:AAPL", "AAPL", 14.0, 15.0)]}).encode(), {}
-    http_mock.add("/america/scan", answer)
+@pytest.mark.parametrize("status, body", [
+    (400, b"unknown field"), (403, b""), (500, b"down"), (200, b"<html>"), (200, b"{}"), (200, b'{"data": null}'), (200, b'{"data": [7]}'),
+    (200, b'{"data": [{"s": "NASDAQ:AAPL", "d": [1' + b"0" * 400 + b', 1, 1, "USD"]}]}')])
+def test_nothing_the_estimates_request_answers_costs_the_float(http_mock, status, body):
+    _tv_scan(http_mock, lambda _: (status, body, {}))
     ctx = _ctx(floats.TV)
-    out = floats.TV_FLOAT.to_parquet_all(ctx, floats.TV_FLOAT.fetch(ctx, TUE))
-    assert [r["float_shares"] for p in out for r in stage.read_rows(p)] == [14.0]
-    assert any("refused the estimate columns" in n for n in ctx.notes)
+    assert _tv_floats(ctx) == {"AAPL": 14.0, "BRK-B": 13.0}
+    assert any("estimates not read" in n for n in ctx.notes)
     assert not (base.parquet_root() / "tradingview" / "estimates").exists()
-    assert floats._utc_day("2027-02-04") is None and floats._utc_day(1801742400000) is None
+
+
+def test_an_odd_date_or_currency_is_stored_empty(http_mock):
+    odd = {"data": [{"s": "NASDAQ:AAPL", "d": [2.5, "2027-02-04", 1801742400000, "\ud800"]}]}
+    _tv_scan(http_mock, lambda _: (200, json.dumps(odd).encode(), {}))
+    assert _tv_floats(_ctx(floats.TV)) == {"AAPL": 14.0, "BRK-B": 13.0}
+    row, = stage.read_rows(base.parquet_root() / "tradingview" / "estimates" / f"date={TUE}" / "part-0.parquet")
+    assert (row["eps_estimate"], row["currency"], row["last_period_end"], row["next_report_date"]) == (2.5, None, None, None)
 
 
 def test_an_estimates_file_that_cannot_be_read_does_not_fail_the_floats_run(http_mock):
-    row = _tv_row("NASDAQ:AAPL", "AAPL", 14.0, 15.0)
-    row["d"] += [2.5, 1801742400, 1790726400, "USD"]
-    http_mock.add("/america/scan", {"data": [row]})
+    _tv_scan(http_mock, lambda _: (200, b'{"data": [{"s": "NASDAQ:AAPL", "d": [2.5, 1801742400, 1790726400, "USD"]}]}', {}))
     cut = base.parquet_root() / "tradingview" / "estimates" / f"date={TUE}" / "part-0.parquet"
     cut.parent.mkdir(parents=True)
     cut.write_bytes(b"cut")
     ctx = _ctx(floats.TV)
-    out = floats.TV_FLOAT.to_parquet_all(ctx, floats.TV_FLOAT.fetch(ctx, TUE))
-    assert [r["float_shares"] for p in out for r in stage.read_rows(p)] == [14.0]
+    assert _tv_floats(ctx) == {"AAPL": 14.0, "BRK-B": 13.0}
     assert any("estimates of" in n and "not written" in n for n in ctx.notes)
 
 

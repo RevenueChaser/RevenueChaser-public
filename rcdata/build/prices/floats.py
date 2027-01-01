@@ -18,9 +18,10 @@ part-0.parquet`` keyed on the ticker. ``_lookup`` is the one function that talks
 **``tradingview/float``** asks TradingView's public stock scanner (``TV_URL``, no key) once a run for every US listing
 and keeps the asked names (``asked``): the main float. It replaced Unusual Whales' ``total_float`` (#1473, avo 23 Nov
 2026). A ticker on two venues keeps the row that is not OTC. Raw: ``raw/tradingview/float/<as_of>.json.gz``. Parquet:
-``parquet/tradingview/float/date=<as_of>/part-0.parquet`` keyed on the ticker. The same request brings the EPS estimate
+``parquet/tradingview/float/date=<as_of>/part-0.parquet`` keyed on the ticker. A second request brings the EPS estimate
 of the quarter a company reports next (#3290), typed beside it into ``parquet/tradingview/estimates/date=<as_of>/part-0.parquet``:
-no build reads it, the source test (``app/source_test``) holds Alpha Vantage's and Yahoo's one feed against it.
+no build reads it, the source test (``app/source_test``) holds Alpha Vantage's and Yahoo's one feed against it. Whatever goes
+wrong with it is a note: it never fails the float's run.
 """
 from __future__ import annotations
 
@@ -314,29 +315,39 @@ class TradingViewFloat:
         if not names:
             raise _nothing_to_ask(ctx)
         body = {"markets": ["america"], "symbols": {"query": {"types": []}, "tickers": []},
-                "options": {"lang": "en"}, "columns": [*TV_COLUMNS, *TV_ESTIMATE_COLUMNS], "range": [0, TV_RANGE]}
-        try:
-            answer = base.http_post(ctx, "tradingview", TV_URL, json=body).json()
-        except base.SourceError as exc:
-            if exc.status != 400:
-                raise
-            ctx.notes.append("tradingview refused the estimate columns: the float was asked without them")
-            answer = base.http_post(ctx, "tradingview", TV_URL, json={**body, "columns": list(TV_COLUMNS)}).json()
+                "options": {"lang": "en"}, "columns": list(TV_COLUMNS), "range": [0, TV_RANGE]}
+        answer = base.http_post(ctx, "tradingview", TV_URL, json=body).json()
         rows = {}
         for item in answer.get("data") or []:
-            d = dict(zip((*TV_COLUMNS, *TV_ESTIMATE_COLUMNS), item.get("d") or []))
+            d = dict(zip(TV_COLUMNS, item.get("d") or []))
             t = sec_ticker(d.get("name") or "")
             if t not in names or (t in rows and d.get("exchange") == "OTC"):
                 continue
             rows[t] = {**names[t], "tv_symbol": item.get("s"), "float_shares": d.get("float_shares_outstanding"),
                        "total_shares": d.get("total_shares_outstanding"), "exchange": d.get("exchange"),
-                       "type": d.get("type"), "eps_estimate": d.get("earnings_per_share_forecast_next_fq"),
-                       "next_report": d.get("earnings_release_next_date"), "last_period_end": d.get("fiscal_period_end_fq"),
-                       "currency": d.get("fundamental_currency_code")}
+                       "type": d.get("type")}
         if not rows:
             raise base.SourceError(f"tradingview scan answered none of the {len(names)} names asked")
-        return [base.write_raw_json(path, {"as_of": as_of.isoformat(), "rows": rows, "status": "ok",
+        estimates = self._estimates(ctx, body, {e["tv_symbol"]: t for t, e in rows.items()})
+        return [base.write_raw_json(path, {"as_of": as_of.isoformat(), "rows": rows, "estimates": estimates, "status": "ok",
                                            "fetched_at": calendar._now().timestamp(), "run_id": ctx.run_id})]
+
+    def _estimates(self, ctx: base.RunContext, body: dict, asked_symbols: dict[str, str]) -> dict[str, dict]:
+        """``{ticker: its next quarter's estimate}`` of the listings the float took, asked on its own; any failure is a note."""
+        out = {}
+        try:
+            answer = base.http_post(ctx, "tradingview", TV_URL, json={**body, "columns": list(TV_ESTIMATE_COLUMNS)}).json()
+            for item in answer["data"]:
+                t, d = asked_symbols.get(item.get("s")), dict(zip(TV_ESTIMATE_COLUMNS, item.get("d") or []))
+                if t is None or (eps := _num(d.get("earnings_per_share_forecast_next_fq"))) is None:
+                    continue
+                last, report = (_utc_day(d.get(c)) for c in ("fiscal_period_end_fq", "earnings_release_next_date"))
+                currency = d.get("fundamental_currency_code")
+                out[t] = {"eps_estimate": eps, "currency": currency if isinstance(currency, str) and currency.isascii() else None,
+                          "last_period_end": last and last.isoformat(), "next_report_date": report and report.isoformat()}
+        except Exception as exc:  # noqa: BLE001 - a check's numbers must not cost the boards their float
+            ctx.notes.append(f"tradingview estimates not read: {type(exc).__name__}")
+        return out
 
     def backfill(self, ctx: base.RunContext, start, end: date) -> None:
         self.to_parquet_all(ctx, self.fetch(ctx, end))
@@ -356,17 +367,21 @@ class TradingViewFloat:
                      "fetched_at": p["fetched_at"], "run_id": p["run_id"]} for t, e in sorted(p["rows"].items())]
             out.append(base.upsert_partition(rows, TV_SCHEMA, ["ticker"], base.parquet_root() / "tradingview" / "float"
                                              / f"date={p['as_of']}" / "part-0.parquet"))
-            estimates = [{"ticker": t, "cik": e.get("cik"), "eps_estimate": _num(e["eps_estimate"]), "currency": e.get("currency"),
-                          "last_period_end": _utc_day(e.get("last_period_end")), "next_report_date": _utc_day(e.get("next_report")),
-                          "source_as_of": date.fromisoformat(p["as_of"]), "fetched_at": p["fetched_at"], "run_id": p["run_id"]}
-                         for t, e in sorted(p["rows"].items()) if _num(e.get("eps_estimate")) is not None]
-            if estimates:                          # a raw file from before #3290 has none
-                try:
-                    base.upsert_partition(estimates, TV_ESTIMATE_SCHEMA, ["ticker"], base.parquet_root() / "tradingview" / "estimates"
-                                          / f"date={p['as_of']}" / "part-0.parquet")
-                except (duckdb.Error, OSError) as exc:      # the float above is written: a check's file must not fail its run
-                    ctx.notes.append(f"tradingview estimates of {p['as_of']} not written: {type(exc).__name__}")
+            self._type_estimates(ctx, p)
         return out
+
+    def _type_estimates(self, ctx: base.RunContext, p: dict) -> None:
+        """The estimates of a raw file beside its float, which is written first; any failure is a note."""
+        try:
+            rows = [{"ticker": t, "cik": p["rows"][t].get("cik"), "eps_estimate": e["eps_estimate"], "currency": e["currency"],
+                     **{c: date.fromisoformat(e[c]) if e[c] else None for c in ("last_period_end", "next_report_date")},
+                     "source_as_of": date.fromisoformat(p["as_of"]), "fetched_at": p["fetched_at"], "run_id": p["run_id"]}
+                    for t, e in sorted(p.get("estimates", {}).items())]        # a raw file from before #3290 has none
+            if rows:
+                base.upsert_partition(rows, TV_ESTIMATE_SCHEMA, ["ticker"], base.parquet_root() / "tradingview" / "estimates"
+                                      / f"date={p['as_of']}" / "part-0.parquet")
+        except Exception as exc:  # noqa: BLE001 - as in ``_estimates``
+            ctx.notes.append(f"tradingview estimates of {p['as_of']} not written: {type(exc).__name__}")
 
     def build(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict[str, int]:
         stage.create(con, "stg_tv_float", TV_SCHEMA, _partitions("tradingview", "float"))
