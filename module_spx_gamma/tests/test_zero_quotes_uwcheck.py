@@ -99,3 +99,12 @@ def test_a_naive_fetch_time_is_not_trusted():
     from datetime import datetime
     from revenuechaser.module_spx_gamma.charm_pin import _expired_by
     assert _expired_by("2026-11-04", datetime(2026, 11, 5, 12, 0)) is False
+
+
+def test_a_half_days_own_expiry_has_settled_at_1300():
+    """#2867: 24 Dec 2026 closed at 13:00 New York (18:00 UTC), 23 Dec at 16:00 (21:00 UTC)."""
+    from datetime import datetime, timezone
+    from revenuechaser.module_spx_gamma.charm_pin import _expired_by
+    for day, close in ((24, 18), (23, 21)):
+        assert _expired_by(f"2026-12-{day}", datetime(2026, 12, day, close - 1, 59, tzinfo=timezone.utc)) is False
+        assert _expired_by(f"2026-12-{day}", datetime(2026, 12, day, close, 0, tzinfo=timezone.utc)) is True
