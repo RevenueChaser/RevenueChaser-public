@@ -12,6 +12,7 @@ from __future__ import annotations
 import html as _html
 from datetime import datetime, timezone
 
+from revenuechaser.core.calendar import AMS
 from revenuechaser.core.html_safe import fill, script_json
 from revenuechaser.module_comovement import config as comov_config
 from revenuechaser.module_sec_13f.v2_split import fnv1a32
@@ -77,8 +78,10 @@ input[type=text]{flex:1;min-width:200px}
 def _friendly(as_of: str) -> str:
     try:
         dt = datetime.fromisoformat(str(as_of).replace("Z", "+00:00"))
-        # A run's time, not a market close (#391 R4): the weekly run lands on a Sunday night.
-        return (dt.astimezone(timezone.utc) if dt.tzinfo else dt).strftime("%A, %B %d, %Y %H:%M UTC")
+        # A run's time, not a market close (#391 R4), on the clock and in the words of v2's other times (#3452).
+        # The engine writes UTC, so a time without its zone is one too.
+        dt = (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).astimezone(AMS)
+        return f"{dt.day} {dt:%b %Y %H:%M} Amsterdam"
     except (ValueError, TypeError):
         return str(as_of or "")
 
@@ -97,19 +100,19 @@ def summary_tiles(payload: dict) -> list[dict]:
         return [f"{n:,} {words}"] if n else []
 
     return [
-        {"key": "profiled", "value": str(payload.get("n") or 0), "label": "Profiled", "lines": [
+        {"key": "profiled", "value": f"{payload.get('n') or 0:,}", "label": "Profiled", "lines": [
             "business profiles",
             *counted(len(payload.get("no_parties") or []), "name no customer, supplier or competitor")]},
         # The names without filing text are not pending (#388 D4): they wait for a 10-K text, not for the next run.
         # Nor are the ones whose Item 1 came out under the splitter's own floor (#313): too short to profile from.
         # A shell company is neither profiled nor pending (#400); the banner names it apart (#2264 BD-P8-F4).
-        {"key": "pending", "value": str(payload.get("pending") or 0), "label": "Pending", "lines": [
+        {"key": "pending", "value": f"{payload.get('pending') or 0:,}", "label": "Pending", "lines": [
             "no SEC service read yet",
             *counted(payload.get("no_text") or 0, "without filing text"),
             *counted(payload.get("short_text") or 0, "with too short a filing text"),
             *counted(payload.get("shell") or 0, "shell companies"),
             *counted(payload.get("no_cik") or 0, "without a company record")]},
-        {"key": "universe", "value": str(payload.get("universe_total") or 0), "label": "Universe",
+        {"key": "universe", "value": f"{payload.get('universe_total') or 0:,}", "label": "Universe",
          "lines": ["operating companies, no market-cap floor"]},
         {"key": "pairs", "value": f"{shown:,}", "label": "Peer pairs",
          "lines": [f"top {config.TOP_PEERS} per company of {compared:,} compared · {method}"]},
@@ -250,7 +253,7 @@ def help_body(payload: dict) -> str:
     return ("Each company's profile is the SEC reading service's answer for its latest 10-K, 20-F or 40-F: what it "
             "sells, to whom, its customers and suppliers, its value-chain role. Relatedness measures "
             "<b>similar business</b>, not co-movement (see Co-movement) or trading links "
-            f"(see Value Chain). {n} companies · model <b>{model}</b>. This board calls no model itself. Its "
+            f"(see Value Chain). {n:,} companies · model <b>{model}</b>. This board calls no model itself. Its "
             "<b>Fetch</b> has no button: it is the <b>weekly Sunday run</b>, which rescores every pair "
             "from the service's newest answers; <b>Refresh</b> rebuilds the board from "
             f"the stored profiles and scores with no network call. A pair's score is {config.W_DO:g} × how alike the "

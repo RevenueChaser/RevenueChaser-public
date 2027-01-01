@@ -313,10 +313,11 @@ def stored_chain(ticker: str, session: str | None = None) -> tuple[str | None, l
     return day, uw_chain.map_rows(rows), spot, _iso_time(fetched)
 
 
-#: ``option_quote`` sources and their banner text (#2012). The ThetaData spot is the stored 16:00 close (measured
-#: 17 Dec 2026: 177 of 177 names of the 15 Dec session equal ``price_bars_daily.close``).
-QUOTE_TEXT = {"alpaca": "Alpaca indicative quotes; spot is the 16:00 close",
-              "thetadata": "ThetaData quotes at the close cutoff; spot is the 16:00 close"}
+#: ``option_quote`` sources and their banner text (#2012), ``{close}`` the session's close (``uw_chain.close_ny``).
+#: The ThetaData spot is the stored close (measured 17 Dec 2026: 177 of 177 names of the 15 Dec session equal
+#: ``price_bars_daily.close``).
+QUOTE_TEXT = {"alpaca": "Alpaca indicative quotes; spot is the {close} close",
+              "thetadata": "ThetaData quotes at the close cutoff; spot is the {close} close"}
 QUOTE_SOURCES = tuple(QUOTE_TEXT)
 
 
@@ -332,9 +333,10 @@ def _source_meta(contracts: list[dict]) -> dict:
     oi_date = max(oi_dates) if oi_dates else None
     no_oi = sum(1 for c in contracts if c.get("open_interest") is None)
     no_oi_share = round(no_oi / len(contracts), 4) if contracts else None
-    parts = [QUOTE_TEXT[source]]
-    if cutoff_ny == "16:15":
-        parts.append("option quotes to 16:15")
+    close = uw_chain.close_ny(cut_dt.astimezone(calendar.NY).date() if cut_dt is not None else None)
+    parts = [QUOTE_TEXT[source].format(close=close)]
+    if cutoff_ny and cutoff_ny > close:         # an ETF's options trade 15 minutes longer
+        parts.append(f"option quotes to {cutoff_ny}")
     if oi_date:
         parts.append(f"OI as of {oi_date}")
     if no_oi_share is not None:

@@ -31,6 +31,7 @@ the stored price bars, not from this module.
 from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta, timezone
+from functools import lru_cache
 from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
@@ -276,6 +277,16 @@ def market_close(d: date) -> datetime:
     if d.year not in EARLY_CLOSES:
         raise ValueError(f"the NYSE half-day table does not cover {d.year}; it runs {min(EARLY_CLOSES)}-{max(EARLY_CLOSES)}")
     return datetime.combine(d, EARLY_CLOSE if d in EARLY_CLOSES[d.year] else SESSION_CLOSE, tzinfo=NY)
+
+
+@lru_cache(maxsize=4096)
+def day_close(d: date) -> datetime:
+    """:func:`market_close`, and 16:00 New York where that one raises: a weekend or holiday, a year without a half-day
+    table. For arithmetic that needs a close for any date, such as the time left to an option's expiry (#2867)."""
+    try:
+        return market_close(d)
+    except ValueError:
+        return datetime.combine(d, SESSION_CLOSE, tzinfo=NY)
 
 
 def latest_complete_session(now: datetime | None = None) -> date:

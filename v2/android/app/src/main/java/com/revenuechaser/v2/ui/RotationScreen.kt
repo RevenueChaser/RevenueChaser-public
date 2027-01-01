@@ -46,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -57,6 +58,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -383,7 +385,7 @@ internal fun RotMap(paths: List<RotPath>, focus: String?, trail: Boolean, label:
         ) {
             val f = frame()
             grid(f, side, c, ink)
-            clipRect(px(PAD), px(PAD), px(f.far), px(f.far)) { paths.sortedBy { it.ticker == chosen }.forEach { trace(it, f, c, ink, on = it.ticker == chosen, dim = chosen != null && it.ticker != chosen, trail = trail) } }
+            clipRect(px(PAD), px(PAD), px(f.far), px(f.far)) { paths.sortedBy { it.ticker == chosen }.forEach { trace(it, f, c, ink, on = it.ticker == chosen, dim = chosen != null && it.ticker != chosen, trail = trail) }; names(paths, f, c, ink, chosen, trail) }
         }
     }
 }
@@ -441,9 +443,35 @@ private fun DrawScope.trace(p: RotPath, f: RotFrame, c: RcColors, ink: TextMeasu
     drawCircle(tone.copy(alpha = faint), (if (on) 8 else 6).dp.toPx(), place(head))
     drawCircle(c.card.copy(alpha = faint), (if (on) 8 else 6).dp.toPx(), place(head), style = Stroke(1.5.dp.toPx()))
     if (p.differs.isNotEmpty()) drawCircle(c.fg.copy(alpha = faint), (if (on) 12 else 10).dp.toPx(), place(head), style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.dp.toPx()))))
-    // Near the right edge the name stands on the other side of its dot.
-    val left = head.first > f.far - (if (p.label.length > 6) 110 else 46)
-    word(ink, p.label, head.first + if (left) -10 else 10, head.second, c.bright.copy(alpha = faint), 11, bold = true, end = left)
+}
+/** The names beside the newest dots: right of the dot, else at the first free side. A name with no free side is left out (the picked one
+ * never): the live map of 31 Dec 2026 had seven names on top of each other. A tap or a zoom tells it. */
+private fun DrawScope.names(paths: List<RotPath>, f: RotFrame, c: RcColors, ink: TextMeasurer, chosen: String?, trail: Boolean) {
+    val field = Rect(px(f.pad), px(f.pad), px(f.far), px(f.far))
+    val heads = paths.mapNotNull { p -> p.points.lastOrNull { it != null }?.let { p to Offset(px(f.x(it.ratio)), px(f.y(it.momentum))) } }.filter { field.contains(it.second) }
+    val taken = heads.map { Rect(it.second, 6.dp.toPx()) }.toMutableList()
+    // The trail's arrow stands 13 dp before its dot; no name lies over it.
+    if (trail) heads.forEach { (p, at) ->
+        val before = p.points.filterNotNull().dropLast(1).lastOrNull() ?: return@forEach
+        val turn = atan2(at.y - px(f.y(before.momentum)), at.x - px(f.x(before.ratio)))
+        taken += Rect(Offset(at.x + 13.dp.toPx() * cos(turn), at.y + 13.dp.toPx() * sin(turn)), 4.dp.toPx())
+    }
+    heads.sortedByDescending { it.first.ticker == chosen }.forEach { (p, at) ->
+        val faint = if (chosen == null || p.ticker == chosen) 1f else 0.15f
+        val said = ink.measure(p.label, TextStyle(color = c.bright.copy(alpha = faint), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, fontFamily = Tabular.fontFamily))
+        val (w, h) = said.size.width.toFloat() to said.size.height.toFloat()
+        val far = 10.dp.toPx()
+        val spots = rotSides(at.x, at.y, w, h, far).map { (x, y) -> Rect(Offset(x, y), Size(w, h)) }
+        val spot = spots.firstOrNull { s -> field.contains(s.topLeft) && field.contains(s.bottomRight) && taken.none(s::overlaps) } ?: spots[0].takeIf { p.ticker == chosen } ?: return@forEach
+        taken += spot
+        drawText(said, topLeft = spot.topLeft)
+    }
+}
+/** Where a [w] by [h] name may stand round its dot, best first: right, left, above, below, then the corners. */
+private fun rotSides(x: Float, y: Float, w: Float, h: Float, far: Float): List<Pair<Float, Float>> {
+    val (right, left, middle) = Triple(x + far, x - far - w, x - w / 2)
+    val (up, down, level) = Triple(y - far * 0.8f - h, y + far * 0.8f, y - h / 2)
+    return listOf(right to level, left to level, middle to up, middle to down, right to up + h / 2, right to down - h / 2, left to up + h / 2, left to down - h / 2)
 }
 private fun DrawScope.arrow(from: Triple<Double, Double, Int>, to: Triple<Double, Double, Int>, color: Color) {
     val turn = atan2(to.second - from.second, to.first - from.first)
@@ -651,10 +679,20 @@ private fun HeatTiles(v: RotHeatView, picked: String?, onPick: (String) -> Unit,
 @Composable
 private fun Tile(at: RotBox, name: String, move: String, say: String, color: Color, on: Boolean, wide: Boolean, onPress: () -> Unit) {
     val c = LocalRc.current
-    val size = if (wide) 12.0 else (min(at.w, at.h) / 4.2).coerceIn(10.0, 24.0)
+    // A sector's name is never broken inside a word ("Energ/y"): the letters go down to 9 until it stands whole on one line or two, and past that it is cut on one.
+    val ink = rememberTextMeasurer()
+    val near = LocalDensity.current
+    val fits = remember(name, at, wide, ink, near) {
+        val room = with(near) { (at.w - 5).dp.toPx() }
+        listOf(12, 11, 10, 9).firstOrNull { s ->
+            fun whole(text: String) = ink.measure(text, TextStyle(fontSize = s.sp, fontWeight = FontWeight.SemiBold, fontFamily = Tabular.fontFamily)).size.width <= room
+            !wide || whole(name) || (at.h >= (2.3 * s + 12) * near.fontScale + 3 && name.split(' ').all(::whole))
+        }
+    }
+    val size = if (wide) (fits ?: 9).toDouble() else (min(at.w, at.h) / 4.2).coerceIn(10.0, 24.0)
     Box(Modifier.boxed(at).padding(0.5.dp).background(if (on) c.accent else c.card).padding(if (on) 1.5.dp else 0.dp).background(color).clickable(onClick = onPress).clearAndSetSemantics { contentDescription = say; role = Role.Button }, contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(1.dp)) {
-            if (at.w >= 34 && at.h >= 22) Text(name, color = c.bright, fontSize = size.sp, lineHeight = (size * 1.15).sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = if (wide && at.h >= 52) 2 else 1, overflow = TextOverflow.Ellipsis)
+            if (at.w >= 34 && at.h >= 22) Text(name, color = c.bright, fontSize = size.sp, lineHeight = (size * 1.15).sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = if (wide && fits != null) 2 else 1, overflow = TextOverflow.Ellipsis)
             if (at.w >= 44 && at.h >= 38) Text(move, color = c.bright, fontSize = maxOf(10.0, size * 0.62).sp, lineHeight = maxOf(12.0, size * 0.75).sp, style = Tabular, maxLines = 1)
         }
     }

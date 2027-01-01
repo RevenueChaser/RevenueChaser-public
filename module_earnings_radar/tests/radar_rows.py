@@ -76,7 +76,7 @@ def cards() -> list[TradeCard]:
     gex = {"gex_put_wall": "$38.00", "gex_gamma_magnet": "$41.00", "gex_gamma_flip": "$40.10", "gex_call_wall": "$45.00"}
     return [
         card("ZQAA", "Aster Forge", "AM", bias_label="BULLISH_LEAN", direction_score=34.0, volatility_edge_score=55.0, confidence_score=62.0,
-             final_action="OPTIONS_BULL", trade_read_reason="Direction +34 with an options edge", rule_audit=full, agh_points=8, agh_accel=True,
+             final_action="OPTIONS_BULL", trade_read_reason="Direction +34 on 62% coverage", rule_audit=full, agh_points=8, agh_accel=True,
              agh_owners="Accumulating", liquidity_label="Excellent", rotation_quadrant="LEADING", rotation_basis="funds", edge_ratio=1.27,
              edge_median_realized=8.1, earn_m4_pct="+18%", earn_m3_pct="-6%", earn_m2_pct="+31%", earn_m1_pct="+4%",
              beat_history=beats(480.0, 5.2, 3.1, -125.0, 0.4, 6.0, None, 2.0, unfiled=2), since_er_chart=since(12.4),

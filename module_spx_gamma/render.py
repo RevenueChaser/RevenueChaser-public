@@ -10,6 +10,7 @@ from revenuechaser.core.reporting_common import (THEME_CSS, THEME_JS, help_html,
 
 from . import expected_move
 from .close_check import close_card
+from .engines.iron_butterfly import SIGNAL_LABELS
 from .brier import scorecard, target_day
 from .snapshot import HISTORY_ORIGIN
 from .flow_signals import evaluate_flow_signal
@@ -284,7 +285,7 @@ def data_quality_notice(snapshot: dict, data_root=None) -> str | None:
     if not_stored:
         parts.append("Not stored (no live fallback): " + "; ".join(not_stored) + ".")
     if snapshot.get("zero_dte_settled"):
-        # #452: the Fetch ran after the as-of day's 16:00 New York close, so its 0DTE had settled. Every panel that
+        # #452: the Fetch ran after the as-of day's New York close, so its 0DTE had settled. Every panel that
         # would have read that expiry reads n/a instead, and this line says why rather than leaving blanks.
         parts.append(f"The {snapshot.get('asof_date')} 0DTE had settled when the Fetch ran, so every panel "
                      f"reads the live expiries only: a 0DTE cell is n/a rather than a settled series' number.")
@@ -648,6 +649,7 @@ def build_context(snapshot: dict, prev_snapshot: dict | None = None, data_root=N
         "store_labels": store_labels(snapshot),
         "builder_line": builder_line(snapshot),
         "iron_butterfly": snapshot.get("iron_butterfly"),
+        "iron_butterfly_signal": SIGNAL_LABELS.get(((snapshot.get("iron_butterfly") or {}).get("signal") or {}).get("signal"), "N/A"),
         "iron_butterfly_na": snapshot.get("iron_butterfly_na"),
         # ── v3 external panels ──
         "max_pain": _max_pain_rows(snapshot),
@@ -860,6 +862,8 @@ def glance(snapshot: dict, historical: dict) -> dict:
                else f"{iv:.1%}" if iv is not None else "n/a")
     rank = ivr.get("iv_rank_1y")
     rank_note = ("" if rank is None or historical.get("iv_rank") else f"IV rank {rank:,.1f}")
+    if rv.get("iv30_date") not in (None, snapshot.get("asof_date")) and not historical.get("realized_vol"):
+        rank_note = " · ".join(filter(None, (f"quoted {rv['iv30_date']}", rank_note)))    # not the page's own day (#3150)
     if st.get("points") is not None and not historical.get("straddle"):
         st_cell, st_note = f"±{st['points']:,.1f}", f"{st.get('expiry', '')} at {st.get('strike', 0):,.0f}"
     else:

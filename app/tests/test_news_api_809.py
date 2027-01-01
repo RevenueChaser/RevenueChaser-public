@@ -138,6 +138,10 @@ def test_the_headlines_route_keeps_its_poll_and_refuses_a_bad_window(client, see
     assert client.get("/api/news/headlines?since=x").status_code == 400
     assert client.get(f"/api/news/headlines?from={NOW}&to={NOW - HOUR}").status_code == 400
     assert client.get(f"/api/news/headlines?from=0&to={NOW}").status_code == 400, "a window of years is refused"
+    window = f"from={NOW - HOUR}&to={NOW}"
+    for bad in ("nan", "inf", "-inf"):          # #3150: every range check is false for nan
+        for query in (f"from={bad}&to={NOW}", f"from={NOW - HOUR}&to={bad}", f"{window}&around={bad}", f"since={bad}"):
+            assert client.get(f"/api/news/headlines?{query}").status_code == 400, query
     assert client.get(f"/api/news/headlines?from={NOW - HOUR}&to={NOW}&ticker=NOT%20A%20TICKER").status_code == 400
 
 
