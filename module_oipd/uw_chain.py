@@ -133,6 +133,14 @@ def map_quote_rows(rows: list[dict]) -> list[dict]:
     return out
 
 
+def close_ny(asof) -> str:
+    """When the market closed on ``asof``, New York time: ``"16:00"``, ``"13:00"`` on a half day (#2867)."""
+    try:
+        return f"{calendar.day_close(_date.fromisoformat(str(asof)[:10])):%H:%M}"
+    except ValueError:
+        return "16:00"
+
+
 def filter_session_quotes(contracts: list[dict], asof: str) -> list[dict]:
     """Keep ``option_quote`` contracts stamped on ``asof``'s New York day up to the end of their ``quote_cutoff``
     second (16:00:00.999 for a 16:00:00 cutoff); missing or unparseable ``quote_at`` (or ``quote_cutoff``) is

@@ -371,13 +371,15 @@ class Ingest:
                 if self.options_fault_at is not None and now - self.options_fault_at > SETTLE_S:
                     self.options_fault_at = None
             elif kind == "late":
-                self.flow.late_price.update(ev[2])
+                self.flow.index_price(ev[2])
             elif kind == "late_error":
-                _, _sym, code, text = ev
+                _, sym, code, text = ev
                 if code == COMPETING:
                     self._error(None, code, text, now)
-                elif code not in (DELAYED, PART_MISSING, *NOTICE_CODES):
-                    self.flow.refuse_index(f"{code} {text}", now)      # ``index`` gives the line back at the next step
+                elif sym == self.late and code not in (DELAYED, PART_MISSING, *NOTICE_CODES):
+                    self.source.unsubscribe_late(sym)      # now: at a late next step ``index`` may already ask again
+                    self.late = None
+                    self.flow.refuse_index(f"{code} {text}", now)
             elif kind == "option_error":
                 _, con_id, code, text = ev
                 if code == COMPETING:
