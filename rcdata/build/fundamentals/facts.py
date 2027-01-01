@@ -1811,7 +1811,8 @@ def _with_the_large_line(terms: list[dict], out: dict[str, dict], index: _Index)
     payments with the interest in it (Willis Towers Watson).
     Beside a noncurrent line a larger long-term credit line is added; near it, it can be the same loan (Winmark), and
     beside a whole line it must be ``WHOLE_DEBT_TIMES`` as large (Simpson's whole has it). Neither may bring the debt
-    above all the filer owes. Measured on 4,914 filers, 31 Dec 2026: the numbers stand in the issue."""
+    above all the filer owes, nor a credit line above what it owes beyond the year. Measured on
+    4,914 filers, 1 Jan 2027: the numbers stand in the issue."""
     total, end = sum(r["value"] for r in terms), max(r["period_end"] for r in terms)
     if total < 0 or _tagged(index, "Deposits", end.isoformat()):
         return terms                       # a bank: ``_bank_borrowings`` and ``_not_a_part``
@@ -1848,9 +1849,13 @@ def _with_the_large_line(terms: list[dict], out: dict[str, dict], index: _Index)
                 and not _is_discount(gap, total, None if fields & CURRENT_LINES else now, named, amount)
                 and not _payments_with_interest(whole["value"], now, amount)):
             terms, total = lines, sum(r["value"] for r in lines)
-    times = WHOLE_DEBT_TIMES if terms[0]["field"] == "lt_debt_total" else PART_OF_DEBT
+    times, later = WHOLE_DEBT_TIMES if terms[0]["field"] == "lt_debt_total" else PART_OF_DEBT, amount("LiabilitiesNoncurrent")
+    # A long-term line above all that is owed beyond the year is the limit, not the loan (Applied Materials 2010: 1 bn). A
+    # later report may have moved the loan to the current ones: the smaller figure counts (Optical Cable 2023).
+    soon = (row := tagged("LiabilitiesCurrent")) and min(row["value"], row.get("first_value") or row["value"])
+    room = max(later, most - soon if soon else 0) or most
     if credit and min(credit["value"], credit.get("first_value") or credit["value"]) > times * total and (
-            total + credit["value"] <= most):
+            total + credit["value"] <= most and credit["value"] <= room * (1 + CLOSES)):
         return [*terms, {**credit, "field": "LongTermLineOfCredit"}]       # not a fallback total (``_year_end_debt``)
     return terms
 

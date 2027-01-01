@@ -41,6 +41,16 @@ def test_a_larger_credit_line_stands_beside_a_small_note():
     assert _debt(**owes, LongTermNotesPayable=3_489, LongTermLineOfCredit=250_000) == 3_489
 
 
+def test_a_credit_line_above_what_is_owed_beyond_the_year_is_the_limit():
+    # Applied Materials 2010: 1 bn that it may borrow, and 519 m owed beyond the year.
+    sheet = {"Assets": 10_943_000, "Liabilities": 3_407_000, "LiabilitiesCurrent": 2_888_000, "LongTermDebtNoncurrent": 204_000}
+    assert _debt(**sheet, LongTermLineOfCredit=1_000_000) == 204_000
+    assert _debt(**sheet, LongTermLineOfCredit=300_000) == 504_000
+    # Autoliv 2011 tags the noncurrent liabilities themselves.
+    sheet = {"Assets": 6_117_300, "Liabilities": 2_783_900, "LiabilitiesNoncurrent": 682_400, "LongTermDebtNoncurrent": 364_000}
+    assert (_debt(**sheet, LongTermLineOfCredit=1_400_000), _debt(**sheet, LongTermLineOfCredit=500_000)) == (364_000, 864_000)
+
+
 def test_the_whole_debt_answers_where_the_line_it_has_more_is_on_the_sheet():
     # Absci 2022: the note due within the year is tagged beside the noncurrent one, and the whole is the two of them.
     assert _debt(LongTermNotesPayable=7_984, NotesPayableCurrent=2_946, LongTermDebt=10_930) == 10_930
