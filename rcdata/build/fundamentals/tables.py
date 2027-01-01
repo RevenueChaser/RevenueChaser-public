@@ -584,15 +584,18 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     **The 8-K item 2.02 release day is the truth for a past quarter**: its event day (``filing_item.report_date``),
     not its filing day, which lags it in 18 % of the 155k item 2.02 rows. Per Compustat quarter (``wrds/fundq``):
     the 2.02 release within ``SEC_REPORT_DAYS`` after the quarter's end that lies nearest Compustat's ``rdq`` is served
-    as ``sec/filings``. With no usable ``rdq`` it is the first release; but one within ``EARLY_DAYS`` after the
-    quarter's end gives way to the first within ``REPORT_FILING_DAYS`` before the quarter's own 10-Q or 10-K, however
-    late that was filed, unless Compustat dates another quarter there (a day off counts; #3080), or the next quarter
-    has ended by then and no later release came by its own report: the release is then that quarter's (PIII, 14 Oct
-    2022). That later release may be the one of the quarter after next: asking for one more changed 1 of 307,838 days,
-    and wrongly (Barnes & Noble Education filed two late 10-Qs with one release on 20 Jan 2026). A release so given to a
-    late quarter dates no other, the earlier quarter first (#3210). With no such release, ``rdq`` is served as
-    ``wrds/fundq``, unless it is more than ``SEC_REPORT_DAYS`` after the quarter's end (then it is the 10-K's day, not
-    the release's, and the quarter is left to the fills below). Where the release and ``rdq`` name the same day
+    as ``sec/filings``; one on the ``rdq`` of another quarter (a day off counts, however late it is) is that quarter's
+    and does not date this one, unless its own ``rdq`` is there too (#3418: a year's results in April, then a 10-Q
+    without a release). Where that one is the nearest, ``rdq`` is served, not a release further off.
+    With no usable ``rdq`` it is the first release; but one within ``EARLY_DAYS`` after the quarter's end gives way to
+    the first within ``REPORT_FILING_DAYS`` before the quarter's own 10-Q or 10-K, however late that was filed, unless
+    Compustat dates another quarter there (a day off counts; #3080), or the next quarter has ended by then and no
+    later release came by its own report: the release is then that quarter's (PIII, 14 Oct 2022). That later release
+    may be the one of the quarter after next: asking for one more changed 1 of 307,838 days, and wrongly (Barnes &
+    Noble Education filed two late 10-Qs with one release on 20 Jan 2026). A release so given to a late quarter dates
+    no other, the earlier quarter first (#3210). With no such release, ``rdq`` is served as ``wrds/fundq``, unless it
+    is more than ``SEC_REPORT_DAYS`` after the quarter's end (then it is the 10-K's day, not the release's, and the
+    quarter is left to the fills below). Where the release and ``rdq`` name the same day
     the row stays Compustat's (94 % of pairs).
 
     Two Compustat companies of one CIK that hold the same quarter: the earlier usable ``rdq`` is kept (the day the
@@ -614,7 +617,8 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
         q AS (
             SELECT c.cik, s.datadate AS period_end, s.gvkey, s.source_as_of, s.fetched_at, s.run_id,
                    s.fyearq AS fiscal_year, s.fqtr AS fiscal_quarter,
-                   CASE WHEN s.rdq <= s.datadate + INTERVAL {SEC_REPORT_DAYS} DAY THEN s.rdq END AS rdq
+                   CASE WHEN s.rdq <= s.datadate + INTERVAL {SEC_REPORT_DAYS} DAY THEN s.rdq END AS rdq,
+                   s.rdq AS stated      -- however late
             FROM {wrds_fund.FUNDQ.staging} s JOIN {wrds_fund._links()} c ON c.gvkey = s.gvkey
             WHERE s.datadate IS NOT NULL
             QUALIFY row_number() OVER (PARTITION BY c.cik, s.datadate ORDER BY rdq NULLS LAST, s.gvkey) = 1),
@@ -635,18 +639,25 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
                           AND e.day <= o.period_end + INTERVAL {EARLY_DAYS} DAY)
               AND (o.next_end IS NULL OR k.day <= o.next_end    -- past it, only when the next quarter has its own
                    OR EXISTS (SELECT 1 FROM k n WHERE n.cik = o.cik AND n.day > k.day AND n.day <= o.next_filed))),
+        dated AS (      -- the quarters Compustat dates on a release's day, a day off counts
+            SELECT k.cik, k.day, q.period_end FROM k JOIN q ON q.cik = k.cik
+                   AND q.stated BETWEEN k.day - INTERVAL 1 DAY AND k.day + INTERVAL 1 DAY),
         near AS (   -- an inner join: DuckDB hashes no left join that carries an OR, and compares every pair of rows
-            SELECT q.cik, q.period_end, k.day, k.source_as_of AS k_as_of, k.fetched_at AS k_fetched, k.run_id AS k_run
+            SELECT q.cik, q.period_end, k.day, k.source_as_of AS k_as_of, k.fetched_at AS k_fetched, k.run_id AS k_run,
+                   -- another quarter's report, unless Compustat dates this one there too (#3418)
+                   NOT coalesce(abs(date_diff('day', q.stated, k.day)) <= 1, false) AND EXISTS (
+                       SELECT 1 FROM dated d WHERE d.cik = q.cik AND d.day = k.day
+                       AND abs(date_diff('day', d.period_end, q.period_end)) > {wrds_fund.PERIOD_DAYS}) AS others
             FROM qn q JOIN (SELECT k.*, b.period_end AS reports FROM k LEFT JOIN
                            (SELECT cik, day, min(period_end) AS period_end FROM beside GROUP BY ALL) b USING (cik, day)) k
                  ON k.cik = q.cik AND k.day > q.period_end
                     AND (k.reports = q.period_end     -- a release that dates another late quarter is not this one's (#3210)
                          OR k.reports IS NULL AND k.day <= q.period_end + INTERVAL {SEC_REPORT_DAYS} DAY
                             AND (q.next_end IS NULL OR k.day <= q.next_end))     -- else a later quarter owns it
-            QUALIFY row_number() OVER (PARTITION BY q.cik, q.period_end
-                                       ORDER BY coalesce(k.reports = q.period_end, false) DESC,
-                                                abs(date_diff('day', coalesce(q.rdq, q.period_end::DATE), k.day)),
-                                                k.day) = 1),
+            QUALIFY NOT others AND row_number() OVER (     -- the nearest is another quarter's: ``rdq`` if there is one
+                PARTITION BY q.cik, q.period_end
+                ORDER BY others AND q.rdq IS NULL, coalesce(k.reports = q.period_end, false) DESC,
+                         abs(date_diff('day', coalesce(q.rdq, q.period_end::DATE), k.day)), k.day) = 1),
         r AS (SELECT * FROM q LEFT JOIN near USING (cik, period_end)),
         we AS (
             SELECT cik, period_end, coalesce(day, rdq) AS report_date,
