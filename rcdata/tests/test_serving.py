@@ -437,6 +437,145 @@ def test_a_shrink_under_the_limit_swaps_in_and_leaves_a_build_issue():
     assert ops.open_issues("market")[0] == 1
 
 
+# ---- a drop a pull request means (#3510) -------------------------------------------------------------------------
+
+def _plan(monkeypatch, *entries: tuple) -> None:
+    """``PLANNED_SHRINKS`` holding ``entries``: (kind, table, version, low, high)."""
+    plan = getattr(serving, "PlannedShrink", lambda *fields: fields)
+    monkeypatch.setattr(serving, "PLANNED_SHRINKS", tuple(plan(*e) for e in entries), raising=False)
+
+
+def _rows(table: str = "t") -> int:
+    with serving.open_read("market") as con:
+        return con.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+
+
+V = serving.SERVING_SCHEMA_VERSION["market"]
+
+
+@pytest.mark.parametrize("rows", [4, 5, 6])
+def test_3510_a_planned_shrink_goes_live_inside_its_range(monkeypatch, rows):
+    """1 Jan 2027: ``fund_debt_holding`` fell from 55,619 to 42,531 rows as its pull request meant it to, and the
+    refused swap left the store on old data until avo was asked."""
+    _build_t(10)
+    _plan(monkeypatch, ("market", "t", V, 4, 6))
+    _build_t(rows)
+    assert _rows() == rows
+
+
+@pytest.mark.parametrize("rows", [0, 3, 7])
+def test_3510_outside_its_range_a_planned_shrink_is_refused(monkeypatch, rows):
+    _build_t(10)
+    before = _sha(serving.live_path("market"))
+    _plan(monkeypatch, ("market", "t", V, 4, 6))
+    with pytest.raises(serving.SwapRefused, match="shrinks|empties"):
+        _build_t(rows)
+    assert _sha(serving.live_path("market")) == before and _leftovers() == []
+
+
+def test_3510_an_entry_never_lets_a_table_empty(monkeypatch):
+    _build_t(10)
+    _plan(monkeypatch, ("market", "t", V, 0, 6))
+    with pytest.raises(serving.SwapRefused, match="empties"):
+        _build_t(0)
+
+
+@pytest.mark.parametrize("grow_base", ["fresh", "live"])
+def test_3510_a_planned_shrink_passes_once(monkeypatch, grow_base):
+    """The table grows again after the drop, on a whole build or on a copy of the live file; the next loss of the
+    same rows is not the planned one any more."""
+    _build_t(10)
+    _plan(monkeypatch, ("market", "t", V, 4, 6))
+    _build_t(5)
+    with serving.build("market", base=grow_base) as b:
+        b.con.execute("CREATE OR REPLACE TABLE t AS SELECT range AS i FROM range(9)")
+        b.swap({"t": 9})
+    with pytest.raises(serving.SwapRefused, match="shrinks from 9 to 5"):
+        _build_t(5)
+    assert _rows() == 9
+
+
+def test_3510_a_build_before_the_drop_does_not_use_the_entry_up(monkeypatch):
+    """A nightly build can come between the deploy and the repaired Parquet."""
+    _build_t(10)
+    _plan(monkeypatch, ("market", "t", V, 4, 6))
+    _build_t(10)
+    _build_t(5)
+    assert _rows() == 5
+
+
+def test_3510_after_the_way_back_to_the_file_before_the_entry_is_open_again(monkeypatch):
+    _build_t(10)
+    _plan(monkeypatch, ("market", "t", V, 4, 6))
+    _build_t(5)
+    os.replace(serving.prev_path("market"), serving.live_path("market"))
+    _build_t(5)
+    assert _rows() == 5
+
+
+def test_3510_a_second_planned_shrink_of_the_same_table_has_its_own_entry(monkeypatch):
+    _build_t(20)
+    _plan(monkeypatch, ("market", "t", V, 9, 11))
+    _build_t(10)
+    _plan(monkeypatch, ("market", "t", V, 9, 11), ("market", "t", V, 4, 6))
+    _build_t(5)
+    assert _rows() == 5
+
+
+@pytest.mark.parametrize("entry", [("market", "u", V, 4, 6), ("spine", "t", V, 4, 6)])
+def test_3510_the_entry_of_another_table_or_store_does_not_cover_this_one(monkeypatch, entry):
+    _build_t(10)
+    _plan(monkeypatch, entry)
+    with pytest.raises(serving.SwapRefused, match="t shrinks"):
+        _build_t(5)
+
+
+def test_3510_another_table_of_the_same_build_keeps_the_guard(monkeypatch):
+    def both(t: int, u: int) -> None:
+        with serving.build("market") as b:
+            b.con.execute(f"CREATE TABLE t AS SELECT range AS i FROM range({t})")
+            b.con.execute(f"CREATE TABLE u AS SELECT range AS i FROM range({u})")
+            b.swap({"t": t, "u": u})
+    both(10, 10)
+    _plan(monkeypatch, ("market", "t", V, 4, 6))
+    with pytest.raises(serving.SwapRefused, match="u shrinks"):
+        both(5, 5)
+    both(5, 10)
+    assert (_rows("t"), _rows("u")) == (5, 10)
+
+
+def test_3510_an_entry_waits_for_a_build_that_skips_over_its_version(monkeypatch):
+    """Two bumps can go live in one round: the live file is at V, the entry at V + 1, the code at V + 2."""
+    _build_t(10)
+    monkeypatch.setitem(serving.SERVING_SCHEMA_VERSION, "market", V + 2)
+    _plan(monkeypatch, ("market", "t", V + 1, 4, 6))
+    _build_t(5)
+    assert _rows() == 5
+
+
+@pytest.mark.parametrize("version", [V - 1, V + 1])
+def test_3510_an_entry_the_live_file_has_passed_or_the_code_has_not_reached_is_refused(monkeypatch, version):
+    _build_t(10)
+    _plan(monkeypatch, ("market", "t", version, 4, 6))
+    with pytest.raises(serving.SwapRefused, match="shrinks"):
+        _build_t(5)
+
+
+def test_3510_a_live_file_without_a_readable_version_opens_no_entry(monkeypatch):
+    _build_t(10)
+    with duckdb.connect(str(serving.live_path("market"))) as con:
+        con.execute(f"DELETE FROM {serving.VERSION_TABLE}")
+    _plan(monkeypatch, ("market", "t", V, 4, 6))
+    with pytest.raises(serving.SwapRefused, match="shrinks"):
+        _build_t(5)
+
+
+def test_3510_each_entry_in_code_can_be_met():
+    for kind, table, version, low, high in serving.PLANNED_SHRINKS:
+        assert version <= serving.SERVING_SCHEMA_VERSION[kind], f"{table}: no build reaches version {version}"
+        assert 1 <= low <= high, f"{table}: {low} to {high} is no range"
+
+
 def _build_window(days: list[str], rows_per: int = 10, **swap_kw) -> None:
     """A windowed table (``option_eod``'s shape) holding ``rows_per`` rows on each of ``days``, its window
     declared from the days it found, as ``options/tables._windowed`` declares it from the partitions it found."""
