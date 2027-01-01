@@ -1844,7 +1844,7 @@ close more than 1 bp and half a cent from Alpaca's close of the session; key sec
 `dividend_not_applied` (one that went ex on or before its security's first served bar adjusts no served bar:
 counted in the build note, not named; review D6 of #420; or an Alpaca cash dividend dated twice whose close does not
 show it on this ex-date and the same amount stands on another within 14 days, #2483; an Alpaca cash dividend Alpaca
-itself replaced or withdrew is held back too, judged by Compustat's total of the day, and only counted in the build
+itself replaced, withdrew or repeated is held back too, judged by Compustat's total of the day, and only counted in the build
 note, #3236: `serving._withdrawn_dividends`), `action_not_applied` (a
 spin-off, unit split or
 rights distribution), `cover_class_unmapped`,
