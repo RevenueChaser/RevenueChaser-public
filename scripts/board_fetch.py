@@ -48,17 +48,19 @@ _WAIT_S = 100 * 60                      # how long a run waits for the store to 
 #: The hourly News Fetch (#1836) the other way: it gives up inside its own hour, so a busy store skips one hour
 #: instead of running into the next tick (``life-rc-fetch-news.service`` has a 50 min limit).
 #: News reading (hourly, #1234) has a 30 min unit limit (#1888): its wait ends at
-#: 20 min, so a busy store ends the run with exit 3 instead of systemd killing it.
-#: News sentiment (hourly, plan v5) has a 15 min unit limit and its pass took 108 to 261 s (26 Dec 2026): 7 min of wait.
-_BOARD_WAIT_S = {"relatedness": 230 * 60, "news": 40 * 60, "news-reading": 20 * 60,
-                 "news-sentiment": 7 * 60,
+#: 19 min, so a busy store ends the run with exit 3 instead of systemd killing it.
+#: News sentiment (hourly, plan v5) has a 15 min unit limit and its pass took 108 to 261 s (26 Dec 2026): 6 min of wait, because the
+#: store is looked at again with EVREN's turn in hand (#3150).
+_BOARD_WAIT_S = {"relatedness": 230 * 60, "news": 40 * 60, "news-reading": 19 * 60,
+                 "news-sentiment": 6 * 60,
                  # Portfolio (hourly, #1818) has a 30 min unit limit: the rest is for a report IBKR is still making.
                  "portfolio": 20 * 60,
                  # The Earnings Radar's record keeps asking to New York's open (15:30 Amsterdam) also from 12:38 on: the timer
                  # starts no second call while this one runs, so a wait that ended earlier would lose the day.
                  "earnings-record": 170 * 60}
-#: What a job gets at least from its own start, however late the store went idle (#3062: a reading that started at the end of
-#: the wait was reported as failed 47 s before it finished). For a board of ``_BOARD_WAIT_S`` wait and job together end inside the unit's limit.
+#: What a job gets at least from the press on, however late the store went idle (#3062: a reading that started at the end of
+#: the wait was reported as failed 47 s before it finished). For a board of ``_BOARD_WAIT_S`` wait and job together end inside the unit's limit,
+#: so the time counts from before the press: its answer alone can take a minute (#3150).
 _JOB_S = 8 * 60
 _BOARD_JOB_S = {"news-sentiment": 6 * 60}
 
@@ -202,6 +204,7 @@ def _ask_in_turn(board: str, deadline: float) -> dict:
 def _ask(board: str, deadline: float, form: dict[str, str] | None = None) -> dict:
     """Post ``board``'s job once and follow it to its end, to ``deadline`` or for the job's own time; its ``status`` is "done" only for a job done.
     A look that fails is tried again until then; a dashboard that no longer knows the job was restarted, and the job is gone."""
+    asked = time.monotonic()
     try:
         r = httpx.post(f"{DASHBOARD}/run/{ROUTES[board]}", headers=_HEADERS, timeout=60,
                        data={"mode": "fetch", **FORM.get(board, {}), **(form or {})})
@@ -211,7 +214,7 @@ def _ask(board: str, deadline: float, form: dict[str, str] | None = None) -> dic
             body = {"error": r.text[:200]}
         if r.status_code != 202:
             return {"status": "refused", "http": r.status_code, "error": body.get("error")}
-        end = max(deadline, time.monotonic() + _BOARD_JOB_S.get(board, _JOB_S))
+        end = max(deadline, asked + _BOARD_JOB_S.get(board, _JOB_S))
         lost = ""
         while time.monotonic() <= end:
             try:
