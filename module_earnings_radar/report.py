@@ -13,12 +13,9 @@ from .shown import EPS_BASIS_BREAK, NO_RELEASE_TIME, OWN_REPORT_DAYS, eps_basis
 from revenuechaser.core.html_safe import ESC_JS, esc, script_json
 from revenuechaser.core import rotation_reference
 from revenuechaser.core.config import (
-    COVERAGE_WEIGHT_TOTAL, OUTPUT_DIR, MIN_OPTION_VOLUME, MIN_TOTAL_OI, MIN_DOLLAR_OPTION_VOLUME, RULE_WEIGHTS,
+    COVERAGE_WEIGHT_TOTAL, OUTPUT_DIR, MIN_OPTION_VOLUME, MIN_TOTAL_OI, MIN_DOLLAR_OPTION_VOLUME,
 )
 from revenuechaser.core.calendar import NY
-
-# E3 (#372 ER-C): the Coverage figures in the texts come from the config, so they cannot drift from composite.py.
-_R8_MAX_COVERAGE = 100 * RULE_WEIGHTS["rule8_sentiment"] / COVERAGE_WEIGHT_TOTAL
 
 
 CSS = """<style>
@@ -661,8 +658,8 @@ function renderDecision() {
   // Action color by meaning.
   var act = d.action || '—';
   var actColor = '#8b949e';
-  if (act.indexOf('OPTIONS_BULL') === 0 || act.indexOf('SHARES_BULL') === 0) actColor = '#3fb950';
-  else if (act.indexOf('OPTIONS_BEAR') === 0 || act.indexOf('SHARES_BEAR') === 0) actColor = '#f85149';
+  if (act.indexOf('TRADE_BULL') === 0) actColor = '#3fb950';
+  else if (act.indexOf('TRADE_BEAR') === 0) actColor = '#f85149';
   else if (act.indexOf('WATCH') === 0) actColor = '#d2991d';
 
   var bias = d.bias || '—';
@@ -735,7 +732,7 @@ function renderRuleWeb() {
   var el = document.getElementById('dr-web');
   if (!el) return;
   var d = DECISION_DATA[CUR_DETAIL.ticker] || {};
-  var order = ['R2', 'R3', 'R4', 'R5', 'R6', 'R7', 'R8'];
+  var order = ['R2', 'R3', 'R5', 'R6', 'R7', 'R8'];
   var byName = {};
   (d.rules || []).forEach(function(r){ if (!r.no_data) byName[r.r] = r; });
   var axes = order.filter(function(k){ return byName[k]; });
@@ -1224,7 +1221,7 @@ def _conf_cell(confidence: float) -> str:
     else:
         c = "#f85149"
     tip = ("Coverage = the weight of the voting rules that returned data (each × its own coverage) ÷ a fixed "
-           f"{COVERAGE_WEIGHT_TOTAL:.2f}. Only R8 votes now, so it cannot pass {_R8_MAX_COVERAGE:.0f}%. NOT a hit rate.")
+           f"{COVERAGE_WEIGHT_TOTAL:.2f}. No rule votes now, so it is 0%. NOT a hit rate.")
     pct = max(0.0, min(100.0, confidence))
     return (f'<span class="num" style="display:inline-block;min-width:34px">'
             f'<span style="font-size:10px;font-weight:600;color:{c}" title="{tip}">{confidence:.0f}%</span>'
@@ -1240,7 +1237,7 @@ def _bias_cell(bias: str, direction: float) -> str:
         cls, tone = "bd-bear", "bear"
     else:
         cls, tone = "bd-neutral", "neutral"
-    tip = "Direction lean from the R8 vote (R2, R3, R5 and R7 do not vote)."
+    tip = "Direction lean of the rules that vote. No rule votes now, so there is no lean."
     return f'<span class="badge {cls} tone-{tone}" title="{tip}">{esc(bias)}</span>'
 
 
@@ -1473,24 +1470,28 @@ _RULE_ROLE = {
     "rule1_drivers": "logged (0%)",
     "rule2_guidance": "EPS surprise history · logged (0%)",
     "rule3_financial": "no vote (0%)",
-    "rule4_volatility": "vehicle 0%",
+    "rule4_volatility": "option figures, no score",
     "rule5_positioning": "tag (no vote)",
     "rule6_macro": "warning 0%",
     "rule7_accounting": "no vote (0%)",
-    "rule8_sentiment": "momentum 10%",
+    "rule8_sentiment": "no vote (0%)",
 }
+
+
+def shown_action(card) -> str:
+    """The card's action as the page says it: a trade, without "options or shares". No test showed that R4 picks that well, so
+    its score and its gate stand in the daily record only (avo, 31 Dec 2026)."""
+    a = card.final_action or ""
+    return f"TRADE_{a.rpartition('_')[2]}" if a in ("OPTIONS_BULL", "OPTIONS_BEAR", "SHARES_BULL", "SHARES_BEAR") else a
 
 
 def _action_basis(card) -> str:
     """One-line 'where does this Action come from' shown under the label."""
-    a = card.final_action or ""
+    a = shown_action(card)
     d = card.direction_score or 0
-    v = card.volatility_edge_score or 0
     c = card.confidence_score or 0
-    if "OPTIONS" in a:
-        return f"dir {d:+.0f} ≥25 · R4 {v:.0f} ≥50"
-    if "SHARES" in a:
-        return f"dir {d:+.0f} ≥18 · R4 {v:.0f} <50"
+    if a.startswith("TRADE_"):
+        return f"dir {d:+.0f} ≥18"
     if a == "WATCH_LOW_COVERAGE":
         return f"coverage {c:.0f} <50"
     if a == "WATCH":
@@ -1502,20 +1503,15 @@ def _action_basis(card) -> str:
 
 def _action_tip(card) -> str:
     """Longer tooltip explaining which rule(s) produced the Action."""
-    a = card.final_action or ""
-    v = card.volatility_edge_score or 0
-    if "OPTIONS" in a:
-        return (f"R4 vol-edge {v:.0f} ≥ 50 AND |dir| ≥ 25 (R8) "
-                "-> options vehicle.")
-    if "SHARES" in a:
-        return (f"|dir| ≥ 18 but R4 vol-edge {v:.0f} < 50 "
-                "(small EM / long gamma / no edge) -> shares or defined risk.")
+    a = shown_action(card)
+    if a.startswith("TRADE_"):
+        return "|dir| ≥ 18 and coverage ≥ 50%. Options or shares is not said: no test showed a way to choose."
     if a == "WATCH_LOW_COVERAGE":
-        return "Weighted rule coverage < 50% (only R8 votes). Coverage is not a hit rate."
+        return "Weighted rule coverage < 50%. Coverage is not a hit rate."
     if a == "WATCH":
-        return "Composite direction |dir| < 12 (R8) — no edge."
+        return "Composite direction |dir| < 12 — no edge. No rule votes now, so no card has a direction."
     if a == "DIRECTIONAL_WATCH":
-        return "Directional but |dir| is 12–18 — not yet the options/shares tier."
+        return "Directional but |dir| is 12–18 — not yet a trade call."
     return ""
 
 
@@ -1526,7 +1522,7 @@ def _edge_cell(card) -> str:
         return f'<span style="color:#484f58" title="{esc(why)}">N/A</span>{short}'
     ratio = card.edge_ratio
     color = "#3fb950" if ratio > 1 else ("#f85149" if ratio < 1 else "#8b949e")
-    tip = (f"{ratio:.2f}x — display only, NOT the R4 vol-edge. Median historical 1-day "
+    tip = (f"{ratio:.2f}x — display only. Median historical 1-day "
            f"move ({card.edge_median_realized:.1f}%) is {ratio:.2f}× the current implied "
            f"move ({card.expected_move_pct:.1f}%). >1.0x means realized typically exceeds implied. {card.edge_note}").strip()
     return (f'<span style="color:{color};font-size:12px;font-weight:700" title="{tip}">{ratio:.2f}x</span>'
@@ -1783,7 +1779,7 @@ def _methodology_tables(filter_stats: dict = None) -> str:
     h += '<h3 style="color:#58a6ff;font-size:13px;margin:20px 0 8px">NRC Scoring — What Each Component Measures</h3>'
     h += '<table style="font-size:11px"><tr><th>Component</th><th>Weight</th><th>Measures</th><th>Data Source</th></tr>'
     nrc_rows = [
-        ("R0 · Composite lean", "25%", "Mapped from v1 direction score (not raw revenue growth)", "50 + 0.5 × direction"),
+        ("R0 · Composite lean", "25%", "Mapped from v1 direction score (not raw revenue growth)", "50 + 0.5 × direction: 50 on every card while no rule votes, so Tier A is out of reach"),
         ("R0 · Growth Acceleration", "20%", "AGH: revenue growth accelerating YoY", "ticker_scores; skipped if unknown"),
         ("R0 · Accounting quality", "15%", "Signed Sloan (R7) mapped 0–100", "Skipped while R7 has no vote (since 23 Dec 2026)"),
         ("R0 · Event Beat Rate", "10%", "R2's own read: strong beat 60, beat 45, miss 30, neither 50",
@@ -1802,25 +1798,25 @@ def _methodology_tables(filter_stats: dict = None) -> str:
         ("R1 · Drivers", "reserved 0%", "30-day change of the EPS estimate before the report; shown, no vote", "The stored EPS estimates of Alpha Vantage, Yahoo's for a company it has none for; none once the report is out or where it is of another quarter"),
         ("R2 · EPS surprise history", "logged (0%)", "Recency-weighted EPS surprise + median; recorded, no vote until the forward record shows an edge (#1980)", "earnings_reported (EPS vs consensus)"),
         ("R3 · Financials", "no vote (0%)", "GAAP operating margin + opex/franchise tag; no vote until a forward test shows an edge", "SEC statements filed before the report day (stored); without them the drawer says why"),
-        ("R4 · Volatility", "vehicle 0%", "Expected-move box, volume-book GEX regime, last-4 straddle", "The stored evening options set (GEX levels, strikes, term structure) and stored IV history; a name the nightly option chain does not hold has none"),
+        ("R4 · Volatility", "option figures, no score", "Expected-move box, volume-book GEX regime, last-4 straddle; no score and no choice of options or shares, because no test showed that they help", "The stored evening options set (GEX levels, strikes, term structure) and stored IV history; a name the nightly option chain does not hold has none"),
         ("R5 · Positioning", "tag 0% (no vote)", "Lean / Thin / package-risk / squeeze read", "FINRA short interest (settlement) + IBKR borrow fee; the flow lean has no data since 9 Dec 2026, waiting for ThetaData (#2018 flow)"),
-        ("R6 · Macro", "warning 0%", "Warning on extreme 10Y rate beta; names an FOMC/CPI day beside the report, never blocks", "FRED DGS10 (stored)"),
+        ("R6 · Macro", "warning 0%", "Warns when the share moved with the 10-year yield in the last 60 sessions; names an FOMC/CPI day beside the report, never blocks", "FRED DGS10 (stored)"),
         ("R7 · Accounting", "no vote (0%)", "Signed Sloan accruals, last filed quarter; no vote until a forward test shows an edge", "SEC statements filed before the report day (stored); without them the drawer says why"),
-        ("R8 · Sentiment", "momentum 10%", "Retail call share > 65% → +20; no call premium → unavailable", "None since 9 Dec 2026 (no stored option tape): unavailable, waiting for ThetaData (#2018 flow)"),
+        ("R8 · Sentiment", "no vote (0%)", "Retail call share > 65% → +20; no call premium → unavailable; no vote until a test shows an edge", "None since 9 Dec 2026 (no stored option tape): unavailable, waiting for ThetaData (#2018 flow)"),
     ]
     for rule, wt, what, src in rule_rows:
         h += f'<tr><td style="color:#c9d1d9;font-weight:600">{rule}</td><td>{wt}</td><td style="color:#8b949e">{what}</td><td style="color:#8b949e;font-size:10px">{src}</td></tr>'
     h += '</table>'
-    h += '<p style="color:#8b949e;font-size:10px;margin-top:4px">Direction comes from the R8 retail-call momentum alone; R2, R3 and R7 have no vote (0%), R5 is a tag (never a vote), R4 picks the vehicle and R6 only warns. Unavailable rules drop out of the direction score (no 0 fill), but they still count against Coverage %.</p>'
+    h += '<p style="color:#8b949e;font-size:10px;margin-top:4px">No rule votes now, so no card has a direction: R2, R3, R7 and R8 have no vote (0%), R5 is a tag (never a vote), R4 shows option figures and R6 only warns. Once a rule votes again, unavailable rules drop out of the direction score (no 0 fill), but they still count against Coverage %.</p>'
 
     h += '<h3 style="color:#58a6ff;font-size:13px;margin:20px 0 8px">What Is Coverage %?</h3>'
     h += '<div style="font-size:11px;color:#8b949e;line-height:1.6">'
     h += (f'<b>Coverage = 100 × (Σ weight × rule coverage) / {COVERAGE_WEIGHT_TOTAL:.2f}</b><br>')
     h += ('The sum on top runs over the voting rules that returned data. The denominator is fixed: the weights of R3, R7 '
-          'and R8 while all three voted. Since 23 Dec 2026 only R8 (0.10) votes, so with R8 fully covered Coverage = '
-          f'0.10 / {COVERAGE_WEIGHT_TOTAL:.2f} = {_R8_MAX_COVERAGE:.1f}%, never 100%, and one rule alone calls no trade.<br><br>')
-    h += 'This is <b>not a hit rate</b>. A 22 does not mean “right 22% of the time.” It means R8 returned data.<br>'
-    h += 'A trade call needs ≥50%, so until another rule earns a vote a card with a direction reads WATCH_LOW_COVERAGE.<br>'
+          'and R8 while all three voted. Today no rule votes, so Coverage is 0% on every card. A vote returns only to a '
+          'rule that passed its test.<br><br>')
+    h += 'This is <b>not a hit rate</b>. It says how much of the voting weight returned data.<br>'
+    h += 'A trade call needs a direction and ≥50%, so until a rule earns a vote no card calls a trade.<br>'
     h += '</div>'
 
     h += '<h3 style="color:#58a6ff;font-size:13px;margin:20px 0 8px">Price, past quarters and GEX — where they come from</h3>'
@@ -1997,7 +1993,7 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
             ed_str = card.earnings_date.strftime("%m/%d") if card.earnings_date else "—"
             time_lbl = esc(card.report_time_label or "—")
             bias_display = card.bias_label or bias_l
-            action_display = card.final_action or "—"
+            action_display = shown_action(card) or "—"
             act_tone = ("bull" if ("BULL" in action_display) else
                         ("bear" if ("BEAR" in action_display) else
                          ("neutral" if "WATCH" in action_display else "muted")))
@@ -2131,8 +2127,8 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
             # R3 and R7 say why they have no data (#2350); another rule without data is left out.
             no_data = not rd.get("available")
             if not no_data or key in ("rule3_financial", "rule7_accounting"):
-                # R5 is a tag, not a vote — never show it as a signed score.
-                show_score = None if key == "rule5_positioning" else rd.get("score")
+                # R5 is a tag and R4 shows option figures only: neither has a signed score on the page.
+                show_score = None if key in ("rule4_volatility", "rule5_positioning") else rd.get("score")
                 rules.append({
                     "r": _RULE_SHORT.get(key, rd.get("label", key)),
                     "role": _RULE_ROLE.get(key, ""),
@@ -2142,12 +2138,11 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
                     "no_data": no_data,
                 })
         decision_data[c.ticker] = {
-            "action": c.final_action or "",
+            "action": shown_action(c),
             "trade_read": c.trade_read or "",
             "trade_read_reason": c.trade_read_reason or "",
             "bias": c.bias_label or "",
             "direction": c.direction_score,
-            "vol_edge": c.volatility_edge_score,
             "confidence": c.confidence_score,
             "rules": rules,
             "no_revenue": "Not shown: no quarter is read once the report is filed." if (c.rule_audit or {}).get("rule3_financial", {}).get("reasons") == [FILED_SINCE] else "",
