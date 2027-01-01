@@ -333,6 +333,78 @@ def test_a_provider_stop_keeps_the_answers_already_paid_for(http_mock):
     assert [r["status"] for r in held.values()].count("ok") == 1
 
 
+def _stored_when_asked(http_mock, until):
+    """Answer every request with a product; before each answer wait up to 10 s until ``until(stored rows, n)`` holds, where n counts
+    the requests before this one. Returns the list of what was stored at each request."""
+    seen: list[list[str]] = []
+
+    def reply(req):
+        end = time.monotonic() + 10
+        while not until(got := sorted(r["cik"] for r in reads.held("test.products").values()), len(seen)) and time.monotonic() < end:
+            time.sleep(0.02)
+        seen.append(got)
+        return 200, json.dumps(chat('{"products": ["x"]}')), {}
+
+    http_mock.add("/chat/completions", reply)
+    return seen
+
+
+def test_a_long_run_stores_its_answers_while_it_still_asks(http_mock, monkeypatch, one_evren_worker):
+    # #3504: a power cut lost every answer of the pass, and a pass of the long call read takes up to 21 hours.
+    monkeypatch.setattr(asker, "KEEP_S", 0.0, raising=False)
+    monkeypatch.setattr(asker, "TURN_GAP_S", 0.0)
+    many = {str(1000 + i): f"company {i}" for i in range(3)}
+    seen = _stored_when_asked(http_mock, lambda got, n: len(got) >= n)
+    question(ciks=tuple(many), text=many)
+    check = run()
+    assert check["result"] == "changed"
+    assert [len(got) for got in seen] == [0, 1, 2]
+    assert rows() == [(c, "ok", 1) for c in many]          # each stored once, one attempt
+    raws = list(reads.raw_path("x").parent.glob("*.json.gz"))
+    assert len(raws) == 1 and sorted(r["cik"] for r in base.read_raw_json(raws[0])["rows"]) == sorted(many)
+
+
+def test_a_run_shorter_than_the_keep_time_stores_once_at_its_end(http_mock, monkeypatch, one_evren_worker):
+    calls = []
+    real = reads.Reads.to_parquet_all
+    monkeypatch.setattr(reads.Reads, "to_parquet_all", lambda self, ctx, raws: calls.append(len(raws)) or real(self, ctx, raws))
+    http_mock.add("/chat/completions", chat('{"products": ["x"]}'))
+    question(ciks=("789019", "320193"))
+    run()
+    assert calls.count(1) == 1 and len(rows()) == 2
+
+
+def test_a_portion_that_cannot_be_written_stops_the_asking_and_loses_no_answer(http_mock, monkeypatch, one_evren_worker):
+    monkeypatch.setattr(asker, "KEEP_S", 0.0, raising=False)
+    real, failed = reads.Reads.to_parquet_all, []
+
+    def full_once(self, ctx, raws):
+        if not failed:
+            failed.append(1)
+            raise OSError("No space left on device")
+        return real(self, ctx, raws)
+
+    monkeypatch.setattr(reads.Reads, "to_parquet_all", full_once)
+    many = {str(1000 + i): f"company {i}" for i in range(6)}
+    http_mock.add("/chat/completions", chat('{"products": ["x"]}'))
+    question(ciks=tuple(many), text=many)
+    check = run()
+    assert check["result"] == "failed" and "No space left" in check["note"]
+    assert len(http_mock.requests) < len(many)
+    held = reads.held("test.products").values()
+    assert len(held) == len(http_mock.requests) and {(r["status"], r["attempts"]) for r in held} == {("ok", 1)}
+
+
+def test_unusable_first_replies_are_not_stored_in_a_portion_either(http_mock, monkeypatch, one_evren_worker):
+    monkeypatch.setattr(asker, "KEEP_S", 0.0, raising=False)
+    many = {str(1000 + i): f"company {i}" for i in range(8)}
+    http_mock.add("/chat/completions", chat('{"products": []}'))
+    question(ciks=tuple(many), text=many)
+    check = run()
+    assert check["result"] == "failed" and "all unusable" in check["note"]
+    assert reads.held("test.products") == {}
+
+
 def test_a_writer_that_is_down_skips_its_questions_and_does_not_fail_the_run(http_mock, monkeypatch, one_evren_worker):
     """avo's night: every question is on EVREN now (19 Nov 2026), so an EVREN outage would end the whole step as
     failed and the chain behind it (Value Chain) would not run that night (Fable report F6). A transient outage
