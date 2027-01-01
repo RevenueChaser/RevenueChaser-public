@@ -41,7 +41,8 @@ snapshot always gets the rest of the evening.
   the spot of the evening and IBKR's numbers as they came.
 - ``spx_chain_expiry_strike``: one row per expiry and strike, both classes summed (on a third Friday SPX and SPXW
   share an expiry date and a strike: the exposure there is the two together, as ``uw/greek_expiry_strike`` sums
-  them). Per side (``call_``, ``put_``): ``oi``, ``volume``, ``iv`` (open-interest weighted), and four exposures in
+  them). Per side (``call_``, ``put_``): ``oi``, ``volume``, ``iv`` (open-interest weighted), ``pm_iv`` (SPXW's
+  own: SPX settles at the open and SPXW at the close, #3015), and four exposures in
   the two conventions the board already reads from UW:
 
   * ``*_gamma_oi = gamma x OI x spot^2`` (UW's spot exposures, ``uw/spot_expiry_strike``; measured equal to UW's own
@@ -50,7 +51,7 @@ snapshot always gets the rest of the evening.
     "the sum of the gamma values ... multiplied by the open interest and the number of shares per contract"), puts'
     gamma negative, delta with its own sign;
   * ``*_charm`` and ``*_vanna`` x OI x 100: **ours**, Black-Scholes on IBKR's model IV (IBKR sends no charm or
-    vanna): ``r`` = ``R``, no dividend, expiry 16:00 New York, charm per calendar day, vanna per 1.00 of volatility.
+    vanna): ``r`` = ``R``, no dividend, expiry at the day's close, charm per calendar day, vanna per 1.00 of volatility.
     Not compared with UW's (UW closed); their scale is the formula's, not a match.
 
   ``dte`` counts NYSE sessions from D (the spot-exposure measure; None past the calendar's table) and ``dte_days``
@@ -84,6 +85,7 @@ PROVIDER = "ibkr"
 ROW_SOURCE = "ibkr"
 UNDERLYING = "SPX"
 CLASSES = ("SPX", "SPXW")
+PM_CLASS = "SPXW"               # settled at the close; SPX is settled at the open (#3015)
 CHAIN_TABLE = "ibkr_spx_chain"
 STRIKE_TABLE = "spx_chain_expiry_strike"
 # Not 73 (iv_history), 74-76 (news), 77 (the login probe), 81-87 (Test 8), 91-92 (probes and the 6 Dec trial),
@@ -98,7 +100,6 @@ SPOT_WAIT_S = 8.0
 RUN_BUDGET_S = 100 * 60         # one run's asking; the ±10 % chain is about an hour (M35)
 SPY_TOLERANCE = 0.01            # the spot check: SPY x 10 within 1 % of the SPX spot (SPY runs ~0.3 % under it)
 R = 0.04                        # Black-Scholes rate for our charm and vanna, as alpaca/option_chain's
-EXPIRY_TIME = dtime(16, 0)
 #: Refusals that are about one contract (the gateway does not know it): the record is written. 10090 and 10167 are
 #: notices that came with values on every M35 request. Any other code with no value is the gateway's, not the
 #: contract's: the record is not written and the contract stays due (:func:`refused`).
@@ -218,9 +219,8 @@ def charm_vanna(spot: float, strike: float, t: float, sigma: float, right: str) 
 
 
 def years_to(session: date, expiry: date) -> float:
-    start = datetime.combine(session, EXPIRY_TIME, tzinfo=calendar.NY)
-    end = datetime.combine(expiry, EXPIRY_TIME, tzinfo=calendar.NY)
-    return (end - start).total_seconds() / (365 * 86400)
+    """From close to close, each day's own (13:00 on a half day, #2867)."""
+    return (calendar.day_close(expiry) - calendar.day_close(session)).total_seconds() / (365 * 86400)
 
 
 def sessions_to(session: date, expiry: date) -> int | None:
@@ -295,12 +295,14 @@ def strike_rows(session: date, rows: list[dict], spot: float, prov: dict) -> lis
             row = {"session_date": session, "expiry": r["expiry"], "strike": r["strike"],
                    "dte": sessions_to(session, r["expiry"]), "dte_days": (r["expiry"] - session).days, "spot": spot,
                    **{f"{s}_{f}": None for s in ("call", "put") for f in SIDE_FIELDS},
-                   "contracts": 0, "with_greeks": 0, **prov}
+                   "contracts": 0, "with_greeks": 0, "call_pm_iv": None, "put_pm_iv": None, **prov}
             agg[key] = row
         row["contracts"] += 1
         oi, vol, gamma, delta, iv = r.get("open_interest"), r.get("volume"), r.get("gamma"), r.get("delta"), r.get("iv")
         if gamma is not None:
             row["with_greeks"] += 1
+        if r.get("trading_class") == PM_CLASS and iv is not None and iv > 0:
+            row[f"{side}_pm_iv"] = iv          # one contract per expiry, strike and side: nothing to weigh
 
         def add(field: str, value, row=row, side=side) -> None:
             if value is not None:

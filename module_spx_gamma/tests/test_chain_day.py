@@ -370,3 +370,9 @@ def test_the_report_pin_keeps_calls_plus_puts_and_the_page_says_so():
     assert "charm, calls plus puts," in dict((r[0], r[2]) for r in card["rows"])["Report pin"]
     triggers = [c["trigger"] for c in change_conditions(snap, {}, SESSION.isoformat())]
     assert "The report pin's charm (calls plus puts) changes sign (from plus to minus)" in triggers
+
+
+def test_a_half_days_chain_is_stamped_1315():
+    """#2867: 13:15 and 16:15 New York in one test; the full day alone passes without the fix."""
+    assert [chain_day.snapshot_time(d) for d in (date(2026, 12, 24), date(2026, 12, 23))] == [
+        "2026-12-24T18:15:00Z", "2026-12-23T21:15:00Z"]

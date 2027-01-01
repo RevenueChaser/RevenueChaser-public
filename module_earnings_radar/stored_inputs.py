@@ -605,9 +605,9 @@ def liquidity_rows(tickers, cal_meta: dict | None = None, today=None) -> dict[st
     """``{ticker: screener answer}`` from the served ``option_expiry_liquidity`` (UW off since 7 Dec 2026).
 
     The answer carries the fields the gates and the liquidity label read off a UW screener row, under UW's names:
-    ``call_volume``, ``put_volume``, ``total_open_interest`` (call plus put, every expiry), ``call_premium`` and
-    ``put_premium``; and ``expected_move_perc`` (a ratio, as UW's; :func:`_straddle_move`), when ``cal_meta`` gives the
-    report day and the expiry has both mids. The sums are the newest session's. So is the move of a coming report; a report
+    ``call_volume``, ``put_volume``, ``total_open_interest`` (call plus put, every expiry; None when none of them has one,
+    #3211), ``call_premium`` and ``put_premium``; and ``expected_move_perc`` (a ratio, as UW's; :func:`_straddle_move`),
+    when ``cal_meta`` gives the report day and the expiry has both mids. The sums are the newest session's. So is the move of a coming report; a report
     on or before that session's day is out, ``report_out`` says so, and its move is that of the evening before it
     (:func:`_moves_before`), or absent when no such evening is stored. A
     name is not covered when the table is empty or unreadable, or its newest session lags ``calendar_max_lag()``
@@ -637,8 +637,8 @@ def liquidity_rows(tickers, cal_meta: dict | None = None, today=None) -> dict[st
         if ticker not in wanted:
             continue
         ans = {k: sum(int(r.get(k) or 0) for r in group) for k in ("call_volume", "put_volume")}
-        ans["total_open_interest"] = sum(int(r.get("call_open_interest") or 0) + int(r.get("put_open_interest") or 0)
-                                         for r in group)
+        oi = [int(r[k]) for r in group for k in ("call_open_interest", "put_open_interest") if r.get(k) is not None]
+        ans["total_open_interest"] = sum(oi) if oi else None
         for k in ("call_premium", "put_premium"):
             ans[k] = sum(_num(r.get(k)) or 0.0 for r in group)
         ans["source"] = "thetadata" if str(group[0].get("source") or "").startswith("thetadata") else "alpaca"

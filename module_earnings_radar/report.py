@@ -1595,7 +1595,7 @@ def _liquidity_cell(card) -> str:
     # Liquidity is a quality/info signal — never green.
     tone = {"Excellent": "info", "Tradeable": "muted", "Thin": "bear"}.get(lbl, "muted")
     if lbl == "N/A":
-        tip = "No stored options liquidity row for this name in this run: liquidity unknown, not scored as thin."
+        tip = "No stored options liquidity row, or no open interest in it, for this name in this run: liquidity unknown, not scored as thin."
     else:
         tip = "Options tradability from OptVol + OI (Excellent / Tradeable / Thin)."
     return _badge(tone, lbl, title=tip)

@@ -54,7 +54,8 @@ def test_the_attended_gate_no_longer_holds_them():
 def test_delisted_is_still_attended_so_the_cli_has_work():
     # #1219 uses ``attended`` as "never due on its own", which #1361 deliberately leaves alone. If this ever
     # becomes the empty set, the ``attended`` CLI command has nothing left to drain and should go with it.
-    assert base.attended_names() == frozenset({"delisted/serving"})
+    # #2963 uses it the same way: finished files, loaded only when a person starts it.
+    assert base.attended_names() == frozenset({"delisted/serving", "thetadata/report_option_days"})
     assert due.is_due(DATASETS["delisted/serving"])[1] == due.ATTENDED_WHY
 
 

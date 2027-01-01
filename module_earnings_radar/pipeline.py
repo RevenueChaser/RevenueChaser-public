@@ -646,6 +646,8 @@ class EarningsPipeline:
 
             opt_vol = int(float(scr.get("call_volume", 0) or 0) + float(scr.get("put_volume", 0) or 0))
             oi = int(float(scr.get("total_open_interest", 0) or 0))
+            # A stored row whose chain came without open interest: unknown, not thin (#3211).
+            oi_unknown = scr.get("total_open_interest", 0) is None
             dollar_opt_vol = option_premium(scr)   # None when the screener served no premium: fails $Vol
 
             em = _expected_move_pct(cal, scr)     # the calendar's first, else the stored chain's straddle
@@ -656,7 +658,7 @@ class EarningsPipeline:
             passed = True
             reasons = []
             if opt_vol < MIN_OPTION_VOLUME: passed = False; reasons.append("OptVol"); stats["opt_vol"] += 1
-            if oi < MIN_TOTAL_OI: passed = False; reasons.append("OI"); stats["oi"] += 1
+            if oi < MIN_TOTAL_OI and not oi_unknown: passed = False; reasons.append("OI"); stats["oi"] += 1
             if dollar_opt_vol is None or dollar_opt_vol < MIN_DOLLAR_OPTION_VOLUME:
                 passed = False; reasons.append("$Vol"); stats["dollar_vol"] += 1
             if em < MIN_EXPECTED_MOVE_PCT and not em_unknown: passed = False; reasons.append("EM<1.5%"); stats["em_low"] += 1
@@ -897,7 +899,8 @@ class EarningsPipeline:
         # ── Phase 1B: trade summary (read, edge, liquidity, badges) ──
         has_row = ticker in self.screener_cache
         opt_vol_raw = int(float(scr.get("call_volume", 0) or 0) + float(scr.get("put_volume", 0) or 0))
-        oi_raw = int(float(scr.get("total_open_interest", 0) or 0))
+        oi_raw = scr.get("total_open_interest", 0)
+        oi_raw = None if oi_raw is None else int(float(oi_raw or 0))
         # A name with no screener row has unknown liquidity, not thin liquidity (E2, #372); a present
         # row with zero volume/OI is still evaluated and stays "Thin".
         liquidity = _liquidity_label(opt_vol_raw, oi_raw) if has_row else "N/A"
@@ -1384,7 +1387,10 @@ def _build_earnings_detail(hist: list[dict], fin_records: list[dict] = None,
     return completed[-8:]
 
 
-def _liquidity_label(opt_vol_raw: float, oi_raw: float) -> str:
+def _liquidity_label(opt_vol_raw: float, oi_raw: float | None) -> str:
+    if oi_raw is None and opt_vol_raw >= 500:
+        return "N/A"        # open interest unknown (#3211); under 500 contracts the volume alone says Thin
+    oi_raw = oi_raw or 0
     if opt_vol_raw >= 10000 and oi_raw >= 10000:
         return "Excellent"
     if opt_vol_raw >= 500 and oi_raw >= 200:
