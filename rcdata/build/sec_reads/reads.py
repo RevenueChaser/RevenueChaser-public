@@ -534,9 +534,9 @@ class Reads:
             path = raw_path(f"{ctx.run_id}.{q.id}" + (".backup" if on_backup else ""))
             no_text = len(rows)
 
-            def keep(some: list[asker.Reply], rows=rows, prior=prior, path=path) -> None:
+            def keep(got: list[asker.Reply], rows=rows, prior=prior, path=path, no_text=no_text) -> None:
                 # Every row so far, so the raw stays one file per question and a portion that was not written comes with the next.
-                rows += [row_of(ctx, r, prior[_job_key(r.job)]) for r in some]
+                rows += [row_of(ctx, r, prior[_job_key(r.job)]) for r in got[len(rows) - no_text:]]
                 self.to_parquet_all(ctx, [base.write_raw_json(path, {"run_id": ctx.run_id, "rows": rows})])
 
             replies, stop, left = asker.ask(ctx, jobs, _share_started(started, ctx.clock(), limit, share), failed, keep)

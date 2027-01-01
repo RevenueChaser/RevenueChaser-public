@@ -481,9 +481,9 @@ def ask(ctx: base.RunContext, jobs: list[Job], started: float | None = None,
     (``reads._share_started``), because the question registered last would otherwise be starved. ``failed`` takes the
     transient errors a run without a stop gave up companies for (fewer than :data:`TRANSIENT_STOP`).
 
-    ``keep`` is given the replies since its last call every :data:`KEEP_S`, when one lands and a usable one is in. They are
-    returned too, first and in the same order, so the caller stores what ``keep`` did not get. One that fails is noted and tried again with the next
-    portion; the second failure in a row stops the run.
+    ``keep`` is given every reply so far each :data:`KEEP_S`, when one lands and a usable one is in. The list only grows and
+    is the one returned, so the caller knows by its length what it has. A ``keep`` that fails is noted and called again
+    with the next portion; the second failure in a row stops the run.
 
     **A wrong endpoint costs five calls and no attempt.** While no company has had a usable reply, the unusable
     ones are held back; :data:`UNUSABLE_STOP` of them stop the run as failed and none is stored, so a renamed
@@ -542,9 +542,9 @@ def ask(ctx: base.RunContext, jobs: list[Job], started: float | None = None,
                 for g in futs:
                     g.cancel()
             if keep is not None and stop is None and len(replies) > kept and ctx.clock() - kept_at >= KEEP_S:
-                part, kept = replies[kept:], len(replies)
+                kept = len(replies)
                 try:
-                    keep(part)
+                    keep(replies)
                     not_kept = 0
                 except Exception as e:  # noqa: BLE001 - once may pass; twice is a full disk: ask nothing more for it
                     not_kept += 1

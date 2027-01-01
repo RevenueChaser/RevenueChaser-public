@@ -398,6 +398,28 @@ def test_a_portion_that_is_not_written_loses_no_answer_and_the_second_in_a_row_s
     assert len(held) == len(http_mock.requests) and {(r["status"], r["attempts"]) for r in held} == {("ok", 1)}
 
 
+def test_an_answer_whose_row_was_not_made_comes_with_the_next_portion(http_mock, monkeypatch, one_evren_worker):
+    monkeypatch.setattr(asker, "KEEP_S", 0.0, raising=False)
+    monkeypatch.setattr(asker, "TURN_GAP_S", 0.0)
+    real, failed = reads.row_of, []
+
+    def once(ctx, reply, old):
+        if not failed:
+            failed.append(1)
+            raise MemoryError("no memory for the row")
+        return real(ctx, reply, old)
+
+    monkeypatch.setattr(reads, "row_of", once)
+    many = {str(1000 + i): f"company {i}" for i in range(4)}
+    http_mock.add("/chat/completions", chat('{"products": ["x"]}'))
+    question(ciks=tuple(many), text=many)
+    check = run()
+    assert check["result"] == "changed" and "no memory for the row" in check["note"]
+    assert rows() == [(c, "ok", 1) for c in many]
+    raw, = reads.raw_path("x").parent.glob("*.json.gz")
+    assert sorted(r["cik"] for r in base.read_raw_json(raw)["rows"]) == sorted(many)
+
+
 def test_unusable_first_replies_are_not_stored_in_a_portion_either(http_mock, monkeypatch, one_evren_worker):
     monkeypatch.setattr(asker, "KEEP_S", 0.0, raising=False)
     many = {str(1000 + i): f"company {i}" for i in range(8)}
