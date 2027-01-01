@@ -57,7 +57,8 @@ DATASET_OF_TABLE.update({"sec13f_ticker_period": "ownership/serve", "sec13f_peri
                          "sec13f_cusip_map": "ownership/serve", "sec13f_filer_breaks": "ownership/serve",
                          "sec13f_type_holdings": "ownership/serve", "sec13f_type_sector": "ownership/serve",
                          "sec13f_type_flow": "ownership/serve", "sec13f_filer_style": "ownership/serve",
-                         "sec13f_filer_holdings": "ownership/serve", "sec13f_filer_type": "ownership/serve",
+                         "sec13f_filer_holdings": "ownership/serve", "sec13f_corrected": "ownership/serve",
+                         "sec13f_filer_type": "ownership/serve",
                          **{t: "ownership/serve" for t in ("sec13f_option_exposure", "sec13f_filer_options",
                                                            "sec13f_prn_par", "sec13f_reported_by",
                                                            "sec13f_late_reveals", "sec13f_option_holders",
@@ -79,7 +80,8 @@ DATASET_OF_TABLE.update({"sec13f_ticker_period": "ownership/serve", "sec13f_peri
 KIND_OF_TABLE.update({t: "ownership" for t in ("sec13f_ticker_period", "sec13f_periods", "sec13f_cusip_map",
                                                "sec13f_filer_breaks", "sec13f_type_holdings",
                                                "sec13f_type_sector", "sec13f_type_flow", "sec13f_filer_style",
-                                               "sec13f_filer_holdings", "sec13f_filer_period", "sec13f_filer_type",
+                                               "sec13f_filer_holdings", "sec13f_corrected", "sec13f_filer_period",
+                                               "sec13f_filer_type",
                                                "sec13f_option_exposure", "sec13f_filer_options", "sec13f_prn_par",
                                                "sec13f_reported_by", "sec13f_late_reveals",
                                                "sec13f_option_holders", "sec13f_prn_holders",
@@ -1500,6 +1502,21 @@ def filer_holdings_13f(cik: str) -> list[dict]:
                  "ORDER BY period, rank NULLS LAST", [bare], missing_table_ok=True)
 
 
+def corrected_13f(tickers: Iterable[str] | None = None, cik: str | None = None, start=None) -> list[dict]:
+    """``sec13f_corrected`` rows (#3167): per ticker, quarter and filer the lines the build corrected, as used and as
+    filed; of ``tickers``, one filer (``cik``, leading zeros ignored) and the quarters from ``start`` on (None: every
+    one). By ticker, period and CIK. A store built before the table existed gives no rows."""
+    wanted = _tickers(tickers)
+    if wanted == []:
+        return []
+    sql, params = _where(wanted, "period", start, None)
+    if cik is not None:
+        sql += " AND ltrim(cik, '0') = ?"
+        params = [*params, str(cik).strip().lstrip("0")]
+    return _rows("sec13f_corrected", f"SELECT * FROM sec13f_corrected{sql} ORDER BY ticker, period, cik", params,
+                 missing_table_ok=True)
+
+
 def fund_swap_exposure(tickers: Iterable[str]) -> list[dict]:
     """``fund_swap_exposure`` rows of ``tickers`` (#1448): the registered funds' single-name swaps on each stock in
     the newest typed N-PORT quarter, biggest notional first. A store built before the table existed gives no rows."""
@@ -2176,21 +2193,28 @@ def customers(cik) -> list[dict]:
                                    "ORDER BY period_end DESC, share DESC NULLS LAST, customer", [_cik(cik)])
 
 
-def customer_shares(ciks: Iterable, benchmark: str = "revenue") -> list[dict]:
+#: The ``benchmark`` of a share that is of a segment's or another part of the revenue (``ixbrl.PART_OF_REVENUE``, #3086).
+PART_OF_REVENUE = "part of revenue"
+
+
+def customer_shares(ciks: Iterable, *benchmarks: str) -> list[dict]:
     """``customer_share`` rows of several companies at once: per company its newest period's customers with a share
-    of ``benchmark``, the biggest share first, the annual report's own row first on a tie.
+    of one of ``benchmarks`` ("revenue" alone when none is named), the biggest share first, the annual report's own row
+    first on a tie.
 
     Compustat dates a 52-week filer's year at the month's end, so one fiscal year has two period ends: each source
     gives its newest period, when that is within 31 days of the company's newest (#2637)."""
     wanted = sorted({_cik(c) for c in ciks if str(c or "").strip()})
     if not wanted:
         return []
-    return _rows("customer_share", "SELECT * FROM customer_share WHERE benchmark = ? AND share IS NOT NULL "
+    benchmarks = benchmarks or ("revenue",)
+    return _rows("customer_share", f"SELECT * FROM customer_share WHERE benchmark IN ({', '.join('?' * len(benchmarks))}) "
+                                   "AND share IS NOT NULL "
                                    f"AND cik IN ({', '.join('?' * len(wanted))}) "
                                    "QUALIFY rank() OVER (PARTITION BY cik, source ORDER BY period_end DESC) = 1 "
                                    "AND period_end >= max(period_end) OVER (PARTITION BY cik) - INTERVAL 31 DAY "
                                    "ORDER BY cik, share DESC, source <> 'sec/filings', customer, "
-                                   "accession DESC NULLS LAST, member", [str(benchmark), *wanted])
+                                   "accession DESC NULLS LAST, member", [*benchmarks, *wanted])
 
 
 def confirmed_customer_shares(ciks: Iterable) -> dict[str, list[dict]]:
@@ -2366,19 +2390,24 @@ DATASET_OF_TABLE.update({**{t: "uw/option_list" for t in ("option_eod", "option_
                          "option_expiry_liquidity": "alpaca/option_chain",
                          "option_quote": "alpaca/option_chain",
                          "spx_chain_expiry_strike": "thetadata/spx_chain",
-                         "vix_chain_expiry_strike": "thetadata/vix_chain"})
+                         "vix_chain_expiry_strike": "thetadata/vix_chain",
+                         "option_flow_daily": "thetadata/option_trades",
+                         "report_option_day": "thetadata/report_option_days",
+                         "report_option_cover": "thetadata/report_option_days"})
 KIND_OF_TABLE.update({t: "options" for t in ("option_eod", "option_strike", "option_expiry", "option_daily",
                                              "option_print", "iv_daily", "option_screener_daily", "er_options",
                                              "option_far_print", "earnings_tape", "option_far_contract",
                                              "option_expiry_liquidity", "option_quote", "spx_chain_expiry_strike",
-                                             "vix_chain_expiry_strike")})
+                                             "vix_chain_expiry_strike", "option_flow_daily", "report_option_day",
+                                             "report_option_cover")})
 # Rows a table shares between datasets: the earnings set (``set_name`` earnings) is uw/option_screener's, the IBKR
 # year of ``iv_daily`` (``source`` ibkr) is ibkr/iv_history's, a row the ThetaData chain derived (``source`` thetadata,
 # #2017/#2019) is thetadata/option_chain's. Their ``status`` is that dataset's newest check; the last match wins.
 # The ThetaData entry holds for the derived tables only: ``iv_daily`` also has thetadata/iv_history's thetadata rows.
 _DERIVED = ("option_eod", "option_strike", "option_expiry", "option_daily", "er_options")
 _SHARED_STATUS = (("set_name", "earnings", "uw/option_screener", None), ("source", "ibkr", "ibkr/iv_history", None),
-                  ("source", "thetadata", "thetadata/option_chain", _DERIVED))
+                  ("source", "thetadata", "thetadata/option_chain", _DERIVED),
+                  ("source", "thetadata", "thetadata/option_trades", ("option_print",)))
 
 
 def _ticker_list(tickers: Iterable[str] | str) -> list[str]:
@@ -2530,14 +2559,55 @@ def option_daily(tickers: Iterable[str] | str, start=None, end=None) -> list[dic
 
 def option_prints(ticker: str, session_date, set_name: str | None = None) -> list[dict]:
     """``option_print``: the last 50 prints of one name and session, newest first, with ``side`` (ask, bid, mid or
-    NULL) and ``package``; of either set when ``set_name`` is None."""
+    NULL) and ``package``; of either set when ``set_name`` is None. ``set_name="big"``: the session's 50 largest by
+    premium instead (ThetaData's sessions only)."""
     t = str(ticker).strip().upper()
     sql = "SELECT * FROM option_print WHERE ticker = ? AND session_date = ?"
     params: list = [t, _day(session_date)]
     if set_name is not None:
         sql += " AND set_name = ?"
         params.append(set_name)
+    else:
+        sql += " AND set_name <> 'big'"
     return _option_rows("option_print", sql + " ORDER BY executed_at DESC, print_id", params)
+
+
+def option_flow(tickers: Iterable[str] | str, start=None, end=None) -> list[dict]:
+    """``option_flow_daily`` (options 10, #2018): the day's option volume and premium of each name by side, by ticker
+    and session. A file built before options 10 has no such table: that reads as no rows, not an error."""
+    names = _ticker_list(tickers)
+    if not names:
+        return []
+    sql = f"SELECT * FROM option_flow_daily WHERE ticker IN ({', '.join('?' * len(names))})"
+    params: list = list(names)
+    if start is not None:
+        sql += " AND session_date >= ?"
+        params.append(_day(start))
+    if end is not None:
+        sql += " AND session_date <= ?"
+        params.append(_day(end))
+    return _rows("option_flow_daily", sql + " ORDER BY ticker, session_date", params, missing_table_ok=True)
+
+
+def report_option_days(security_ids: Iterable[str] | str, start=None, end=None) -> list[dict]:
+    """The option days before the past earnings reports of ``security_ids`` whose report day lies in ``start`` to ``end``
+    (options 11, #2963), one row per report and asked session, by security, report day and session. ``read`` false: the
+    session was not read, ``reason`` says why. ``read`` true: ``short_*`` and ``leaps_*`` are the bullish (``up``) and
+    bearish (``down``) dollars of the big trades, with packages and without (``s_``); NULL when none was made. A file
+    built before options 11 has no such table: that reads as no rows, not an error."""
+    ids = [security_ids] if isinstance(security_ids, str) else list(security_ids)
+    where, params = "c.security_id IN (SELECT unnest(?::TEXT[]))", [[str(i).strip() for i in ids]]
+    for bound, op in ((start, ">="), (end, "<=")):
+        if bound is not None:
+            where += f" AND c.report_day {op} ?"
+            params.append(_day(bound))
+    sides = ", ".join(f"{g}.{c} AS {name}_{c}" for g, name in (("s", "short"), ("l", "leaps"))
+                      for c in ("up", "down", "s_up", "s_down"))
+    joins = " ".join(f"LEFT JOIN report_option_day {g} ON {g}.grp = '{name}' AND {g}.security_id = c.security_id "
+                     f"AND {g}.report_day = c.report_day AND {g}.session_date = c.session_date AND c.read"
+                     for g, name in (("s", "short"), ("l", "leaps")))
+    return _rows("report_option_cover", f"SELECT c.*, {sides} FROM report_option_cover c {joins} WHERE {where} "
+                 "ORDER BY c.security_id, c.report_day, c.session_date", params, missing_table_ok=True)
 
 
 def iv_history(tickers: Iterable[str] | str, start=None, end=None, days: int | None = 30,
@@ -2676,6 +2746,8 @@ def far_contract_sessions() -> list[dict]:
                  "count(*) FILTER (WHERE oi_status = 'pending') AS pending, "
                  "count(*) FILTER (WHERE oi_status = 'stale') AS stale, "
                  "count(*) FILTER (WHERE oi_status = 'missing') AS missing, "
+                 # #3063: of the stale and the missing, those whose own day has no open interest: no late read
+                 "count(*) FILTER (WHERE oi_status IN ('stale', 'missing') AND open_interest IS NULL) AS no_own, "
                  # #2910: how many have a value, for ``app/column_fill.py``
                  "count(premium) AS with_premium, count(volume) AS with_volume, count(open_interest) AS with_open_interest, "
                  "count(opened_share) AS with_opened_share, "

@@ -11,7 +11,7 @@
   are not read: a late price is never shown as live.
 - The one place a late price is asked for is ``subscribe_late``: an index the account has no live price of. It comes as its
   own event, never as a quote. IBKR reads the market data type when it answers a request, not when it gets it: type 1
-  sent right after the request gave 354 (26 Dec 2026). So nothing else is sent until that request is answered.
+  sent right after the request gave 354 (26 Dec 2026). So nothing else is sent until that request is answered or cancelled.
 - An answer for a request id no longer held (after a cancel) is dropped.
 
 Framing read off ``ib_async`` 2.1.0: ``HISTORICAL_DATA`` (17) rows are ``date, open, high, low, close, volume, average,
@@ -51,7 +51,7 @@ class IbkrSource:
     def _forget(self) -> None:
         self.held: dict[int, tuple[str, str | int]] = {}      # request id -> (kind, symbol or contract id)
         self.ids: dict[tuple[str, str | int], int] = {}
-        self.queue: deque[bytes | int] = deque()             # an id: wait here until that request is answered
+        self.queue: deque[bytes | tuple[int, bytes, bytes]] = deque()   # a tuple is a late request, see ``subscribe_late``
         self.waiting: tuple[int, float] | None = None         # (request id, until when)
         self.tokens, self.refilled = float(BURST), self.clock()
 
@@ -75,10 +75,11 @@ class IbkrSource:
         self._cancel("quote", sym)
 
     def subscribe_late(self, sym: str) -> None:
-        """The price 15 minutes late. ``_send_due`` goes back to live before it sends any other request."""
+        """The price 15 minutes late. ``_send_due`` goes back to live before it sends any other request. One entry of the
+        queue holds the id, the change to late prices and the request: they are sent together or not at all."""
         self._ask("late", sym, tws.contract_for(sym), lambda rid, c: (tws.REQ_MKT_DATA, 11, rid, *c.fields(), False, "", False, False, ""))
         request = self.queue.pop()
-        self.queue += (tws.encode(tws.REQ_MARKET_DATA_TYPE, 1, tws.DELAYED), request, self.ids[("late", sym)])
+        self.queue.append((self.ids[("late", sym)], tws.encode(tws.REQ_MARKET_DATA_TYPE, 1, tws.DELAYED), request))
 
     def unsubscribe_late(self, sym: str) -> None:
         self._cancel("late", sym)
@@ -133,6 +134,13 @@ class IbkrSource:
         if rid is None:
             return
         del self.held[rid]
+        if kind == "late":
+            unsent = next((m for m in self.queue if isinstance(m, tuple) and m[0] == rid), None)
+            if unsent is not None:                       # IBKR never got it: nothing to cancel, nothing to wait for
+                self.queue.remove(unsent)
+                return
+            if self.waiting is not None and self.waiting[0] == rid:
+                self.waiting = (rid, 0.0)                # nobody wants the answer any more
         self.queue.append(tws.encode(CANCEL_HISTORICAL_DATA, 1, rid) if kind == "bars"
                           else tws.encode(tws.CANCEL_MKT_DATA, 2, rid))
 
@@ -147,10 +155,14 @@ class IbkrSource:
         self.refilled = now
         if self.queue and self.tokens >= 1:
             self.client._sock.settimeout(OPEN_TIMEOUT_S)     # the read's short timeout could cut a message in half
-        while self.queue and self.tokens >= 1:
+        while self.queue and self.tokens >= (2 if isinstance(self.queue[0], tuple) else 1):
             message = self.queue.popleft()
-            if isinstance(message, int):
-                self.waiting = (message, now + LATE_ANSWER_S)
+            if isinstance(message, tuple):
+                rid, late_prices, request = message
+                self.waiting = (rid, now + LATE_ANSWER_S)
+                self.client._send(late_prices)
+                self.client._send(request)
+                self.tokens -= 2
                 return
             self.client._send(message)
             self.tokens -= 1

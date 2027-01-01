@@ -1599,7 +1599,7 @@ def _liquidity_cell(card) -> str:
     # Liquidity is a quality/info signal — never green.
     tone = {"Excellent": "info", "Tradeable": "muted", "Thin": "bear"}.get(lbl, "muted")
     if lbl == "N/A":
-        tip = "No stored options liquidity row for this name in this run: liquidity unknown, not scored as thin."
+        tip = "No stored options liquidity row, or no open interest in it, for this name in this run: liquidity unknown, not scored as thin."
     else:
         tip = "Options tradability from OptVol + OI (Excellent / Tradeable / Thin)."
     return _badge(tone, lbl, title=tip)
@@ -1799,7 +1799,7 @@ def _methodology_tables(filter_stats: dict = None) -> str:
     h += '<h3 style="color:#58a6ff;font-size:13px;margin:20px 0 8px">Active Scoring Rules — Composite Inputs</h3>'
     h += '<table style="font-size:11px"><tr><th>Rule</th><th>Role</th><th>What It Scores</th><th>Data Source</th></tr>'
     rule_rows = [
-        ("R1 · Drivers", "reserved 0%", "30-day change of the EPS estimate before the report; shown, no vote", "yfinance EPS trend (stored); none once the report is out or where it is of another quarter"),
+        ("R1 · Drivers", "reserved 0%", "30-day change of the EPS estimate before the report; shown, no vote", "The stored EPS estimates of Alpha Vantage, Yahoo's for a company it has none for; none once the report is out or where it is of another quarter"),
         ("R2 · EPS surprise history", "logged (0%)", "Recency-weighted EPS surprise + median; recorded, no vote until the forward record shows an edge (#1980)", "earnings_reported (EPS vs consensus)"),
         ("R3 · Financials", "no vote (0%)", "GAAP operating margin + opex/franchise tag; no vote until a forward test shows an edge", "SEC statements filed before the report day (stored); without them the drawer says why"),
         ("R4 · Volatility", "vehicle 0%", "Expected-move box, volume-book GEX regime, last-4 straddle", "The stored evening options set (GEX levels, strikes, term structure) and stored IV history; a name the nightly option chain does not hold has none"),

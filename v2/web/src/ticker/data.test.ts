@@ -77,9 +77,9 @@ describe('the closes', () => {
 
 describe('each card reads as its board does', () => {
   it('Earnings Radar: the day, the tiles and the expected move', () => {
-    expect(drawn('module_earnings_radar').scope).toBe('Tier B — Watchlist — AM');
-    expect(pairs(drawn('module_earnings_radar'))).toEqual(['Reports: 12/24 AM', 'Action: OPTIONS_BULL', 'Direction: BULLISH_LEAN', 'Confidence: 62%', 'Expected move: 6.4%']);
-    expect(reportsOn(sample.full.cards)).toBe('12/24 AM');
+    expect(drawn('module_earnings_radar').scope).toBe('Tier B, watchlist');
+    expect(pairs(drawn('module_earnings_radar'))).toEqual(['Reports: 24 Dec, before open', 'Action: Options, bullish', 'Direction: ▲ Bullish', 'Confidence: 62%', 'Expected move: 6.4%']);
+    expect(reportsOn(sample.full.cards)).toBe('24 Dec, before open');
     expect(reportsOn(sample.alone.cards)).toBeNull();
   });
   it('Co-movement: a group per level, and who moves with it', () => {

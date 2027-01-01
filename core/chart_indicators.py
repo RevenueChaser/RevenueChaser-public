@@ -4,12 +4,15 @@ The door (``v2/door/quotes.py``) calculates here and the web and the phone draw 
 formula. The door's image has no pandas: this module needs the standard library and ``core.calendar`` only.
 The rules in words, and how a Pine script becomes a row here: ``docs/v2/indicators.md``.
 
-A bar document is what the ingest stores: columns ``t`` (the bar's start, epoch seconds), ``o h l c v``, plus ``ts``.
+A bar document is a chart as the ingest knows it: columns ``t`` (the bar's start, epoch seconds), ``o h l c v``, plus
+``ts``. ``answer`` calculates one; ``Chart`` gives the same answer again cheaply while only the newest bar moves.
 """
 from __future__ import annotations
 
+import json
 import math
 import re
+from bisect import bisect_left
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -178,17 +181,18 @@ class Indicator:
     scale: tuple[float, float] | None = None    # a fixed range of its own pane
     guides: tuple[float, ...] = ()
     decimals: int = 4
+    window: Callable[..., int] | None = None    # how many of the last candles decide its last value; None: all of them
 
 
 _LENGTH = Param("length", 2, 400)
 INDICATORS = {row.id: row for row in (
-    Indicator("sma", "SMA", "mean of the last closes", _sma, ((20,), (50,), (200,)), (_LENGTH,)),
+    Indicator("sma", "SMA", "mean of the last closes", _sma, ((20,), (50,), (200,)), (_LENGTH,), window=lambda n: n),
     Indicator("ema", "EMA", "exponential mean of the closes, seeded with their first mean", _ema,
               ((20,), (50,), (200,), (9,)), (_LENGTH,)),
     Indicator("vwap", "VWAP", "(high + low + close) / 3 of the candles shown, weighted by volume, from the start of each day", _vwap, ((),)),
     Indicator("bb", "Bollinger", "mean of the last closes, and the deviation of the same closes above and below it",
               _bollinger, ((20, 2),), (_LENGTH, Param("deviations", 0.5, 4, 0.5)),
-              series=(("basis", "dashed"), ("upper", "line"), ("lower", "line"))),
+              series=(("basis", "dashed"), ("upper", "line"), ("lower", "line")), window=lambda n, k: n),
     Indicator("rsi", "RSI", "Wilder's mean gain against his mean loss, 0 to 100", _rsi, ((14,),),
               (Param("length", 2, 100),), pane="own", scale=(0, 100), guides=(30, 70)),
     Indicator("macd", "MACD", "fast EMA minus slow EMA, its own EMA as the signal, and their difference", _macd,
@@ -241,19 +245,24 @@ def parse(text: str) -> list[Choice]:
 
 # ── The answer ───────────────────────────────────────────────────────────────────────────────────────────────
 
-def answer(doc: dict, minutes: int, chosen: list[Choice], *, full: bool) -> dict:
-    """The document with its bars folded to ``minutes``, the newest ``SENT`` of them, and one entry per choice under ``ind``.
-
-    ``full``: the ingest holds as many bars as it keeps, so older ones were dropped. Then a first day that does not
-    start at 09:30 is a cut one: it has no VWAP and no part of a candle. Without it that day only traded late.
-    """
+def _candles(doc: dict, minutes: int, full: bool) -> tuple[Bars, Bars, bool]:
+    """The bars a chart is calculated over, their candles of ``minutes``, and whether the first day is cut."""
     if minutes == 1 and len(doc["t"]) > WINDOW:
         doc, full = {**doc, **{k: doc[k][-WINDOW:] for k in "tohlcv"}}, True
     stored = read(doc)
     cut = full and bool(stored.t) and stored.t[0] != _opens(stored.t[:1])[0]
     bars = fold(stored, minutes, cut=cut)
     # a cut day whose only candle was dropped is gone, and the day after it is whole
-    cut = cut and bool(bars.t) and _opens(bars.t[:1]) == _opens(stored.t[:1])
+    return stored, bars, cut and bool(bars.t) and _opens(bars.t[:1]) == _opens(stored.t[:1])
+
+
+def answer(doc: dict, minutes: int, chosen: list[Choice], *, full: bool) -> dict:
+    """The document with its bars folded to ``minutes``, the newest ``SENT`` of them, and one entry per choice under ``ind``.
+
+    ``full``: the ingest holds as many bars as it keeps, so older ones were dropped. Then a first day that does not
+    start at 09:30 is a cut one: it has no VWAP and no part of a candle. Without it that day only traded late.
+    """
+    _, bars, cut = _candles(doc, minutes, full)
     early = max(0, len(bars.t) - SENT)          # calculated over, not sent
     out = {**doc, **{k: column[early:] for k, column in bars._asdict().items()}, "tf": minutes,
            "end": _end(bars.t[-1], minutes) if bars.t else None, "ind": []}
@@ -269,3 +278,49 @@ def answer(doc: dict, minutes: int, chosen: list[Choice], *, full: bool) -> dict
             entry["guides"] = list(row.guides)
         out["ind"].append(entry)
     return out
+
+
+MARK = "\0"                                 # stands in a prepared text where a newest number goes
+
+
+def _text(got: dict) -> str:
+    return json.dumps(got, separators=(",", ":"), allow_nan=False)
+
+
+class Chart:
+    """The answer as JSON while only the newest bar moves, which is what happens within a minute.
+
+    A formula looks back only, so another newest bar changes the last number of each column and nothing before it. The
+    text of the rest is made once, here; ``text`` calculates the last numbers and puts them in their places. It
+    changes nothing it holds, so two requests may use one chart at a time.
+    """
+
+    def __init__(self, held: dict, newest: list, minutes: int, chosen: list[Choice], *, full: bool, **extra: str):
+        """``held``: the columns of all bars but the newest. ``newest``: that bar's t, o, h, l, c, v, or nothing."""
+        self.held, self.extra, self.minutes, self.chosen, self.full = held, extra, minutes, chosen, full
+        self.parts: list[str] = []
+        doc = self._doc(newest, MARK)
+        stored, bars, self.cut = _candles(doc, minutes, full)
+        if not newest or stored.t[-1:] != newest[:1] or not bars.t:       # nothing to put a newest number in
+            return
+        self.running = Bars(*(column[bisect_left(stored.t, bars.t[-1]):-1] for column in stored))     # the last candle's
+        self.before = Bars(*(column[:-1] for column in bars))
+        out = answer(doc, minutes, chosen, full=full)
+        for line in [out[k] for k in "tohlcv"] + [series["v"] for entry in out["ind"] for series in entry["series"]]:
+            line[-1] = MARK
+        self.parts = _text(out).split(_text(MARK))
+
+    def _doc(self, newest: list, ts: float | str) -> dict:
+        return {**{k: self.held[k] + newest[i:i + 1] for i, k in enumerate("tohlcv")}, "ts": ts, **self.extra}
+
+    def text(self, newest: list, ts: float) -> str:
+        """The answer with this newest bar, which starts at the same minute as the one the chart was made with."""
+        if not self.parts or not all(x is not None and math.isfinite(x) for x in newest):
+            return _text(answer(self._doc(newest, ts), self.minutes, self.chosen, full=self.full))
+        candle = fold(Bars(*(column + [x] for column, x in zip(self.running, newest))), self.minutes)
+        bars = Bars(*(column + x for column, x in zip(self.before, candle)))
+        last = [x for x, in candle] + [ts]
+        for _, row, values in self.chosen:
+            seen = Bars(*(column[-row.window(*values):] for column in bars)) if row.window else bars
+            last += [x if x is None else round(x, row.decimals) for *_, x in row.calculate(seen, self.cut, *values)[0]]
+        return "".join(part + number for part, number in zip(self.parts, [*map(_text, last), ""], strict=True))

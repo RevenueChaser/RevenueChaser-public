@@ -3,6 +3,7 @@ TradingView's float, each mocked at its boundary (HTTP; Yahoo at its one lookup 
 from __future__ import annotations
 
 import json
+import logging
 from datetime import date, datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlparse
 
@@ -287,6 +288,16 @@ def test_yahoo_float_not_paced_and_stopped_on_429(monkeypatch):
     assert rows["BRK-B"]["security_id"] == "072726:02" and rows["AAPL"]["source_as_of"] == TUE
     assert any("429" in n and "after 2 names asked" in n for n in ctx.notes)
     assert ctx.calls["yfinance"][2] == 3                                 # one 429 counted per refused attempt
+
+
+def test_a_refusal_named_late_in_yahoos_text_is_still_read_as_one():
+    """#2717: the text was cut at 300 characters, and the run's stop rule reads the cut text."""
+    def ask():
+        logging.getLogger("yfinance").error("HTTP Error: %s 429 Too Many Requests", "<html> " * 60)
+        return {}
+
+    answer, text = floats.heard(ask)
+    assert answer == {} and len(text) <= 300 and floats._refused(text)
 
 
 def test_yahoo_float_asks_a_refused_name_again_and_keeps_it(monkeypatch):

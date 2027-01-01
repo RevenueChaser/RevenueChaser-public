@@ -86,6 +86,17 @@ def test_a_filing_of_the_day_itself_is_not_known_yet():
     assert Q1_27 not in _known(date(2026, 10, 27)) and FY25 in _known(date(2026, 10, 27))
 
 
+def test_a_bank_known_by_its_sic_code_alone_reads_its_two_lines(monkeypatch):
+    body = fx.msft_facts()
+    for tag, val in (("InterestIncomeExpenseNet", 200_000), ("NoninterestIncome", 30_000)):
+        body["facts"]["us-gaap"][tag] = {"units": {"USD": [
+            fx._fact(val, "2025-06-30", fx.K25, "2025-07-30", "10-K", "FY", 2025, "2024-07-01")]}}
+    _keep_facts("2026-11-05T19:00", body)
+    assert _known(date(2026, 11, 20))[FY25]["value"] == 281_000
+    monkeypatch.setattr(companyfacts, "sic", {MSFT: "6141"}.get)
+    assert _known(date(2026, 11, 20))[FY25]["value"] == 230_000         # #3222
+
+
 def test_no_raw_file_and_nothing_filed_yet_are_told_apart():
     _keep_facts("2026-11-05T19:00", fx.msft_facts())
     assert as_known.facts([f"0000{MSFT}", "1"], date(2020, 1, 2)) == {f"0000{MSFT}": [], "1": None}

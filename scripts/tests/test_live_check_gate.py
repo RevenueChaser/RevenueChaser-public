@@ -1,6 +1,7 @@
 """scripts/live_check_gate.py: a pull request that changes a board's calculation names its read on the live data."""
 from __future__ import annotations
 
+import ast
 import os
 import subprocess
 from pathlib import Path
@@ -51,6 +52,36 @@ def test_which_files_compute_a_shown_number(path, counts):
 
 def test_every_named_core_file_exists():
     assert [path for path in sorted(mod.CORE | mod.MOVES_ONLY) if not (_REPO / path).is_file()] == []
+
+
+@pytest.mark.parametrize("path, counts", [
+    ("core/providers/sec_edgar.py", True),
+    ("rcdata/build/fundamentals/facts.py", True),       # PR 3102, PR 3129
+    ("rcdata/build/fundamentals/co_filer.py", True),    # PR 2744
+    ("rcdata/build/fundamentals/brand_new.py", True),   # a new file counts until it is named as not counted
+    ("rcdata/build/fundamentals/yf_earnings.py", False),
+    ("rcdata/build/fundamentals/tables.py", False),
+    ("rcdata/build/fundamentals/README.md", False),
+    ("rcdata/build/fundamentals/tests/test_facts.py", False),
+    ("core/providers/yfinance.py", False),
+])
+def test_which_files_sec_figures_are_read_with(path, counts):
+    assert mod.reads_sec(path) is counts
+
+
+def test_no_file_left_out_of_the_count_is_imported_by_what_it_counts():
+    assert [path for path in sorted(mod.NOT_COUNTED | {mod.SEC_PROVIDER}) if not (_REPO / path).is_file()] == []
+    seen, todo = set(), ["companyfacts"]
+    while todo:
+        name = todo.pop()
+        if name in seen or not (_REPO / mod.SEC_FOLDER / f"{name}.py").is_file():
+            continue
+        seen.add(name)
+        for node in ast.walk(ast.parse((_REPO / mod.SEC_FOLDER / f"{name}.py").read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ImportFrom) and node.level == 1:
+                todo += [node.module] if node.module else [alias.name for alias in node.names]
+    assert {"facts", "own_xbrl", "co_filer", "filings"} <= seen
+    assert {f"{mod.SEC_FOLDER}{name}.py" for name in seen} & mod.NOT_COUNTED == set()
 
 
 @pytest.fixture
@@ -119,6 +150,142 @@ def test_an_unknown_commit_fails(pr):
 ])
 def test_the_escape_needs_a_reason(pr, body, live):
     assert _live(body)["live"] == live
+
+
+FACTS = "rcdata/build/fundamentals/facts.py"
+
+
+def _count(commit: str) -> str:
+    return (f"Live check: {commit}, 5356 companies counted, 1,352 changed, 23 lost, 151 marked "
+            "(against 834e7828e, equal to the live store at 5189 of them)")
+
+
+@pytest.fixture
+def sec_pr(pr):
+    """As ``pr``, but HEAD changes only a file that SEC figures are read with."""
+    pr("rcdata/build/fundamentals/own_xbrl.py", "o = 1\n")
+    subprocess.run(["git", "branch", "-f", "base"], check=True)
+    pr(FACTS, "f = 1\n")
+    return pr
+
+
+@pytest.mark.parametrize("body", [
+    "", "Live check: n/a - adds missing values only", "Live check: HEAD, 3 names changed, 0 above the limit",
+    "Live check: HEAD, 5356 companies counted",
+    "Live check: HEAD, 0 companies counted, 0 changed, 0 lost, 0 marked"])
+def test_only_a_count_passes_for_an_sec_reading_file(sec_pr, body):
+    head = sec_pr("docs/a.md", "text\n")
+    result = _live(body.replace("HEAD", head))
+    assert result["live"] == "fail" and FACTS in result["note"] and "scripts/sec_count.py" in result["note"]
+
+
+def test_a_count_stays_good_until_any_sec_reading_file_changes(sec_pr):
+    count = _count(sec_pr(FACTS, "f = 2\n"))
+    sec_pr("docs/a.md", "text\n")
+    assert _live(count)["live"] == "pass"
+    # Main changes another one and the pull request takes it in: its own diff is still facts.py, as it was counted.
+    sec_pr("rcdata/build/fundamentals/own_xbrl.py", "o = 2\n")
+    sec_pr(FACTS, "f = 1\n")
+    subprocess.run(["git", "branch", "-f", "base"], check=True)
+    sec_pr(FACTS, "f = 2\n")
+    result = _live(count)
+    assert result["live"] == "fail" and "own_xbrl.py" not in result["note"] and "the count ran on" in result["note"]
+
+
+def test_a_count_fails_until_the_change_main_got_meanwhile_is_taken_in(sec_pr):
+    def git(*args):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args], check=True, capture_output=True)
+    count = _count(sec_pr(FACTS, "f = 2\n"))
+    git("checkout", "-qb", "work")
+    git("checkout", "-q", "base")
+    sec_pr("rcdata/build/fundamentals/own_xbrl.py", "o = 2\n")
+    git("checkout", "-q", "work")
+    result = _live(count)
+    assert result["live"] == "fail" and "own_xbrl.py" in result["note"] and "Merge the base in" in result["note"]
+    git("merge", "-q", "--no-edit", "base")
+    assert "the count ran on" in _live(count)["note"]
+    head = subprocess.run(["git", "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+    assert _live(f"{count}\n{_count(head)}")["live"] == "pass"         # the older line may stay
+
+
+def test_a_count_on_an_unknown_commit_fails(sec_pr):
+    assert _live(_count("a" * 40))["live"] == "fail"
+
+
+def test_an_exact_way_back_to_an_earlier_main_needs_no_count(sec_pr):
+    def git(*args):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args], check=True,
+                              capture_output=True, text=True).stdout.strip()
+    good = git("rev-parse", "base")
+    inside = git("rev-parse", "HEAD")                   # f = 1, only ever inside the branch that main takes in now
+    sec_pr(FACTS, "f = 2\n")
+    git("checkout", "-qb", "work")
+    git("checkout", "-q", "base")
+    git("merge", "-q", "--no-ff", "--no-edit", "work")
+    git("checkout", "-qb", "back")
+    git("rm", "-q", FACTS)                              # it was not there at ``good``
+    sec_pr("docs/why.md", "taken back\n")
+    assert _live(f"Live check: take-back to {good}")["live"] == "pass"
+    assert _live(f"Live check: take-back to {'a' * 40}")["live"] == "fail"
+    assert _live("Live check: n/a - takes it back")["live"] == "fail"
+    sec_pr("rcdata/build/cik_history.py", "new = 1\n")   # no SEC-reading file, but code that comes along
+    assert "is not as it was there" in _live(f"Live check: take-back to {good}")["note"]
+    git("rm", "-q", "rcdata/build/cik_history.py")
+    sec_pr("rcdata/build/fundamentals/own_xbrl.py", "o = 9\n")
+    assert "is not as it was there" in _live(f"Live check: take-back to {good}")["note"]
+    git("checkout", "-q", inside, "--", "rcdata")
+    sec_pr("docs/why.md", "to a state that was never main\n")
+    assert _live(f"Live check: take-back to {inside}")["live"] == "fail"
+
+
+@pytest.fixture
+def way_back(sec_pr):
+    """HEAD takes facts.py and cik_history.py back to ``main`` as it was at ``way_back.good``."""
+    def git(*args):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args], check=True,
+                              capture_output=True, text=True).stdout.strip()
+    sec_pr("core/zed.py", "z = 1\n")
+    good = sec_pr("rcdata/build/cik_history.py", "a = 1\n\n\n\n\n\n\n\nb = 1\n")
+    sec_pr(FACTS, "f = 2\n")
+    sec_pr("rcdata/build/cik_history.py", "a = 2\n\n\n\n\n\n\n\nb = 1\n")
+    git("branch", "-f", "base")
+    git("checkout", "-qb", "back")
+    git("checkout", "-q", good, "--", "rcdata")
+    git("commit", "-qm", "back")
+    sec_pr.git, sec_pr.line = git, f"Live check: take-back to {good}"
+    return sec_pr
+
+
+@pytest.mark.parametrize("name", [
+    ":!core/zed.py", ":x.py", "core/\u00e9.py", 'core/a"b.py', "rcdata/build/fundamentals/\u00e9.py"])
+def test_a_file_name_does_not_hide_new_code_beside_a_way_back(way_back, name):
+    assert _live(way_back.line)["live"] == "pass"
+    way_back("core/zed.py", "z = 2\n")
+    way_back(name, "n = 1\n")
+    assert _live(way_back.line)["live"] == "fail"
+    way_back("core/zed.py", "z = 1\n")                 # the oddly named file alone
+    assert _live(way_back.line)["live"] == "fail"
+
+
+def test_an_oddly_named_sec_reading_file_is_seen(pr):
+    subprocess.run(["git", "branch", "-f", "base"], check=True)
+    pr("rcdata/build/fundamentals/\u00e9.py", "e = 1\n")
+    assert _live("")["live"] == "fail"
+
+
+def test_a_way_back_waits_when_main_changed_one_of_its_files_since(way_back):
+    way_back.git("checkout", "-q", "base")
+    way_back("rcdata/build/cik_history.py", "a = 2\n\n\n\n\n\n\n\nb = 2\n")
+    way_back.git("checkout", "-q", "back")
+    assert "main changed one since" in _live(way_back.line)["note"]
+
+
+def test_a_change_of_both_kinds_needs_both_lines(pr):
+    count = _count(pr(FACTS, "f = 1\n"))
+    escape = "Live check: n/a - a comment only"
+    assert _live(count)["live"] == "fail" and "core/ownership.py" in _live(count)["note"]
+    assert _live(escape)["live"] == "fail" and FACTS in _live(escape)["note"]
+    assert _live(f"{escape}\n{count}")["live"] == "pass"
 
 
 def test_a_pull_request_with_no_calculation_is_skipped(pr):

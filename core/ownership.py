@@ -211,18 +211,30 @@ def sec13f_filer_search(query: str, limit: int = 20) -> list[dict]:
 
 def sec13f_filer(cik: str) -> dict:
     """One 13F filer for the board's Investors view (#928, #779): ``holdings`` (its ``sec13f_filer_holdings`` rows),
-    ``style`` (its ``sec13f_filer_style`` row, None without one) and ``tags`` (Unusual Whales' tags), periods as ISO
-    dates. A part the store cannot give is empty, with a warning, never a failed board."""
+    ``style`` (its ``sec13f_filer_style`` row, None without one), ``tags`` (Unusual Whales' tags) and ``corrected`` (its
+    ``sec13f_corrected`` rows, #3167), periods as ISO dates. A part the store cannot give is empty, with a warning, never a failed board."""
     from revenuechaser.rcdata import read as rcread
 
-    out: dict = {"holdings": [], "style": None, "tags": []}
+    out: dict = {"holdings": [], "style": None, "tags": [], "corrected": []}
     try:
         out["holdings"] = [_iso_row(r) for r in rcread.filer_holdings_13f(cik)]
         style = rcread.filer_style_13f(ciks=[cik], limit=1)
         out["style"] = _iso_row(style[0]) if style else None
         out["tags"] = rcread.institution_tags(cik)
+        out["corrected"] = [_iso_row(r) for r in rcread.corrected_13f(cik=cik)]
     except Exception as exc:                      # noqa: BLE001 - an empty view, never a failed board
         logger.warning("13F filer %s unreadable: %s", cik, exc)
+    return out
+
+
+def sec13f_corrected(tickers, start: str) -> dict[str, list[dict]]:
+    """``{ticker: [row]}``: the ``sec13f_corrected`` rows of ``tickers`` (#3167) from the quarter ``start`` on, periods as
+    ISO dates."""
+    from revenuechaser.rcdata import read as rcread
+
+    out: dict[str, list[dict]] = {}
+    for r in rcread.corrected_13f(tickers, start=start):
+        out.setdefault(r["ticker"], []).append(_iso_row(r))
     return out
 
 
@@ -695,6 +707,7 @@ INSIDER_CLUSTER_DAYS = 30   # two or more insiders buying within this many days 
 INSIDER_PRICE_BAND = 5.0    # a line priced over 5x, or under 1/5 of, the stock's reference close is a typo
 _SHARE_CLASS = re.compile(r"\b(class|series)\s+([a-z])\b", re.I)
 _PREFERRED = re.compile(r"\b(preferred|preference|pfd)\b", re.I)
+_COMMON = re.compile(r"^(?!.*\bwarrants?\b.*\b(common|ordinary)\b).*\b(common|ordinary)\b", re.I)    # no "Warrants to buy Common Stock"
 
 
 def _day_closes(tickers, start: date, end: date) -> dict[str, list[tuple[date, float]]]:
@@ -720,12 +733,50 @@ def _preferred(title) -> bool:
     return found is not None and "common" not in title[:found.start()].lower()
 
 
-def _told_before(seen: dict, key: tuple, r: dict) -> bool:
-    """Whether another filing told this trade already (#2996). ``key`` is what makes two lines one trade, ending with the
-    shares held after it; ``seen`` holds the first line of each. Two holders without a 10 % owner between them stay two."""
-    first = seen.setdefault(key, r)
-    return key[-1] is not None and first.get("accession") != r.get("accession") and bool(
-        first.get("is_ten_pct") or r.get("is_ten_pct") or first.get("owner_cik") == r.get("owner_cik"))
+def _company_lines(tickers, code: str, start: date, today: date) -> dict[str, tuple[list[tuple[date, dict]], list[str]]]:
+    """``{ticker: (lines, classes)}``: the Form 4 lines of ``code`` of each ticker's company, each trade told once
+    (``_share_lines``), and the share classes whose closes can judge their price.
+
+    A share is read by its company, not by its ticker: the store names one class of a company (GOOGL, never GOOG) and
+    none where the filing's symbol box holds two ("HEI, HEI.A"), and such a company read as "nobody bought" (#3323). So
+    every class shows the company's trades, as the ticker page does. An ETF, a preferred share or a warrant is read by its
+    own ticker: an ETF's number is its trust's, shared with hundreds of others. A line the store names one of those for
+    is the company's when its title says common shares."""
+    from datetime import timedelta
+
+    from revenuechaser.core.identity.types import EXCLUDED_TYPES, OPERATING_TYPES
+    from revenuechaser.rcdata import read
+
+    def cik_of(value) -> str:
+        return str(value or "").lstrip("0")
+    names = sorted({str(t).strip().upper() for t in tickers if str(t or "").strip()})
+    types: dict[str, dict[str, str | None]] = {}
+    company: dict[str, str] = {}
+    no_share: set[str] = set()                  # the tickers of notes, warrants, preferred shares, funds
+    try:
+        for r in read.identity():
+            if r.get("security_type") in EXCLUDED_TYPES - {"spac", "cef"}:
+                no_share.add(r["ticker"])
+            elif cik_of(r.get("cik")) and r.get("security_type") in OPERATING_TYPES | {"spac", "cef"}:
+                types.setdefault(cik_of(r["cik"]), {})[r["ticker"]] = r["security_type"]
+                company[r["ticker"]] = cik_of(r["cik"])
+    except Exception as exc:  # noqa: BLE001 - the ticker's own filings beat a lost cell
+        logger.warning("insider trades read by ticker only, the companies are unread: %s: %s", type(exc).__name__, exc)
+    ciks = {company[t] for t in names if t in company}
+    end = today + timedelta(days=7)
+    rows: dict[str, list[dict]] = {}            # by company, or by ticker where that is what is read
+    read_already = set()                        # the company's lines that name one of its shares
+    for r in read.insider_transactions(sorted({*names, *(t for cik in ciks for t in types[cik])}), start=start, end=end):
+        ticker = str(r.get("ticker") or "").upper()
+        rows.setdefault(company.get(ticker, ticker), []).append(r)
+        if ticker in company:
+            read_already.add((r.get("accession"), r.get("tx_table"), r.get("line")))
+    for r in read.insider_transactions_filed(start, ciks):
+        if ((r["accession"], r["tx_table"], r["line"]) not in read_already and read._day(r["filed"]) <= end
+                and (r.get("ticker") not in no_share or _COMMON.search(str(r.get("security_title") or "")))):
+            rows.setdefault(cik_of(r["issuer_cik"]), []).append(r)
+    lines = {key: _share_lines([r for r in of if r.get("code") == code], start, today) for key, of in rows.items()}
+    return {t: (lines[key], _classes(t, types.get(key, {}))[0]) for t in names if lines.get(key := company.get(t, t))}
 
 
 def insider_buys(tickers, today: date | None = None, days: int = INSIDER_BUY_DAYS,
@@ -741,9 +792,13 @@ def insider_buys(tickers, today: date | None = None, days: int = INSIDER_BUY_DAY
     ticker with dropped lines only has ``buys`` 0 and ``usd`` None. A ticker with no buy has no key. A store error is
     raised, as ``finra_short`` does.
 
+    The buys are the company's (#3323): with two share classes both tickers show the same ones, so never add up a
+    company's tickers. A price is right when it fits one of the classes.
+
     One purchase that several holders report, each in an own filing (a company and the trust that controls it: ROL, 29
     Oct 2026), counts once: the same day, shares, price and shares held after (#2996). Two directors
-    with equal grants can buy and hold the same too, so two holders without a 10 % owner between them stay two.
+    with equal grants can buy and hold the same too, so two holders without a 10 % owner between them stay two. A
+    corrected filing (Form 4/A) takes the place of the one it corrects (#3335). Both as ``_share_lines`` has it.
 
     Without a close in the ``SPLIT_LOOKBACK_DAYS`` up to the buy day the check takes ``ref_price``, the quarter end's
     (#3066: it is up to three months old, and dropped the real buys of a stock that had fallen since). It is on today's
@@ -756,47 +811,43 @@ def insider_buys(tickers, today: date | None = None, days: int = INSIDER_BUY_DAY
     not a typo there and only the upper limit holds (#2659)."""
     from datetime import timedelta
 
-    from revenuechaser.rcdata import read
     today = today or date.today()
     start = today - timedelta(days=days)
-    got: dict[str, dict] = {}
-    lines: list[tuple[str, date, dict]] = []
-    seen: dict[tuple, dict] = {}
-    for r in read.insider_transactions(tickers, start=start, end=today + timedelta(days=7)):
-        day = read._day(r.get("transaction_date"))
-        if (r.get("code") != "P" or r.get("tx_table") != "non_derivative" or day is None or not start <= day <= today
-                or not (r.get("is_officer") or r.get("is_director") or r.get("is_ten_pct"))):
-            continue
-        ticker, after = str(r.get("ticker") or "").upper(), r.get("shares_after")
-        # A receipt can stand for the preferred share (ITUB, PBR-A).
-        if not r.get("shares") or not r.get("price") or ticker not in receipts and _preferred(r.get("security_title")):
-            continue
-        if _told_before(seen, (ticker, day, r["shares"], r["price"], after), r):
-            continue
-        lines.append((ticker, day, r))
-    traded = _day_closes({t for t, _, _ in lines}, start - timedelta(days=SPLIT_LOOKBACK_DAYS), today) if lines else {}
-    for ticker, day, r in lines:
-        shares, price = r["shares"], r["price"]
-        row = got.setdefault(ticker, {"usd": 0.0, "buys": 0, "owners": set(), "days": [], "dropped": 0})
-        basis = float(price)
-        seen_on, ref = next(((d, c) for d, c in reversed(traded.get(ticker, []))
+    told = _company_lines(tickers, "P", start, today)
+    traded = _day_closes({c for _, classes in told.values() for c in classes},
+                         start - timedelta(days=SPLIT_LOOKBACK_DAYS), today) if told else {}
+
+    def fits(of: str, day: date, price: float, receipt: bool) -> bool | None:
+        """Whether ``price`` can be one of the share ``of`` that day; None when nothing says what it cost."""
+        basis = price
+        seen_on, ref = next(((d, c) for d, c in reversed(traded.get(of, []))
                              if day - timedelta(days=SPLIT_LOOKBACK_DAYS) <= d <= day),
-                            (None, (ref_price or {}).get(ticker)))
-        for ex_date, ratio in (splits or {}).get(ticker, []):
+                            (None, (ref_price or {}).get(of)))
+        for ex_date, ratio in (splits or {}).get(of, []) if ref else ():
             if not ratio or not 0 < float(ratio) < float("inf"):              # NaN fails both
                 continue
             if seen_on is None and day < ex_date:
                 basis /= float(ratio)
             elif seen_on and seen_on < ex_date <= day:                        # the close is from before the split
                 ref /= float(ratio)
-        low = 0.0 if ticker in receipts else (ref or 0.0) / INSIDER_PRICE_BAND
-        if ref and not low <= basis <= ref * INSIDER_PRICE_BAND:
-            row["dropped"] += 1
-            continue
-        row["usd"] += float(shares) * float(price)
-        row["buys"] += 1
-        row["owners"].add(str(r.get("owner_cik") or r.get("owner_name")))
-        row["days"].append((day, str(r.get("owner_cik") or r.get("owner_name"))))
+        return (0.0 if receipt else ref / INSIDER_PRICE_BAND) <= basis <= ref * INSIDER_PRICE_BAND if ref else None
+    got: dict[str, dict] = {}
+    for ticker, (lines, classes) in told.items():
+        for day, r in lines:
+            # A receipt can stand for the preferred share (ITUB, PBR-A).
+            if (not _has_role(r) or not r.get("price")
+                    or ticker not in receipts and _preferred(r.get("security_title"))):
+                continue
+            shares, price = float(r["shares"]), float(r["price"])
+            row = got.setdefault(ticker, {"usd": 0.0, "buys": 0, "owners": set(), "days": [], "dropped": 0})
+            known = [ok for c in classes if (ok := fits(c, day, price, ticker in receipts)) is not None]
+            if known and not any(known):
+                row["dropped"] += 1
+                continue
+            row["usd"] += shares * price
+            row["buys"] += 1
+            row["owners"].add(str(r.get("owner_cik") or r.get("owner_name")))
+            row["days"].append((day, str(r.get("owner_cik") or r.get("owner_name"))))
     out = {}
     for ticker, row in got.items():
         if not row["buys"]:
@@ -949,9 +1000,23 @@ def _next_to(new: dict, old: dict) -> bool:
     return bool(one and other and new.get("direct_indirect") == old.get("direct_indirect") and (one[0] == other[1] or one[1] == other[0]))
 
 
+def _has_role(r: dict) -> bool:
+    return bool(r.get("is_officer") or r.get("is_director") or r.get("is_ten_pct"))
+
+
+def _teller(line: dict, r: dict) -> tuple[str, ...]:
+    """The fields that say who traded, where ``line`` takes them from ``r``: the first filing with a role. A role once told
+    stays, with its owner: a correction that leaves out the 10 % mark made a joint holder's filing a second purchase."""
+    if _has_role(line) or not _has_role(r):
+        return ()
+    return "owner_cik", "owner_name", "owners", "is_officer", "is_director", "is_ten_pct", "officer_title"
+
+
 def _share_lines(rows: list[dict], start: date, today: date) -> list[tuple[date, dict]]:
     """One company's Form 4 lines in its shares that are of a day from ``start`` to ``today``, each trade told once: under who
-    filed it first and ``filed`` on that day, with the numbers of its last correction (Form 4/A).
+    filed it first and ``filed`` on that day, with the numbers of its last correction (Form 4/A). Where who filed first ticks
+    no role and a later teller does, it stands under the one with the role: the first of two joint owners often ticks none
+    (GROW, 6 Nov 2026), and a purchase of nobody with a role is no insider's.
 
     A 4/A gives the lines it amends or adds and does not say which is which. A line that fits one of the same insider, day
     and kind of trade (``_alike``) takes its place, the best fit first; one that only has the shares or the price in common is
@@ -975,7 +1040,7 @@ def _share_lines(rows: list[dict], start: date, today: date) -> list[tuple[date,
     def numbers(r: dict) -> tuple:
         return r.get("code"), read._day(r["transaction_date"]), r["shares"], r.get("price"), r.get("shares_after")
 
-    def told_before(r: dict) -> int | None:                     # as ``_told_before`` has it, of each kind of share
+    def told_before(r: dict) -> int | None:                     # two holders without a 10 % owner between them stay two (#2996)
         return next((i for i in at.get(numbers(r), ()) if r.get("shares_after") is not None and _same_kind(r, lines[i][1]) and (
             r.get("is_ten_pct") or lines[i][1].get("is_ten_pct") or r.get("owner_cik") == lines[i][1].get("owner_cik"))), None)
     for _, filing in groupby(sorted(rows, key=order), key=order):
@@ -1001,7 +1066,8 @@ def _share_lines(rows: list[dict], start: date, today: date) -> list[tuple[date,
                     del free[old]
                     at.setdefault(numbers(r), []).append(old)
                     lines[old] = (day, {**lines[old][1], **{k: r.get(k) for k in (
-                        "shares", "price", "shares_after", "security_title", "aff10b5one", "acquired_disposed", "direct_indirect")}})
+                        "shares", "price", "shares_after", "security_title", "aff10b5one", "acquired_disposed", "direct_indirect",
+                        *_teller(lines[old][1], r))}})
                 todo = left
             if free and not todo and total == sum(old["shares"] for old in before.values()):
                 gone.update(free)
@@ -1011,6 +1077,8 @@ def _share_lines(rows: list[dict], start: date, today: date) -> list[tuple[date,
                     i = len(lines)
                     at.setdefault(numbers(r), []).append(i)
                     lines.append((day, r))
+                else:
+                    lines[i] = (day, {**lines[i][1], **{k: r.get(k) for k in _teller(lines[i][1], r)}})
                 mine.append(i)
     return [line for i, line in enumerate(lines) if i not in gone]
 

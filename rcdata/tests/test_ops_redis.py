@@ -68,6 +68,7 @@ def _script() -> dict:
     ops.finish_run("t2", "error", "no")              # a second close keeps the counts column as it is
     out["job_runs"] = ops.job_runs()
     out["last_builder"] = ops.last_builder_run()
+    out["last_job"] = [ops.last_job_run("universe"), ops.last_job_run("universe", skip="t2"), ops.last_job_run("nope")]
     out["runs_between"] = ops.runs_between(0, 2 * 10**9)
     ops.start_run("r1s", "market_series", "cli")
     ops.finish_run("r1s", "skipped", None, {"steps": {}, "note": "skipped: build skipped (--no-duckdb)"})

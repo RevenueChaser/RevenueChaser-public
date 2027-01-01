@@ -180,9 +180,39 @@ def test_an_attended_dataset_the_hourly_builder_claims_says_it_waits_for_the_run
 
 
 def test_attended_names_are_the_datasets_that_need_a_person():
-    """#1361: the WRDS datasets dropped the gate (that login asks for no Duo push), so the only name left is
-    ``delisted/serving``, which declares it for its own reason (#1219: never due on its own)."""
+    """#1361: the WRDS datasets dropped the gate (that login asks for no Duo push), so the names left are
+    ``delisted/serving`` and ``thetadata/report_option_days``, never due on their own (#1219, #2963)."""
     names = base.attended_names()
-    assert names == frozenset({"delisted/serving"})
+    assert names == frozenset({"delisted/serving", "thetadata/report_option_days"})
     assert "wrds/sec_idhist" not in names and "market_series" not in names
     assert all(base.attended(DATASETS[n]) for n in names)
+
+
+# ── One copy of the small helpers (#2241, #2244) ───────────────────────────────────────────────────────────────
+
+def test_the_live_comparison_reads_the_columns_both_files_have_and_filters_the_live_side():
+    """The spine, prices, fundamentals and delisted copies named every column, so a column added since the last build
+    stopped the check; they are wrappers of ``base.compare_with_live`` now."""
+    import duckdb
+    from revenuechaser.rcdata.build.spine import stage
+    live = serving.live_path("spine")
+    live.parent.mkdir(parents=True, exist_ok=True)
+    old = duckdb.connect(str(live))
+    old.execute("CREATE TABLE t AS SELECT * FROM (VALUES ('a', 1), ('b', 5), ('d', 4)) v(k, x)")
+    old.close()
+    con = duckdb.connect()
+    con.execute("CREATE TABLE t AS SELECT * FROM (VALUES ('a', 1, 9), ('b', 2, 9), ('c', 3, 9)) v(k, x, added_since)")
+    cols = ["k", "x", "added_since"]
+    assert stage.compare_live(con, "SELECT * FROM t", "t", cols) == (2, 2)
+    assert stage.compare_live(con, "SELECT * FROM t WHERE k < 'c'", "t", cols, "k < 'c'") == (1, 1)
+    con.close()
+
+
+def test_a_json_answer_may_carry_a_byte_order_mark_and_a_page_that_is_not_json_is_a_source_error():
+    import httpx
+    ask = httpx.Request("GET", "https://x.test/a")
+    assert base.json_body(httpx.Response(200, content=b'\xef\xbb\xbf{"a": 1}', request=ask)) == {"a": 1}
+    with pytest.raises(base.SourceError, match="x.test/a: not JSON"):
+        base.json_body(httpx.Response(200, content=b"<html>", request=ask))
+    with pytest.raises(base.SourceError, match="fed calendar: not JSON"):
+        base.json_body(httpx.Response(200, content=b"<html>", request=ask), "fed calendar")

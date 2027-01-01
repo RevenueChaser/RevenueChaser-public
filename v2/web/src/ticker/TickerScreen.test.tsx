@@ -47,7 +47,7 @@ it('one company on one page: who it is, its price, the valuation and a card per 
   await settled();
   await waitFor(() => expect(card('module_financials')?.textContent).toContain('$64.48'));
   await waitFor(() => expect(card('module_news')?.textContent).toContain('Earnings call 2026Q4 · Raised'));
-  expect(part('ticker-head')?.textContent).toMatch(/Northwind Semiconductor.*Nasdaq.*Technology.*Semiconductors.*S&P 500.*Reports12\/24 AM/);
+  expect(part('ticker-head')?.textContent).toMatch(/Northwind Semiconductor.*Nasdaq.*Technology.*Semiconductors.*S&P 500.*Reports24 Dec, before open/);
   expect(part('ticker-quote')?.textContent).toMatch(/^\$399\.00\+0\.25% on the close before.*Market cap \$500B of 21 Dec.*Close of 22 Dec.*52 weeks/);
   expect([...document.querySelectorAll('[data-rc="ticker-returns"] .rc-tile-label')].map((e) => e.textContent)).toEqual(['1W', '1M', '3M', '6M', 'YTD', '1Y', '3Y', '5Y']);
   // the menu's order, News among the boards that the page's own read brings

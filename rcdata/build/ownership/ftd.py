@@ -46,7 +46,6 @@ LINK = re.compile(r"""href\s*=\s*["']([^"']*cnsfails(\d{6}[ab])(?:_\d+)?\.zip)["
 FIRST_LOOKBACK = 3
 ABSENT_AFTER = timedelta(days=90)
 NEEDED = ("SETTLEMENT DATE", "CUSIP", "SYMBOL", "QUANTITY (FAILS)")
-META_SUFFIX = ".meta.json"
 SCHEMA = [("settlement_date", "DATE"), ("cusip", "TEXT"), ("symbol", "TEXT"), ("source_symbol", "TEXT"),
           ("quantity", "BIGINT"), ("description", "TEXT"), ("price", "DOUBLE"), ("half", "TEXT"),
           ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
@@ -99,8 +98,7 @@ def none_path(h: str) -> Path:
     return raw_dir() / f"cnsfails{h}.none"
 
 
-def _meta(raw: Path) -> Path:
-    return raw.with_name(raw.name + META_SUFFIX)
+_meta = base.meta_path
 
 
 def stored() -> list[str]:

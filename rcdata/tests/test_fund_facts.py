@@ -218,6 +218,13 @@ def test_a_company_that_has_a_total_keeps_it_when_the_fallback_tags_are_there_to
     ({"SecuredDebt": 75, "UnsecuredDebt": 1_614}, None, "AAT"),
     ({"NotesPayable": 3, "NotesAndLoansPayable": 221}, None, "OPAD"),
     ({"LongTermDebt": 0, "DebtCurrent": 1_712}, None, "SPOT"),
+    # #2733: the filer's own current portion of 0 says that nothing of DebtCurrent is inside LongTermDebt.
+    ({"LongTermDebt": 3_458, "DebtCurrent": 3_988, "LongTermDebtCurrent": 0}, 7_446, "CTVA 30 Sep 2026: the sum"),
+    ({"LongTermDebt": 3_458, "DebtCurrent": 3_988}, None, "no current portion filed proves nothing"),
+    ({"LongTermDebt": 3_458, "DebtCurrent": 3_988, "LongTermDebtCurrent": 100}, None, "a portion may be in both"),
+    ({"LongTermDebt": 0, "DebtCurrent": 1_712, "LongTermDebtCurrent": 0}, None, "a long-term line of 0 stays as it was"),
+    ({"LongTermDebt": 3_458, "DebtCurrent": 3_988, "LongTermDebtCurrent": 0, "UnsecuredDebt": 9_000}, None,
+     "a line above the sum as well"),
     ({"SecuredDebt": 75, "UnsecuredDebt": 1_614, "DebtLongtermAndShorttermCombinedAmount": 1_689}, 1_689,
      "the combined amount wins over the others"),
     ({"SecuredDebt": 75, "DebtLongtermAndShorttermCombinedAmount": 1_689, "NotesAndLoansPayable": 5_000}, None,
@@ -339,11 +346,26 @@ def test_a_fact_filed_before_its_period_starts_is_not_read_2158():
     amort = [(r["period_end"], r["value"]) for r in rows if r["field"] == "amortization_intangibles"]
     assert amort == [(date(2016, 9, 30), 74_000)]
     assert counts["filed_before_period"] == 1
-    # An instant filed before its end is no schedule: a balance sheet line stays.
+    # A balance filed a few days before its day is no schedule: a balance sheet line stays.
     filer["facts"]["us-gaap"]["Assets"] = {"units": {"USD": [
-        fx._fact(5_000, "2018-09-30", accn, "2016-11-20", "10-K", "FY", 2018)]}}
+        fx._fact(5_000, "2018-09-30", accn, "2018-09-23", "10-K", "FY", 2018)]}}
     rows, _, _ = facts.fact_rows(filer, "7")
     assert [r["value"] for r in rows if r["field"] == "total_assets"] == [5_000]
+
+
+def test_a_table_of_what_falls_due_is_no_debt_3011():
+    """PennyMac Mortgage, figures in millions: the 10-K for 2023 tags what falls due in 2026 as ``LongTermDebt`` of that
+    day. The day's own report has no such line, and its notes are the debt."""
+    def balance(val, end, accn, filed, form="10-K", fp="FY", fy=2023):
+        return {"units": {"USD": [fx._fact(val * 1_000_000, end, accn, filed, form, fp, fy)]}}
+    own = ("2026-09-30", "0001464423-26-000040", "2026-11-03", "10-Q", "Q3", 2026)
+    filer = {"cik": 1464423, "entityName": "PMT", "facts": {"us-gaap": {
+        "LongTermDebt": balance(1_690.0, "2026-09-30", "0001464423-24-000090", "2024-10-30", "10-Q", "Q3", 2024),
+        "NotesPayable": balance(2_503.5, *own), "Assets": balance(20_000, *own)}}}
+    rows, _, counts = facts.fact_rows(filer, "1464423")
+    debt = [(r["value"] / 1e6, r["filed"]) for r in rows if r["field"] == "total_debt"]
+    assert debt == [(2_503.5, date(2026, 11, 3))]
+    assert counts["filed_before_period"] == 1
 
 
 def test_an_ifrs_filer_has_no_rows_and_says_so():
@@ -735,6 +757,19 @@ def test_a_re_read_a_raw_only_run_left_untyped_is_typed_by_the_next_run_with_no_
                 "AND field = 'revenue' AND period_type = 'quarterly'") == [(fx.Q27,)]
 
 
+def test_a_company_that_left_the_universe_is_typed_again_by_a_new_rule(sec, monkeypatch):
+    """#3186: 104 rows of five companies stayed as an older rule wrote them, because only today's stocks were retyped."""
+    _answers(sec)
+    fx.run(companyfacts.NAME, mode="backfill", to="2026-10-26")
+    fx.spine(rows=[{**c, "tier": "D"} if c["cik"] == "46619" else c for c in fx.COMPANIES])
+    monkeypatch.setattr(sec_edgar, "EXTRACT_VERSION", sec_edgar.EXTRACT_VERSION + 1)
+    sidecar = companyfacts.common.parquet_dir(companyfacts.NAME) / "cik=46619" / "extract_version"
+    asked = len(sec.calls("CIK0000046619"))
+    fx.run(companyfacts.NAME, "2026-10-28")
+    assert sidecar.read_text() == str(sec_edgar.EXTRACT_VERSION)
+    assert len(sec.calls("CIK0000046619")) == asked
+
+
 @pytest.fixture
 def cf_paths(tmp_path, monkeypatch):
     raw, parquet = tmp_path / "raw", tmp_path / "parquet"
@@ -764,8 +799,9 @@ def test_a_partition_without_its_extract_version_sidecar_is_untyped(cf_paths):
     assert not sidecar.exists() and companyfacts._untyped("789019") == raw
 
 
-def test_a_partition_typed_under_an_older_extract_version_is_untyped_and_the_current_one_is_not(cf_paths):
-    raw, sidecar = _newer_parquet(str(sec_edgar.EXTRACT_VERSION - 1))
+@pytest.mark.parametrize("other", [-1, 1])      # a newer one: the code went back to an older version
+def test_a_partition_typed_under_another_extract_version_is_untyped_and_the_current_one_is_not(cf_paths, other):
+    raw, sidecar = _newer_parquet(str(sec_edgar.EXTRACT_VERSION + other))
     assert sidecar.exists() and companyfacts._untyped("789019") == raw
     sidecar.write_text(str(sec_edgar.EXTRACT_VERSION), encoding="utf-8")
     assert companyfacts._untyped("789019") is None
@@ -1096,10 +1132,11 @@ def test_an_ifrs_long_term_line_is_noncurrent_only_when_its_borrowings_is_it_plu
     pass on the merge-base too, so ``red-on-base`` would refuse them standing alone."""
     y = date(2025, 12, 31)
     cases = [
-        # AZN 31 Dec 2025 (m): its Borrowings is LongtermBorrowings plus the current line plus its 1,803 of leases,
+        # AZN 31 Dec 2025 (in 10 m, so that the debt fits the liabilities of the fixture's sheet, #3187): its Borrowings
+        # is LongtermBorrowings plus the current line plus its leases,
         # so LongtermBorrowings is the noncurrent line and the current borrowings are added.
-        ({"LongtermBorrowings": 24_715, "CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings": 3_104,
-          "LeaseLiabilities": 1_803, "Borrowings": 29_622}, 27_819, "noncurrent: current added"),
+        ({"LongtermBorrowings": 2_471.5, "CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings": 310.4,
+          "LeaseLiabilities": 180.3, "Borrowings": 2_962.2}, 2_781.9, "noncurrent: current added"),
         # Borrowings without leases equal to the sum: noncurrent.
         ({"LongtermBorrowings": 1_000, "CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings": 150,
           "Borrowings": 1_150}, 1_150, "noncurrent: Borrowings is the sum"),
@@ -1141,14 +1178,136 @@ def test_finance_costs_is_an_interest_presence_signal_not_the_interest_expense()
 
 
 def test_a_mover_to_ifrs_is_read_from_ifrs_full_105():
-    # AEM, NAAS, TM, FMS, FRO: old us-gaap years, newer ifrs-full ones. The newer taxonomy is read, alone.
+    # AEM, NAAS, TM, FMS, FRO: old us-gaap years, newer ifrs-full ones. The newer taxonomy is served; the years before
+    # the change carry a type of their own (#3141), so no reader takes the two for one series.
     filer = _ifrs_filer("USD")
     filer["facts"]["us-gaap"] = {"Revenues": {"units": {"USD": [
         fx._fact(500, "2021-12-31", "old", "2022-03-01", "10-K", "FY", 2021, "2021-01-01")]}}}
     assert facts.reads_ifrs(filer)
     rows, company, _ = facts.fact_rows(filer, "2")
-    assert {r["period_end"] for r in rows if r["field"] == "revenue"} == {date(2025, 12, 31)}
+    assert {(r["period_type"], r["period_end"]) for r in rows if r["field"] == "revenue"} == {
+        ("annual", date(2025, 12, 31)), ("annual_old_standard", date(2021, 12, 31))}
     assert company["us_gaap"] is False
+
+
+def _years_told(*told) -> dict[str, dict]:
+    """The facts of ``(standard, revenue, assets, year, accession)``; ``K2022`` is the 20-F of 2022."""
+    tags = {"us-gaap": ("Revenues", "Assets"), "ifrs-full": ("Revenue", "Assets")}
+    branches: dict[str, dict] = {}
+    for standard, value, sheet, year, accn in told:
+        filed = f"{int(accn[1:]) + 1}-03-01"
+        for tag, v, begin in zip(tags[standard], (value, sheet), (f"{year}-01-01", None)):
+            branches.setdefault(standard, {}).setdefault(tag, {"units": {"USD": []}})["units"]["USD"].append(
+                fx._fact(v, f"{year}-12-31", accn, filed, "20-F", "FY", year, begin))
+    return branches
+
+
+def _two_standards(old: str, new: str) -> dict[tuple, float]:
+    """A company that reported 2022 and 2023 under ``old`` and tells 2023 again, with 2024, under ``new``."""
+    branches = _years_told((old, 100, 900, 2022, "K2022"), (old, 110, 910, 2023, "K2023"),
+                           (new, 130, 990, 2023, "K2024"), (new, 140, 995, 2024, "K2024"))
+    branches[new]["Assets"]["units"]["USD"].append(       # the opening balance of the change
+        fx._fact(980, "2022-12-31", "K2024", "2025-03-01", "20-F", "FY", 2022))
+    # One stray tag of the old standard for a year it has no statement of.
+    branches[old]["Goodwill"] = {"units": {"USD": [fx._fact(7, "2020-12-31", "K2022", "2023-03-01", "20-F", "FY", 2020)]}}
+    rows = facts.fact_rows({"cik": 2, "entityName": "Mover", "facts": branches}, "2")[0]
+    return {(r["field"], r["period_type"], r["period_end"].year): r["value"] for r in rows}
+
+
+@pytest.mark.parametrize("old, new", [("us-gaap", "ifrs-full"), ("ifrs-full", "us-gaap")])
+def test_the_years_under_the_standard_a_company_left_stay_and_say_so_3141(old, new):
+    # avo, 27 Dec 2026: the old years stay, marked, and no growth is worked out across the change.
+    got = _two_standards(old, new)
+    assert {k[1:]: v for k, v in got.items() if k[0] == "revenue"} == {
+        ("annual", 2023): 130, ("annual", 2024): 140, ("annual_old_standard", 2022): 100}
+    assert {k[1:]: v for k, v in got.items() if k[0] == "total_assets"} == {
+        ("annual", 2022): 980, ("annual", 2023): 990, ("annual", 2024): 995, ("annual_old_standard", 2022): 900}
+    assert not [k for k in got if k[2] == 2020]
+
+
+def test_the_years_between_two_changes_of_standard_stay_too_3141():
+    # US GAAP to 2019, IFRS for 2020 and 2021, US GAAP again: the two IFRS years lie between years that are served.
+    branches = _years_told(*[("us-gaap", v, 900, y, f"K{y}") for y, v in ((2018, 80), (2019, 90), (2022, 120), (2023, 130))],
+                           *[("ifrs-full", v, 900, y, f"K{y}") for y, v in ((2020, 100), (2021, 110))])
+    rows = facts.fact_rows({"cik": 2, "entityName": "Mover", "facts": branches}, "2")[0]
+    assert {(r["period_type"], r["period_end"].year): r["value"] for r in rows if r["field"] == "revenue"} == {
+        ("annual", 2018): 80, ("annual", 2019): 90, ("annual", 2022): 120, ("annual", 2023): 130,
+        ("annual_old_standard", 2020): 100, ("annual_old_standard", 2021): 110}
+
+
+def _mover_with_quarters() -> dict:
+    """US GAAP to 2022 with the 10-Qs of 2022, then IFRS."""
+    branches = _years_told(("us-gaap", 100, 900, 2022, "K2022"), ("ifrs-full", 130, 990, 2023, "K2023"),
+                           ("ifrs-full", 140, 995, 2024, "K2024"))
+    branches["us-gaap"]["Revenues"]["units"]["USD"] += [
+        fx._fact(20, "2022-03-31", "Q1", "2022-05-01", "10-Q", "Q1", 2022, "2022-01-01"),
+        fx._fact(24, "2022-06-30", "Q2", "2022-08-01", "10-Q", "Q2", 2022, "2022-04-01"),
+        fx._fact(44, "2022-06-30", "Q2", "2022-08-01", "10-Q", "Q2", 2022, "2022-01-01")]
+    return {"cik": 46619, "entityName": "Mover", "facts": branches}
+
+
+def test_the_quarters_of_the_old_standard_stay_and_its_half_years_do_not_3141():
+    def revenue(body):
+        rows = facts.fact_rows(body, "46619")[0]
+        return {(r["period_type"], r["period_end"]): r["value"] for r in rows if r["field"] == "revenue"}
+    got = revenue(_mover_with_quarters())
+    assert got[("quarterly_old_standard", date(2022, 3, 31))] == 20
+    assert got[("quarterly_old_standard", date(2022, 6, 30))] == 24
+    assert {t for t, _ in got} == {"annual", "annual_old_standard", "quarterly_old_standard"}
+    # Without the first quarter the half year alone tells it: served as the year to date, but not of the old standard.
+    half = _mover_with_quarters()
+    gaap = half["facts"]["us-gaap"]["Revenues"]["units"]
+    gaap["USD"] = [f for f in gaap["USD"] if f["val"] != 20]
+    assert ("ytd", date(2022, 6, 30)) in revenue({**half, "facts": {"us-gaap": half["facts"]["us-gaap"]}})
+    assert {t for t, _ in revenue(half)} == {"annual", "annual_old_standard", "quarterly_old_standard"}
+
+
+def test_a_period_of_the_old_standard_after_the_newest_year_stays_out_3141():
+    body = _mover_with_quarters()
+    body["facts"]["us-gaap"]["Revenues"]["units"]["USD"].append(
+        fx._fact(31, "2025-03-31", "Q25", "2025-05-01", "10-Q", "Q1", 2025, "2025-01-01"))
+    assert max(r["period_end"] for r in facts.fact_rows(body, "46619")[0]) == date(2024, 12, 31)
+
+
+def test_the_old_standards_rows_have_a_file_of_their_own_and_are_served_3141(sec):
+    """The way back of version 13: the code before it reads ``part-0`` alone, whose types its table takes."""
+    fx.sec_routes(sec, {"789019": fx.msft_facts(), "46619": _mover_with_quarters(), "1094517": fx.tm_facts()})
+    check = fx.run(companyfacts.NAME, mode="backfill", to="2026-10-28")
+    assert check["rows"] == fx.q("SELECT count(*) FROM fundamental_fact")[0][0]
+    root = companyfacts.common.parquet_dir(companyfacts.NAME)
+    con = duckdb.connect()
+    try:
+        def types(part):
+            return {t for t, in con.execute(f"SELECT DISTINCT period_type FROM read_parquet({base.sql_path(part)})").fetchall()}
+        assert types(root / "cik=46619" / "part-0.parquet") == {"annual"}
+        assert types(root / "cik=46619" / "part-1.parquet") == {"annual_old_standard", "quarterly_old_standard"}
+        # An answer without the old standard's facts leaves none of its rows behind.
+        raw, new = companyfacts._raws("46619")[-1], _mover_with_quarters()
+        del new["facts"]["us-gaap"]
+        base.write_raw_json(raw, new)
+        companyfacts.CompanyFacts._type_company("46619", raw, [])
+        assert types(root / "cik=46619" / "part-1.parquet") == set()
+    finally:
+        con.close()
+    assert not (root / "cik=789019" / "part-1.parquet").exists()          # a company that never changed has none
+    assert fx.q("SELECT period_type, value FROM fundamental_fact WHERE cik = '46619' AND field = 'revenue' "
+                "AND period_end = DATE '2022-12-31'") == [("annual_old_standard", 100.0)]
+
+
+def test_the_table_takes_the_periods_of_the_old_standard_3141():
+    con = duckdb.connect()
+    base_row = dict.fromkeys([c for c, _ in tables.SCHEMAS["fundamental_fact"]])
+    rows = [{**base_row, "cik": "2", "field": "revenue", "period_type": t, "period_end": date(2022, 12, 31), "value": 1.0,
+             "accn": "a", "filed": date(2023, 3, 1), "derived": False, "preliminary": False, "source": facts.SOURCE}
+            for t in facts.PERIOD_TYPES]
+    try:
+        tables.load(con, "fundamental_fact", rows)
+        assert con.execute("SELECT count(*) FROM fundamental_fact").fetchone() == (5,)
+        with pytest.raises(duckdb.ConstraintException):
+            con.execute("INSERT INTO fundamental_fact SELECT * REPLACE ('annual_old' AS period_type) "
+                        "FROM fundamental_fact WHERE period_type = 'annual'")
+    finally:
+        con.close()
 
 
 def test_is_us_is_read_from_the_filers_own_facts_before_the_mapping():
@@ -1335,7 +1494,8 @@ def test_a_mapped_ifrs_tag_that_is_newer_still_wins_105():
     filer = _gaap_filer_with("Revenue")
     assert facts.reads_ifrs(filer) is True
     rows, company, _ = facts.fact_rows(filer, "5")
-    assert {r["period_end"] for r in rows if r["field"] == "revenue"} == {date(2026, 12, 31)}
+    assert {(r["period_type"], r["period_end"]) for r in rows if r["field"] == "revenue"} == {
+        ("annual", date(2026, 12, 31)), (facts.OLD_ANNUAL, date(2025, 12, 31))}       # #3141: the year it left stays
     assert company["us_gaap"] is False
 
 

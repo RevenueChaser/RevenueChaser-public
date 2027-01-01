@@ -45,9 +45,9 @@
     --no-build                          the old name of --no-duckdb, kept so that a queued request and a runbook
                                         line keep working (#498). Deprecated; it does the same thing
 
-    attended [--dataset X]              drain the queued requests of the attended datasets (today only
-                                        ``delisted/serving``, which stays off the hourly pass by its own
-                                        declaration, #1219) and stop. The only runner that may take someone
+    attended [--dataset X]              drain the queued requests of the attended datasets
+                                        (``delisted/serving`` and ``thetadata/report_option_days``, off the hourly
+                                        pass by their own declaration, #1219, #2963) and stop. The only runner that may take someone
                                         else's request for one of them, so a Fetch press waits in the queue for
                                         this terminal instead of being refused; --dataset limits it to one of them
     --wait SECONDS                      how long to wait for the store's writer turn when a job lock is held or
@@ -77,7 +77,7 @@ import time
 from pathlib import Path
 
 from ...core import config, job_lock, rawstore
-from .. import ops, serving
+from .. import ops, serving, session_names
 from . import DATASETS, base, due
 
 POLL_S = 30.0
@@ -391,6 +391,7 @@ def _run_queue(dataset: str | None, once: bool, *, skip=(), only=None, by=None,
             line = _build_line(batch, rows, time.monotonic() - started)
             if line:
                 print(line, flush=True)
+                session_names.after_build(registry[batch[0]["dataset"]].kind)       # #3168: never raises
 
 
 def _queue_due(reasons: list[str], **step) -> tuple[set[str], int]:

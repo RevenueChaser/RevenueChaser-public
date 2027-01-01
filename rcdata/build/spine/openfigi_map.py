@@ -71,7 +71,6 @@ SCHEMA = [("cusip", "TEXT"), ("status", "TEXT"), ("ticker", "TEXT"), ("figi", "T
           ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
 # The ticker lane's rows: the same answer columns, keyed by the ticker asked instead of by a CUSIP.
 TICKER_SCHEMA = [("asked_ticker", "TEXT")] + [col for col in SCHEMA if col[0] != "cusip"]
-META_SUFFIX = ".meta.json"
 # ``security.figi_source``: which job answered. The CUSIP lane keeps the plain dataset name it has always written.
 FIGI_BY_CUSIP, FIGI_BY_TICKER = NAME, f"{NAME} ({ID_TICKER})"
 
@@ -109,8 +108,7 @@ def ticker_partition() -> Path:
     return base.parquet_root() / "openfigi" / "map_ticker" / "part-0.parquet"
 
 
-def _meta(raw: Path) -> Path:
-    return raw.with_name(raw.name + META_SUFFIX)
+_meta = base.meta_path
 
 
 def valid_cusip(c) -> bool:

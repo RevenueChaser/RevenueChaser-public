@@ -47,6 +47,7 @@ from .. import base
 from .. import dirty as dirty_set
 from ..spine import wrds as wrds_session
 from . import KIND, common, facts, fx_rates
+from .bank_revenue import BANK_SIC
 
 PROVIDER = wrds_session.PROVIDER
 SNAPSHOT_DAYS = 30
@@ -62,9 +63,7 @@ MILLION = 1_000_000.0
 #: against ~86% for the rest, and 9 of the 15 companies that disagreed in every one of their ten years were banks,
 #: thrifts or a mortgage REIT (three of them at 6.8x, 10.5x and 14.7x).
 FINANCIALS_GSECTOR = "40"
-#: SEC SIC 6000-6199: depository institutions and non-depository credit (JPM is 6021). The fallback for the same
-#: rule where the spine has no GICS sector for the filer (#277).
-BANK_SIC = (6000, 6199)
+# ``BANK_SIC`` is the fallback for the same rule where the spine has no GICS sector for the filer (#277).
 SEGMENT_LIBRARY = "comp_segments_hist_daily"
 CATALOG = [("table_schema", "TEXT"), ("table_name", "TEXT"), ("column_name", "TEXT")]
 SEGMENT_YEARS = 5
@@ -528,7 +527,8 @@ class WrdsSegments(WrdsFund):
 
     def note(self, con: duckdb.DuckDBPyConnection) -> str:
         tier_a = con.execute("SELECT count(DISTINCT cik) FROM fundamental_company").fetchone()[0]
-        companies, rows = con.execute(f"SELECT count(DISTINCT cik), count(*) FROM segment_revenue "
+        companies, rows = con.execute("SELECT count(DISTINCT cik) FILTER (WHERE cik IN (SELECT cik FROM "
+                                      "fundamental_company)), count(*) FROM segment_revenue "
                                       f"WHERE source = '{self.name}'").fetchone()
         customers, shared = con.execute(f"SELECT count(*), count(share) FROM customer_share "
                                         f"WHERE source = '{self.name}'").fetchone()

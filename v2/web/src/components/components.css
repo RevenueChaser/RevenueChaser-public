@@ -170,6 +170,8 @@
   background: var(--scrim);
   z-index: 40;
 }
+/* A sticky rail ranks its dialog among its own children only: while one is open the rail takes the dialog's level (#3413). */
+.rc-detail-rail:has(.rc-scrim) { z-index: 40; }
 .rc-dialog {
   width: min(520px, calc(100% - var(--sp-6)));
   padding: var(--sp-4);
@@ -520,6 +522,8 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 /* A thin line keeps the eye on a row across a wide table. An inset shadow takes no height, so a windowed row keeps its step. */
 .rc-tr:not(.rc-tr-head, .rc-tr-group) { box-shadow: inset 0 -1px 0 var(--grid); }
 .rc-tr[data-clickable='true'] { cursor: pointer; }
+/* The open name's row: the accent's bar on the card's ground, where every tone reads (4.5); a tinted ground took green under it. */
+.rc-tr[data-open='true'], .rc-tr[data-open='true']:hover { background: linear-gradient(90deg, var(--accent) 3px, var(--card) 3px); }
 /* The head stays on screen while the page scrolls the rows under it, on the background it sits on. */
 .rc-tr-head { position: sticky; top: 0; z-index: 1; min-height: var(--touch); background: var(--frame-bg); border-bottom: 1px solid var(--border); }
 .rc-panel .rc-tr-head { background: var(--card); }
@@ -559,6 +563,7 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 .rc-table .rc-th-cell > .rc-th { padding: 0; }
 .rc-th[data-align='right'], .rc-th-cell[data-align='right'] { align-items: flex-end; }
 .rc-th[data-align='center'] { align-items: center; }
+.rc-th[data-align='left'] > .rc-th-label { text-align: left; }
 .rc-th-button, .rc-th-sub {
   display: inline-flex;
   align-items: center;
@@ -807,11 +812,13 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 .rc-scan-strip .rc-chip { min-height: 0; padding: 0 var(--sp-2); }
 .rc-scan-label { color: var(--muted); }
 .rc-scan-value { color: var(--bright); font-weight: 600; font-variant-numeric: tabular-nums; }
-/* The note is the line's rightmost box, so its text is right-aligned (ui-design.md "Cell grid"). */
+/* The note is the line's rightmost box, so its text is right-aligned (ui-design.md "Cell grid"). Beside an
+   open name it takes the next line when it has no room for the whole of it. */
+.rc-shell:has(.rc-detail-rail) .rc-scan-note { flex-basis: max-content; }
 .rc-scan-note { flex: 1 1 160px; min-width: 0; margin-left: auto; overflow: hidden; color: var(--muted); text-align: right; white-space: nowrap; text-overflow: ellipsis; }
 .rc-scan-note > summary { overflow: hidden; color: var(--amber); white-space: nowrap; text-overflow: ellipsis; cursor: pointer; list-style: none; }
 .rc-scan-note > summary::-webkit-details-marker { display: none; }
-.rc-scan-note[open] { flex-basis: 100%; text-align: left; white-space: normal; }
+.rc-scan-note[open], .rc-shell:has(.rc-detail-rail) .rc-scan-note[open] { flex-basis: 100%; text-align: left; white-space: normal; }
 .rc-scan-note[open] > summary { white-space: normal; }
 /* Chart Setups (#68): the open tab's rule, its state and its example, one box of three cells. */
 .rc-setup {

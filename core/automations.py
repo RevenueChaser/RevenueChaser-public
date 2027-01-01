@@ -244,7 +244,7 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                      "own two profile tables until then, so this job asked a model and wrote them), then every "
                      "pair scored (~27 s CPU for 5,111 profiles, "
                      "measured on the server 20 Nov 2026, #884) and the "
-                     "board rendered. Weekly, Sunday 22:15 (avo 20 Nov 2026: \"Tamam haftalik\"; that is also what "
+                     "board rendered, and the peers kept in relatedness_record when any changed. Weekly, Sunday 22:15 (avo 20 Nov 2026: \"Tamam haftalik\"; that is also what "
                      "the installed homesrv timer has had since 16 Nov, while these words still said every other "
                      "Sunday 07:30). It calls no model since #1520 (the 10 USD DeepSeek cap and the off-peak "
                      "wait stay as guards). The run happens in the dashboard (POST /run/module_relatedness, the "
@@ -253,7 +253,7 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                      "run on StoreLockedError after ~29 s; now a busy store exits 3 and nothing is written, and "
                      "with the dashboard down it exits 1."),
         # chain_meta is RC-ValueChain-Sync's (#2423); chain_filings is still written off the fundamentals layer
-        tables_written=("relatedness_scores", "relatedness_embeddings", "llm_cache", "chain_filings"),
+        tables_written=("relatedness_scores", "relatedness_embeddings", "relatedness_record", "llm_cache", "chain_filings"),
         offpeak_gated=True),
     AutomationEntry(
         name="RC-IBKR-Login-Check", label="IBKR Gateway login check",
@@ -368,8 +368,8 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                     "no download, no model call. Off the layer it exits 3 and asks for nothing. The rebuild runs in "
                     "the dashboard (POST /run/module_value_chain, the one writer): the task only queues it and "
                     "waits; with the dashboard down it exits 1. 04:20 is after the SEC reads' 90-minute limit "
-                    "(the server's timer starts them at 02:35) and clear of the hourly builder pass. Writes boards/value_chain.duckdb (chain_mentions, chain_meta).",
-        tables_written=("chain_mentions", "chain_meta"),
+                    "(the server's timer starts them at 02:35) and clear of the hourly builder pass. Writes boards/value_chain.duckdb (chain_mentions, chain_meta, and the links that changed in value_chain_record).",
+        tables_written=("chain_mentions", "chain_meta", "value_chain_record"),
         chain_wait_minutes=20,
         settings=TaskSettings(time_limit_minutes=90)),
     AutomationEntry(

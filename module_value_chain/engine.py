@@ -380,12 +380,20 @@ def fetch_corpus(tickers: list[str] | None = None, no_fetch: bool = False,
 _COMPUSTAT = "wrds/segments"
 #: ``(filer, ticker)`` where the customer's name means another company than the listed one (#3198): the Petco that charters
 #: TEN's tankers is not the pet shop. Compustat's row goes; the filing's own name for the customer stays, without a ticker.
-_NOT_THE_CUSTOMER = frozenset({("TEN", "WOOF")})
+#: ``(filer, US_GOVERNMENT)`` where Compustat's government row is every government the filing speaks of (#3359): CLNE's 23% is
+#: of "various government bodies", INLX's 35.76% is the Software segment's "government contracts, including K-12 education".
+_NOT_THE_CUSTOMER = frozenset({("TEN", "WOOF"), ("CLNE", aliases.US_GOVERNMENT), ("INLX", aliases.US_GOVERNMENT)})
 
 
 def _compustat_text(label: str, pct: float, period) -> str:
     return (f"Compustat customer data: {label} {pct:g}% of revenue (fiscal year ending {period}; customer sales over "
             "the SEC annual revenue)")
+
+
+def _of_a_part(row: dict) -> bool:
+    """A ``customer_share`` row whose share is of a segment's or another part of the filer's revenue (#3086)."""
+    from revenuechaser.rcdata.read import PART_OF_REVENUE
+    return row.get("benchmark") == PART_OF_REVENUE
 
 
 def _xbrl_customer_edges(ticker: str, customers: list[dict], names: dict | None = None,
@@ -400,7 +408,8 @@ def _xbrl_customer_edges(ticker: str, customers: list[dict], names: dict | None 
 
     A row whose year ended more than ``_COMPUSTAT_MAX_AGE`` before the filing states an older year's share: the link
     stays, the share goes, and the snippet still says which year it was (avo, 27 Dec 2026; #2995: SRRK to GILD 100 %
-    was fiscal 2021's).
+    was fiscal 2021's). So does the link of a customer whose only share is of a part of the filer's revenue (#3086: PPLI
+    tags Google with 99 % of its Search segment); a share of the whole, Compustat's too, comes before it.
 
     A Compustat row says what kind of counterparty it names (``customer_type``, its ``ctype``), and only a
     ``COMPANY`` row is a company: a ``MARKET`` row is a market segment ("Financial Institutions", "Travel and
@@ -413,7 +422,7 @@ def _xbrl_customer_edges(ticker: str, customers: list[dict], names: dict | None 
     period stays in the snippet.
     """
     me, out = aliases.issuer(ticker), {}
-    for c in sorted(customers, key=lambda r: r.get("source") == _COMPUSTAT):     # stable: the biggest share first
+    for c in sorted(customers, key=lambda r: (_of_a_part(r), r.get("source") == _COMPUSTAT)):   # stable: the biggest share first
         kind = str(c.get("customer_type") or "").strip().upper()
         if kind and kind != "COMPANY":
             continue
@@ -426,10 +435,11 @@ def _xbrl_customer_edges(ticker: str, customers: list[dict], names: dict | None 
         out[hit["ticker"]] = {
             "dst_name": hit["name"], "dst_ticker": hit["ticker"], "relation": "customer",
             "snippet": _compustat_text(c["customer"], pct, c.get("period_end")) if compustat else (
-                f"Annual report XBRL: {c['customer']} {pct:g}% of revenue (period ending {c.get('period_end')}"
+                f"Annual report XBRL: {c['customer']} {pct:g}% of {'a part of the ' if _of_a_part(c) else ''}revenue "
+                f"(period ending {c.get('period_end')}"
                 + (f", {c['form']} {c['accession']})" if c.get("accession") else f", {c.get('source')})")),
             "filed": filed or str(c.get("document_date") or c.get("period_end") or ""),
-            "share_pct": None if age is not None and age > _COMPUSTAT_MAX_AGE else pct,
+            "share_pct": None if _of_a_part(c) or (age is not None and age > _COMPUSTAT_MAX_AGE) else pct,
             "source": "compustat" if compustat else "xbrl",
             "accession": c.get("accession") or None}
     return list(out.values())
@@ -455,13 +465,16 @@ def _government_edge(customers: list[dict], filed: str = "", form: str = "") -> 
 
     Otherwise Compustat's ``GOVDOM`` rows: one label repeats per business segment, so the rows of one label are
     added; two labels can count the same sales twice and are never added, the bigger one stands. A sum over the
-    whole revenue, a share of nothing and a period too old for the filing are passed over (#2637)."""
-    def edge(pct: float, source: str, snippet: str, accession=None) -> dict:
+    whole revenue, a share of nothing and a period too old for the filing are passed over (#2637).
+
+    A tagged share of a part of the revenue is the last choice and gives the link alone, without a share (#3086)."""
+    def edge(pct: float | None, source: str, snippet: str, accession=None) -> dict:
         return {"dst_name": aliases.US_GOVERNMENT, "dst_ticker": "", "relation": "customer", "snippet": snippet,
                 "filed": filed, "share_pct": pct, "source": source, "accession": accession}
 
     tagged = [c for c in customers if c.get("source") == "sec/filings" and round(float(c["share"]), 4) > 0
               and aliases.us_government(c.get("customer"), c.get("form") or form, c.get("member"))]
+    part, tagged = [c for c in tagged if _of_a_part(c)], [c for c in tagged if not _of_a_part(c)]
     if tagged:
         c = max(tagged, key=lambda r: (float(r["share"]), str(r.get("accession") or ""), str(r["customer"])))
         pct = round(float(c["share"]) * 100, 2)
@@ -476,6 +489,11 @@ def _government_edge(customers: list[dict], filed: str = "", form: str = "") -> 
     # An undated share cannot be called the current one.
     usable = [(share, label, period) for (label, period), share in sums.items()
               if 0 < round(share, 4) <= 1 and (age := _age(period, filed)) is not None and age <= _COMPUSTAT_MAX_AGE]
+    if not usable and part:
+        c = part[0]
+        pct = round(float(c["share"]) * 100, 2)
+        return edge(None, "xbrl", f"Annual report XBRL: {c['customer']} {pct:g}% of a part of the revenue (period ending "
+                    f"{c.get('period_end')}, {c.get('form')} {c.get('accession')})", c.get("accession") or None)
     if not usable:
         return None
     share, label, period = max(usable)
@@ -490,7 +508,7 @@ def _stored_customers(rows: list[dict]) -> dict[str, list[dict]]:
         return {}
     from revenuechaser.rcdata import read
     by_cik: dict[str, list[dict]] = {}
-    for c in read.customer_shares({r.get("cik") for r in rows}):
+    for c in read.customer_shares({r.get("cik") for r in rows}, "revenue", read.PART_OF_REVENUE):
         by_cik.setdefault(str(c["cik"]), []).append(c)
     return {r["ticker"]: by_cik[read._cik(r.get("cik"))] for r in rows
             if r.get("cik") and read._cik(r.get("cik")) in by_cik}
@@ -516,6 +534,8 @@ def filing_edges(ticker: str, text: str, filed: str = "", customers: list[dict] 
     reads it here.
     """
     government = _government_edge(customers or [], filed, form)
+    if government and _compustat_government(government) and (ticker, aliases.US_GOVERNMENT) in _NOT_THE_CUSTOMER:
+        government = None
     return [{"src": ticker, "dst_name": c["dst_name"], "dst_ticker": c["dst_ticker"],
              "relation": c["relation"], "snippet": c["snippet"], "filed": c["filed"],
              "share_pct": c.get("share_pct"), "source": c.get("source") or "xbrl",
@@ -655,8 +675,8 @@ def _compustat_government(edge: dict) -> bool:
 def _yields(edge: dict) -> bool:
     """A Compustat row: a share the profile states wins over it. The profile holds only shares that the filing's sentence
     and a second source give alike (``_with_shares``, #2928), and Compustat often has one customer in several rows, one per
-    business line (AMT to AT&T 9.92 % beside 7.08 %, 17 % in the filing; #3304). So does a customer row that lost its share
-    to its age (#2995)."""
+    business line (AMT to AT&T 9.92 % beside 7.08 %, 17 % in the filing; #3304). So does a customer row without a share,
+    an older year's (#2995) or one of a part of the revenue (#3086)."""
     return edge.get("source") == "compustat" or (
         edge.get("source") == "xbrl" and edge.get("relation") == "customer" and edge.get("share_pct") is None)
 
@@ -757,15 +777,34 @@ def _pair_rank(e: dict) -> tuple:
             share if has_share else 0.0, bool(e.get("snippet")))
 
 
+def _one_share(said: dict, listed: dict) -> bool:
+    """Whether a customer the profile names without a ticker is the listed one that the filing's tag or Compustat gives the
+    same share (#3359): the name is its ticker, or the longer of the two names begins with the whole shorter one, blanks and
+    plurals aside ("Pepsi" and Pepsico Inc, "Wal-Mart Stores" and Walmart). A shared word is no proof ("General Atomics" and
+    General Dynamics), nor is one figure (UE: The TJX Companies and The Home Depot, 5.6% each)."""
+    from revenuechaser.rcdata.customer_shares import NEAR
+    if (said.get("source") != "profile" or listed.get("source") not in ("xbrl", "compustat") or not said.get("share_pct")
+            or not listed.get("share_pct") or abs(said["share_pct"] - listed["share_pct"]) > NEAR * 100):
+        return False
+    name = said.get("dst_name") or ""
+    words = [[w.removesuffix("S") for w in aliases.strict(n).split()] for n in (name, listed.get("dst_name") or "")]
+    short, full = sorted(words, key=lambda w: len("".join(w)))
+    one = "".join(short)
+    return name == listed.get("dst_ticker") or (
+        len(one) >= 3 and "KGAA" not in full        # Merck KGaA is not Merck, and Intelsat not Intel
+        and one in {x for i in range(len(full)) for x in ("".join(full[:i + 1]), "".join(full[:i + 1]).removesuffix("CO"))})
+
+
 def _one_per_pair(edges: list[dict]) -> list[dict]:
     """One edge per ``(src, counterparty, relation)`` (#2371): two spellings of one company ("Apple", "Apple Inc.")
     in one relation are one row. The winner is kept whole, never pieced from two rows: the filer's tagged XBRL line
     first (``merge_profile``'s rule, #725), then a stated customer share, the filing's own before Compustat's (#1863,
     #3304) and the bigger first (what the board ranks by), then a quote (the evidence), then the first one seen.
 
-    A resolved and an unresolved name share a pair in one case only (#2999): the unresolved one is the short form of
-    exactly one resolved party of the same filer and relation, word for word ("Takeda" beside Takeda Pharmaceutical,
-    "Lilly" beside Eli Lilly). "Merck KGaA" beside Merck (MRK) is longer, so it stays a company of its own.
+    A resolved and an unresolved name share a pair in two cases only: the unresolved one is the short form of exactly one
+    resolved party of the same filer and relation, word for word ("Takeda" beside Takeda Pharmaceutical, "Lilly" beside
+    Eli Lilly; #2999), or a customer of the same share in another spelling (``_one_share``). "Merck KGaA" beside Merck
+    (MRK) is longer, so it stays a company of its own.
 
     Two unresolved names are one row when the longer one, and only one such, adds nothing but generic name words at its
     end ("STEMCELL" beside "STEMCELL Technologies", #3198). A word in front makes another party ("International managed
@@ -779,10 +818,14 @@ def _one_per_pair(edges: list[dict]) -> list[dict]:
     for k, e in best.items():
         if e.get("dst_ticker"):
             named.setdefault((k[0], k[2]), []).append(k)
+    alike = [(k, n) for k, e in best.items() if not e.get("dst_ticker") for n in named.get((k[0], k[2]), ())
+             if _one_share(e, best[n])]
+    alike = {(k, n) for k, n in alike if sum(k == j or n == m for j, m in alike) == 1}      # two that could be it decide nothing
+    listed = {n: aliases.strict(best[n].get("dst_name") or "") for rows in named.values() for n in rows}    # before any row moves
     for k, e in list(best.items()):
         short = "" if e.get("dst_ticker") else aliases.strict(e.get("dst_name") or "")
         full = [n for n in named.get((k[0], k[2]), ()) if short and
-                f" {short} " in f" {aliases.strict(best[n].get('dst_name') or '')} "]
+                (f" {short} " in f" {listed[n]} " or (k, n) in alike)]
         if len(full) == 1:
             if _pair_rank(e) > _pair_rank(best[full[0]]):
                 best[full[0]] = {**e, "dst_ticker": best[full[0]]["dst_ticker"]}

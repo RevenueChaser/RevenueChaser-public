@@ -408,7 +408,7 @@ def _chain(con) -> dict:
 
 KINDS = (
     Kind("eps_estimates", "EPS estimates", "within 1 cent", "same quarters",
-         (Source("Alpha Vantage", "first", rhythm="Mon, Thu, Sun"), Source("Yahoo", "fills", "yfinance/estimates"),
+         (Source("Alpha Vantage", "first", rhythm="Mon, Thu, Sun"), Source("Yahoo", "fills", "yfinance/estimates", rhythm="Mon, Thu, Sun"),
           Source("TradingView", "check", "tradingview/float"), Source("EODHD", "check", note="the same feed", rhythm="Once")),
          ("Nasdaq", "FMP"), (), _estimates,
          "EODHD is that feed too: 31,610 of 31,612 past quarters are Alpha Vantage's numbers (26 Dec 2026). TradingView is another feed. "

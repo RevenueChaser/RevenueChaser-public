@@ -1224,7 +1224,10 @@ RULES = {
 # 13: C18 lane (RC-AG): accelerating unknown on suspicious growth (#2400), trailing year only when the quarters add up to the year (#2252 F1), zero FCF has no runway (F6), non-positive assets give no net-debt share (F7), ADRs leave as foreign (M1), 13F share above 100 % unknown and the QoQ change on one split basis (#2399), the unused market-cap range leaves the model identity (#2307).
 # 14: cash read from two more SEC tags where the mapped ones report nothing (sec_edgar._fill_cash, #2063 T13).
 # 15: no debt-free inference for Financial Services and Real Estate: net debt reads unknown there (#2994).
-SELECTION_VERSION = "15"
+# 16: a trailing year is refused only when its quarters miss the year by more than 2 % of the line and 1 % of revenue
+#     (C53, avo 26 Dec 2026, #2973); restated years are seen after the re-extract build.
+#     A year with material interest paid, or a table of debt due, is not debt-free (#2994).
+SELECTION_VERSION = "16"
 # A run where more than this share of the tickers it attempted failed to score is not frozen:
 # the board is missing too much to stand for the day (#202 counts the errors).
 FREEZE_MAX_SCORE_ERROR_RATE = 0.01

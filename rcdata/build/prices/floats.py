@@ -85,7 +85,10 @@ def heard(ask):
     finally:
         log.removeHandler(seen)
     refused = [m for m in seen.messages if STOP.search(m) and "continuing without crumb" not in m]
-    return answer, refused[-1][:300] if refused else None
+    if not refused:
+        return answer, None
+    # The 300 characters that hold what ``STOP`` found: the caller's stop rule reads this text again (#2717).
+    return answer, refused[-1][max(0, STOP.search(refused[-1]).start() - 200):][:300]
 
 
 def _lookup(ticker: str) -> dict:

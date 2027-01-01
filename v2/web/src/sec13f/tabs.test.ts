@@ -175,6 +175,15 @@ describe('Congress (OF16)', () => {
   });
 });
 
+it('a holding the build corrected says under the number what was filed (#3167)', () => {
+  const rows = filerRows(filer, (t) => t);
+  const of = (ticker: string) => rows.find((r) => r.drawn.ticker.text === ticker)?.drawn;
+  expect(of('ECHO')?.value).toMatchObject({ sub: 'filed $140.0B', fixed: true });
+  expect(of('ECHO')?.change.fixed).toBeUndefined();
+  expect(of('JUNO')?.change).toMatchObject({ sub: '7.6M sh, filed 76.0M sh', fixed: true });
+  expect(rows.filter((r) => Object.values(r.drawn).some((d) => (d as { fixed?: boolean }).fixed))).toHaveLength(2);
+});
+
 it('the filers another manager reports for: count, words and at most three managers (OF9e)', () => {
   const d = sample.reported_by as unknown as ReportedBy;
   expect(reportedCaption(d, '')).toBe('2 filers in 2026 Q3 file a combination report or name other managers.');
