@@ -681,8 +681,8 @@ def _withdrawn_dividends(con: duckdb.DuckDBPyConnection) -> int:
     - else (GRFS ex 3 Dec 2026) nothing changes: which amount is right is not known.
 
     shortcut: a day whose sum and parts are all listed and which has no withdrawn row is not judged: count such days
-    before widening the rule. And a backfill's answer is taken to reach ``actions.LOOKBACK`` back like
-    a daily one: two of them with a later ``--from`` and no daily run between would withdraw a row they never asked for."""
+    before widening the rule. And a backfill's answer is taken to reach ``actions.LOOKBACK`` back like a daily one: two
+    of them with a later ``--from`` and no daily run between would withdraw a row they never asked for."""
     from . import actions
     cash = (f"SELECT * FROM _act WHERE source = '{ALPACA_ACTIONS}' AND {ACTION_KIND.format(a='_act')} = 'cash_dividend' "
             "AND rate > 0 AND ex_date IS NOT NULL AND coalesce(upper(currency), 'USD') = 'USD'")
@@ -1828,7 +1828,7 @@ CLOSE_CARRIED_SQL = f"""UPDATE {{t}} a SET close_before = a.close_before / x.rat
                AND s.ex_date > d.close_day AND s.ex_date <= d.ex_date
           WHERE d.source = '{wrds_history.NAME}' AND d.action = 'cash_dividend' GROUP BY ALL) x
     WHERE a.source = '{wrds_history.NAME}' AND a.action = 'cash_dividend' AND a.{{id}} = x.id"""
-# #2164: Alpaca's re-read of a cash dividend under a new action id, kept for the bare tests of the rule.
+# #2164: Alpaca's re-read of a cash dividend under a new action id; ``_withdrawn_dividends`` runs it.
 ALPACA_REREAD_SQL = f"""DELETE FROM _act a WHERE a.source = '{ALPACA_ACTIONS}'
     AND {ACTION_KIND.format(a='a')} = 'cash_dividend'
     AND EXISTS (SELECT 1 FROM _act b WHERE b.source = '{ALPACA_ACTIONS}' AND b.security_id = a.security_id
