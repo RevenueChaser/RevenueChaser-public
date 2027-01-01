@@ -7,7 +7,7 @@ is missing. On those 30 calls it found 37 of the 69, two of them half wrongly, a
 
 What the trial showed is dealt with in :func:`check`: a point the model itself marks as told already is dropped, at most
 :data:`MAX_POINTS` stay, a quote may run over the release's own line ends, and a one-time item may not say that it moved an adjusted
-figure when its quote does not. Of the 193 points 152 stand: 37 of the important things, 108 lesser ones, 5 told already, 2 wrong.
+figure when its quote does not. Of the 193 points 152 stand: 36 of the important things and half of one, 108 lesser ones, 5 told already, 2 wrong.
 The list of the analysts' questions, which the model makes first, stays in the raw reply: it calls far too many unanswered.
 """
 from __future__ import annotations
