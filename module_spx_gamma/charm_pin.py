@@ -1,6 +1,10 @@
 """Charm Peak/Pin qualification and Vanna Strike from spot-exposure data."""
 from __future__ import annotations
 
+from datetime import date
+
+from revenuechaser.core.calendar import day_close
+
 from .config import CHARM_PIN_DOMINANCE_RATIO, CHARM_PIN_MAX_DISTANCE_PCT, net_sum, to_float
 
 MODE_OPEN_INTEREST = "open_interest"
@@ -127,26 +131,22 @@ def qualify_charm(rows: list[dict], spot: float | None, mode: str = MODE_OPEN_IN
 
 
 def _expired_by(asof_date: str, fetched_at) -> bool:
-    """Whether ``asof_date``'s own expiry had settled when the rows were fetched (16:00 New York that day).
+    """Whether ``asof_date``'s own expiry had settled when the rows were fetched (that day's close: 16:00 New York,
+    13:00 on a half day, #2867).
 
     Without a fetch time (a raw day written before ``_meta`` carried one) nothing is known, and the series counts as
-    before. shortcut: the close is 16:00 on every day; on a 13:00 early close a Fetch between 13:00 and 16:00 still
-    reads the settled series, as ``chains._years_left`` and ``core.calendar.session_close`` assume too.
+    before.
     """
     if fetched_at is None or fetched_at.tzinfo is None:
         return False    # a naive time would be read as the machine's local clock
-    from datetime import datetime
-    from zoneinfo import ZoneInfo
-    ny = ZoneInfo("America/New_York")
-    close = datetime.fromisoformat(asof_date).replace(hour=16, tzinfo=ny)
-    return fetched_at.astimezone(ny) >= close
+    return fetched_at >= day_close(date.fromisoformat(asof_date[:10]))
 
 
 def report_charm_pin(strike_expiry_rows: list[dict], asof_date: str | None, fetched_at=None) -> dict:
     """The 30 Oct report's charm pin (p.6): the strike of the largest |net charm| in the front expiry.
 
     The front expiry is the nearest one still trading whose rows carry charm: after ``asof_date``, or ``asof_date``
-    itself only when the rows were fetched before its 16:00 New York close (``fetched_at``). A Fetch of a closed
+    itself only when the rows were fetched before its close in New York (``fetched_at``). A Fetch of a closed
     session carries that day's settled 0DTE rows too; a pin read from them points at a series that no longer
     exists (real UW check, 5 Nov 2026: 7650 from the 4 Nov expiry instead of 7750 from 5 Nov). The report adds that a
     pin is not a confirmed attractor (2 Oct audit, p.8), so the card says so; the vol-mode ``qualify_charm`` stays
