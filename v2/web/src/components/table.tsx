@@ -666,9 +666,11 @@ function titleOf(row: Row, key: string): string | undefined {
   return typeof title === 'string' ? title : undefined;
 }
 
-/** A sorted key may point inside a stacked price cell: `price.d1` is its own sort target (contract §11). */
+/** A sorted key may point inside a stacked price cell: `price.d1` is its own sort target (contract §11). A row whose
+ * figure is not what the column ranks says what to rank it by in its own `sort.<cell key>` (#3379). */
 export function sortValue(row: Row, key: string): Value {
   const [head, part] = key.split('.');
+  if (`sort.${key}` in row.cells) return row.cells[`sort.${key}`] as Value;
   const raw = row.cells[head];
   if (part === undefined) return isPriceCell(raw) ? raw.price : raw;
   if (isPriceCell(raw)) return part === 'd1' ? raw.d1 : part === 'w1' ? raw.w1 : raw.price;

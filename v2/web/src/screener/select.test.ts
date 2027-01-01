@@ -199,6 +199,7 @@ describe('W10 gate chips and W16 Turnaround marks (as Android draws them)', () =
   it('an FY EBITDA card shows its margin and names it: the EBITDA margin that stood in (#2175 M5)', () => {
     const rows = rowsFor(MAIN, { rows: [{ ticker: 'APP', ro40_basis: 'FY EBITDA', fcf_margin: 0.6 }, { ticker: 'X', ro40_basis: 'TTM', fcf_margin: 0.2 }] }, NOW, FUND_DATA);
     expect(rows.map((r) => [r.cells.fcf_margin, r.cells._ebitda])).toEqual([[0.6, 'EBITDA'], [0.2, null]]);
+    expect(rows.map((r) => sortValue(r, 'fcf_margin'))).toEqual([null, 0.2]); // on screen, not ranked (#3379)
   });
 
   it('the commodity key is on a row only when the payload says commodity', () => {
@@ -234,6 +235,14 @@ describe('the Flags column (FU5): v1 card badges in one cell', () => {
     expect(String(x['title.flags']).split('\n')).toHaveLength(3);
     expect(x['title.flags']).toContain('Auditor change (8-K 4.01) · CEO/CFO change (8-K 5.02) 2 Nov 2026');
     expect(cellTone(FLAGS_COLUMN, { id: 'X', cells: x })).toBe('amber');
+  });
+
+  it('two audit badges give a name on each line, never the first one\'s month (#3379)', () => {
+    const two = cells({ audit });
+    expect([two.flags, two._flags]).toEqual(['Restatement', 'CEO/CFO change']);
+    const three = cells({ audit, anchor_period_end: '2025-12-31', latest_quarter_end: '2026-09-30' });
+    expect([three.flags, three._flags]).toEqual(['Restatement', 'CEO/CFO change +1']);
+    expect(three['title.flags']).toContain('Mar 2026');
   });
 
   it('a badge alone fills both lines; no badge is a missing value', () => {

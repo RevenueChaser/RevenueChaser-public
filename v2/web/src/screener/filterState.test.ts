@@ -91,6 +91,20 @@ describe('what of a kept filter fits this board', () => {
     expect(fit(fine, SECTORS, THEMES)).toEqual({ state: fine, notes: [] });
   });
 
+  it('a rule chip or the search chip leaves the sector another board keeps alone (#3379)', () => {
+    const energy = { key: 'Energy', label: 'Energy', level: 1 };
+    window.localStorage.setItem(SHARED_KEY, JSON.stringify({ gics: energy }));
+    const one = use('module_a');
+    expect(one.current.filters.gics).toBeNull(); // no such name here
+    act(() => one.current.change({ ...one.current.filters, rules: { rule_of_40: true } }));
+    act(() => one.current.search('nv'));
+    act(() => one.current.change({ ...one.current.filters, q: '' }));
+    expect([one.current.filters.rules, one.current.filters.q]).toEqual([{ rule_of_40: true }, '']);
+    expect(JSON.parse(window.localStorage.getItem(SHARED_KEY) ?? '').gics).toEqual(energy);
+    act(() => one.current.change({ ...one.current.filters, index: 'S&P 500' })); // a shared filter is kept without it, as in v1
+    expect(JSON.parse(window.localStorage.getItem(SHARED_KEY) ?? '').gics).toBeNull();
+  });
+
   it('a theme the board cannot show yet does not filter, and stays kept for the other boards', () => {
     window.localStorage.setItem(SHARED_KEY, JSON.stringify({ theme: { key: 't1', label: 'Chips', level: 1 } }));
     const one = renderHook(() => useBoardFilters('module_a', null, SECTORS, undefined)).result;

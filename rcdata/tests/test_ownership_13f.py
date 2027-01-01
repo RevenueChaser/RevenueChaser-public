@@ -12,7 +12,7 @@ import duckdb
 import pytest
 
 from revenuechaser.core.providers import sec_edgar
-from revenuechaser.rcdata import serving
+from revenuechaser.rcdata import ops, serving
 from revenuechaser.rcdata.build import base, due
 from revenuechaser.rcdata.build.ownership import edgar, sec, sec13f
 
@@ -142,9 +142,48 @@ def test_an_index_not_published_yet_is_asked_again_and_a_settled_missing_one_is_
     _run()
     assert not edgar.index_none(date(2026, 10, 27)).exists()     # yesterday: not published yet
     http_mock.requests.clear()
-    _run("2026-11-02")
+    _run("2026-11-12")
     days = [str(c.url).rsplit("master.", 1)[1][:8] for c in http_mock.calls("/master.2")]
     assert "20261027" in days and edgar.index_none(date(2026, 10, 27)).exists()
+
+
+def _day_rows() -> list[dict]:
+    return [r for r in ops.rows("build_issues") if r["kind"] == edgar.OPEN_DAY and r["dataset"] == sec13f.NAME]
+
+
+def _open_days() -> list[str]:
+    return [r["key"] for r in _day_rows() if r["resolved_on"] is None]
+
+
+def test_a_filing_day_a_newer_index_has_passed_is_named_until_it_is_read(feed):
+    """#3407: 29 December 2026's index was not there when 30 December's was, and no run said so. Its filings are read
+    when the index comes, also when that is later than ``SETTLED``."""
+    feed.missing.add("20261027")
+    _run()                                                       # nothing newer is there: not published yet
+    assert _day_rows() == []
+    for as_of in ("2026-10-29", "2026-11-02"):
+        assert "2026-10-27: not finished although a newer day's index is there" in _run(as_of)["note"]
+        assert _open_days() == ["2026-10-27"] and len(_day_rows()) == 1
+    assert not edgar.index_none(date(2026, 10, 27)).exists()
+    feed.missing.clear()
+    assert _run("2026-11-03")["result"] == "changed"
+    assert sec13f.DATASET.is_done(date(2026, 10, 27)) and _open_days() == [] and len(_day_rows()) == 1
+
+
+def test_a_filing_day_whose_index_never_comes_is_written_off_and_its_row_closed(feed):
+    feed.missing.add("20261027")
+    _run()
+    _run("2026-10-29")
+    assert _open_days() == ["2026-10-27"]
+    _run("2026-11-12")
+    assert edgar.index_none(date(2026, 10, 27)).exists() and _open_days() == []
+
+
+def test_a_day_edgar_was_closed_is_not_named(feed):
+    """Christmas Day, and 24 December 2026, closed by executive order."""
+    _run("2026-12-26")
+    assert "not finished" not in _run("2026-12-29")["note"] and _day_rows() == []
+    assert edgar.index_none(date(2026, 12, 24)).exists()
 
 
 def test_a_day_edgar_keeps_closed_is_marked_absent_and_the_walk_goes_on(feed, http_mock):
