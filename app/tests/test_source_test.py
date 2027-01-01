@@ -126,6 +126,17 @@ def test_tradingviews_estimate_is_of_the_quarter_after_the_one_it_names():
     assert checks._read(KIND["eps_estimates"])["TradingView"] == {"has": 2, "of": 5, "compared": 1, "same": 1}
 
 
+@pytest.mark.parametrize("ticker, days, compared", [("ZQA", 91, 1), ("ZQAB", 91, 0), ("ZQA", 59, 0), ("ZQA", 121, 0)])
+def test_tradingviews_estimate_is_of_the_same_share_class_and_of_the_next_quarter(monkeypatch, ticker, days, compared):
+    estimates()
+    named = common.universe()
+    monkeypatch.setattr(common, "universe", lambda: [*named, {"ticker": "ZQAB", "cik": "1"}])          # the company's second class
+    parquet(f"tradingview/estimates/date={TODAY}/part-0.parquet",
+            "ticker TEXT, cik TEXT, eps_estimate DOUBLE, currency TEXT, last_period_end DATE, source_as_of DATE",
+            [[ticker, None, 1.21, "USD", QUARTER - timedelta(days=days), TODAY]])
+    assert checks._read(KIND["eps_estimates"])["TradingView"]["compared"] == compared
+
+
 def test_the_calendar_is_judged_by_the_snapshot_from_before_the_release():
     release, cik = TODAY - timedelta(days=3), ciks()
     served("fundamentals", "cik TEXT, item TEXT, form TEXT, filing_date DATE, report_date DATE", "filing_item",
@@ -169,13 +180,14 @@ REVENUE = "cik TEXT, field TEXT, period_type TEXT, period_end DATE, value DOUBLE
 
 
 def test_segments_are_judged_by_the_reported_revenue():
-    year, cik = date(TODAY.year - 1, 12, 31), ciks()
+    year, cik, stopped = date(TODAY.year - 1, 12, 31), ciks(), TODAY - timedelta(days=40)
 
     def lines(letter, source, *rows, unit="USD"):
-        return [[cik[letter], source, "business", member, value, unit, year, "a1" if source == "sec/filings" else None, year, tables]
+        return [[cik[letter], source, "business", member, value, unit, year, "a1" if source == "sec/filings" else None, year, tables,
+                 TODAY if source == "sec/filings" else stopped]
                 for member, value, tables in rows]
     served("fundamentals", "cik TEXT, source TEXT, axis TEXT, member TEXT, value DOUBLE, unit TEXT, period_end DATE, accession TEXT, "
-           "document_date DATE, report_tables VARCHAR[]", "segment_revenue",
+           "document_date DATE, report_tables VARCHAR[], source_as_of DATE", "segment_revenue",
            # a parent beside its two children adds up; Compustat's two lists are not one, and its elimination counts
            lines("A", "sec/filings", ("Whole", 100.0, ["R1"]), ("Left", 60.0, ["R2"]), ("Right", 40.0, ["R2"]))
            + lines("A", "wrds/segments", ("BUSSEG 1", 110.0, None), ("BUSSEG 2", -10.0, None), ("OPSEG 1", 100.0, None))
@@ -185,7 +197,8 @@ def test_segments_are_judged_by_the_reported_revenue():
            + lines("D", "sec/filings", ("One", 100.0, None)))                                          # Compustat has none
     served("fundamentals", REVENUE, "fundamental_fact", [[cik[c], "revenue", "annual", year, 100.0, False, year] for c in "ABCD"])
     found = checks._read(KIND["segments"])
-    assert found == {"SEC": {"has": 4, "compared": 2, "same": 1}, "Compustat": {"has": 3, "compared": 2, "same": 2}, "day": year.isoformat()}
+    assert found == {"SEC": {"has": 4, "compared": 2, "same": 1}, "Compustat": {"has": 3, "compared": 2, "same": 2},
+                     "day": stopped.isoformat()}
 
 
 def test_a_fund_list_is_compared_with_our_first_read_after_its_day():

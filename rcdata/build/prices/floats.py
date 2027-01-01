@@ -361,8 +361,11 @@ class TradingViewFloat:
                           "source_as_of": date.fromisoformat(p["as_of"]), "fetched_at": p["fetched_at"], "run_id": p["run_id"]}
                          for t, e in sorted(p["rows"].items()) if _num(e.get("eps_estimate")) is not None]
             if estimates:                          # a raw file from before #3290 has none
-                base.upsert_partition(estimates, TV_ESTIMATE_SCHEMA, ["ticker"], base.parquet_root() / "tradingview" / "estimates"
-                                      / f"date={p['as_of']}" / "part-0.parquet")
+                try:
+                    base.upsert_partition(estimates, TV_ESTIMATE_SCHEMA, ["ticker"], base.parquet_root() / "tradingview" / "estimates"
+                                          / f"date={p['as_of']}" / "part-0.parquet")
+                except (duckdb.Error, OSError) as exc:      # the float above is written: a check's file must not fail its run
+                    ctx.notes.append(f"tradingview estimates of {p['as_of']} not written: {type(exc).__name__}")
         return out
 
     def build(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict[str, int]:

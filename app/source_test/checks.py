@@ -103,7 +103,7 @@ def _companies(con) -> int:
     if not asked:
         raise NoInput("my_universe")
     con.execute("CREATE OR REPLACE TEMP TABLE ids (ticker TEXT, cik TEXT)")
-    con.executemany("INSERT INTO ids VALUES (?, ?)", [(norm_ticker(t), cik) for cik, names in asked.items() for t in names])
+    con.executemany("INSERT INTO ids VALUES (?, ?)", sorted({(norm_ticker(t), cik) for cik, names in asked.items() for t in names}))
     return len(asked)
 
 
@@ -278,7 +278,7 @@ def _segments(con) -> dict:
     company reported? By the build's own rule (``segment_split.split``), because a report lists a parent beside its children.
     Compustat has two lists, business and operating, and one that adds up is enough. In dollars only: the revenue is."""
     from revenuechaser.rcdata.build.fundamentals import segment_split
-    con.execute("""CREATE TEMP TABLE line AS SELECT cik, source, period_end AS ends, member, value, report_tables, document_date,
+    con.execute("""CREATE TEMP TABLE line AS SELECT cik, source, period_end AS ends, member, value, report_tables, document_date, source_as_of,
             CASE source WHEN 'sec/filings' THEN accession ELSE split_part(member, ' ', 1) END AS list
         FROM fundamentals.segment_revenue WHERE axis = 'business' AND unit = 'USD' AND period_end > current_date - 1100""")
     con.execute("""CREATE TEMP TABLE year AS SELECT a.cik, a.ends AS sec, b.ends AS compustat, r.value AS revenue
@@ -301,7 +301,7 @@ def _segments(con) -> dict:
                 WHERE axis = 'business' AND source = '{source}' AND period_end > current_date - 1100"""),
                    "compared": compared, "same": sum(s == source for s, _ in whole)}
             for name, source in (("SEC", "sec/filings"), ("Compustat", "wrds/segments"))} | _day(con, """
-        SELECT min(day) FROM (SELECT max(document_date) AS day FROM line GROUP BY source)""")
+        SELECT min(day) FROM (SELECT max(source_as_of) AS day FROM line GROUP BY source)""")
 
 
 def _fx(con) -> dict:

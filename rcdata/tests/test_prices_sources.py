@@ -459,6 +459,19 @@ def test_an_estimate_column_tradingview_refuses_does_not_lose_the_float(http_moc
     assert floats._utc_day("2027-02-04") is None and floats._utc_day(1801742400000) is None
 
 
+def test_an_estimates_file_that_cannot_be_read_does_not_fail_the_floats_run(http_mock):
+    row = _tv_row("NASDAQ:AAPL", "AAPL", 14.0, 15.0)
+    row["d"] += [2.5, 1801742400, 1790726400, "USD"]
+    http_mock.add("/america/scan", {"data": [row]})
+    cut = base.parquet_root() / "tradingview" / "estimates" / f"date={TUE}" / "part-0.parquet"
+    cut.parent.mkdir(parents=True)
+    cut.write_bytes(b"cut")
+    ctx = _ctx(floats.TV)
+    out = floats.TV_FLOAT.to_parquet_all(ctx, floats.TV_FLOAT.fetch(ctx, TUE))
+    assert [r["float_shares"] for p in out for r in stage.read_rows(p)] == [14.0]
+    assert any("estimates of" in n and "not written" in n for n in ctx.notes)
+
+
 def test_tradingview_float_failed_or_empty_answer_stores_nothing(http_mock):
     http_mock.add("/america/scan", b"down", status=500)
     ctx = _ctx(floats.TV)
