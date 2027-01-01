@@ -585,6 +585,7 @@ class BuildFile:
         that window: a build holding fewer sessions than the live file's own window is refused (#292 N-4). A drop of
         :data:`PLANNED_SHRINKS` passes once, inside its range (#3510).
         """
+        _mark_landed_shrinks(self.con, self.kind)
         self.con.execute("CHECKPOINT")
         self.close()
         try:
