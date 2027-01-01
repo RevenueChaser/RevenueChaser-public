@@ -53,6 +53,7 @@ class AlertWatch : Service() {
     @Volatile private var startId = 0
     @Volatile private var holding = false // false while it only looks: an alert set meanwhile needs a start of its own
     @Volatile private var shown: Notification? = null
+    @Volatile private var asLook = false // the newest start was for one look, not for the line
     @Volatile private var drawn: Pair<String, Long>? = null // the line's words, and when the door last answered
     private val again = Channel<Unit>(Channel.CONFLATED) // ends the pause after a miss
     private val back = AtomicBoolean() // a network came up since the last answer or miss
@@ -83,6 +84,7 @@ class AlertWatch : Service() {
         this.startId = startId
         wake.acquire(TRY_MS) // an alarm keeps the phone awake only until it has asked for this start
         val look = intent?.action == LOOK
+        asLook = look
         if (look) {
             AlertNotices.known(this)?.let { lookAt(this, nextLook(it, System.currentTimeMillis())) } // first: the chain holds whatever follows
             again.trySend(Unit)
@@ -108,7 +110,7 @@ class AlertWatch : Service() {
                     watch(look)
                     while (scope.isActive && !stopSelfResult(id)) { // a start came meanwhile: one more look
                         id = this@AlertWatch.startId
-                        watch(look = true)
+                        watch(asLook)
                     }
                     ended = true
                 } finally {
@@ -171,7 +173,7 @@ class AlertWatch : Service() {
             // A look ends with its awake tries: asleep it would last until the next alarm and use that one up.
             if (due != Hold.Now && (known != null || look && misses >= AWAKE_TRIES || now - began > GIVE_UP_MS)) {
                 holding = false // an alert set from here on needs a start of its own
-                before?.let { arrange(this, it) } // never older than the line's own: every look stores its answer
+                AlertNotices.known(this)?.let { arrange(this, it) } // read only now: an alert set a moment ago is in it
                 return
             }
             val words = holdWords(known, answered.takeIf { misses >= AWAKE_TRIES || now - it > LOST_MS }, now)
