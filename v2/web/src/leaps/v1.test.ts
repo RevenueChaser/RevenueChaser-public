@@ -44,6 +44,8 @@ const SESSIONS: Array<[string, Session]> = [
   ['IBKR', sample.newest as Session],
   ['ThetaData', { ...(sample.newest as Session), source: 'thetadata' }],
   ['Unusual Whales', sample.uw as Session],
+  // #3063: a contract whose own day has no open interest
+  ['ThetaData without open interest that day', { ...(sample.newest as Session), source: 'thetadata', rows: (sample.newest as Session).rows.map((r) => (r.st === 'stale' ? { ...r, oi: null } : r)) }],
 ];
 
 describe("v1's number forms", () => {
