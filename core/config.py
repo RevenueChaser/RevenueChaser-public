@@ -9,6 +9,7 @@ the flat name -> value registry the rule modules and the calibration replay
 read. See docs/data_architecture.md; core/tests/test_store_layout.py
 enforces the path-derivation rule.
 """
+import math
 import os
 from pathlib import Path
 from dotenv import dotenv_values
@@ -311,13 +312,11 @@ TUNABLES = {
 
 
 def to_float(v):
-    """API değerini float'a çevirir; eksik/NaN/geçersiz -> None (asla 0)."""
+    """API değerini float'a çevirir; eksik/NaN/sonsuz/geçersiz -> None (asla 0)."""
     if v is None:
         return None
     try:
         f = float(v)
     except (TypeError, ValueError):
         return None
-    if f != f:  # NaN guard
-        return None
-    return f
+    return f if math.isfinite(f) else None

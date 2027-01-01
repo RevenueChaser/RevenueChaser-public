@@ -776,6 +776,25 @@ def test_a_payout_as_large_as_the_strike_step_is_seen_by_its_one_to_one_pairs():
     assert oc.on_own_strikes(few, {(e, k + 1.0, r): 1 for e, k, r in few}) == {}, "too few to prove it"
 
 
+def test_rows_of_an_expiry_that_is_over_do_not_hide_a_payout_as_large_as_the_strike_step():
+    """#3403: one row more in the file, and every contract kept its neighbour's open interest."""
+    ours = _strikes(*range(20, 60))
+    ois = {(e, k + 1.0, r): (k, r) for e, k, r in ours}
+    moved = oc.on_own_strikes(ours, {**ois, ("2026-12-08", 40.0, "C"): 9})
+    assert {key: moved[key] for key in ours} == {(e, k, r): (k, r) for e, k, r in ours}
+
+
+def test_expiries_whose_lowest_strike_moved_up_do_not_hide_the_payouts_amount():
+    """#3403: three other amounts at or below 0, each more frequent, left the payout's own one out of the three tried."""
+    low = {"2027-02-19": 0.0, "2027-03-19": 0.0, "2027-04-16": -1.0, "2027-05-21": -1.0, "2027-06-18": -2.0, "2027-07-16": -2.0}
+    ours = _strikes(*GRID) | {(e, k, r) for e in low for k in GRID for r in "CP"}
+    ois = {(e, round(k + 0.17, 3), r): (e, k, r) for e, k, r in ours}
+    for e, by in low.items():                     # a strike the session no longer lists, below the others
+        ois |= {(e, round(GRID[0] + by, 3), r): None for r in "CP"}
+    moved = oc.on_own_strikes(ours, ois)
+    assert all(moved[key] == key for key in ours)
+
+
 def test_an_ordinary_day_keeps_its_rows():
     ois = dict.fromkeys(_strikes(*GRID), 1)
     assert oc.on_own_strikes(_strikes(*GRID), ois) is ois
@@ -815,6 +834,9 @@ def test_a_root_that_carries_its_renamed_contracts_open_interest_is_found():
               "GGG": old, "GGG1": {85.0: 3}, "GGG2": old,                    # its second split
               "EEE": old, "FFF": {100.0: 1, 105.0: 0}, "FFF1": {100.0: 1, 105.0: 0}})        # one equal row is chance
     assert oc.renamed_roots(D) == {"BBB", "GGG"}
+    small = {85.0 + 5 * i: 1 for i in range(5)}              # #3403: a thin root of its own beside an older, larger one
+    _oi_file({"BBB": small, "BBB1": {**small, **{200.0 + i: 500 for i in range(40)}}})
+    assert oc.renamed_roots(D) == set()
     base.write_raw(far.answer_path(D, "oi"), b"")
     assert oc.renamed_roots(D) == set()
 
@@ -825,6 +847,28 @@ def test_the_typed_session_leaves_a_renamed_roots_open_interest_empty():
     with _ctx(_handler()[0]) as ctx:
         oc.DATASET.to_parquet_all(ctx, oc.DATASET.fetch(ctx, D))
     assert _liquidity(D)["BBB"][0]["call_open_interest"] is None and _liquidity(D)["BBB"][0]["call_volume"] == 15
+
+
+def test_an_open_interest_row_that_stands_twice_counts_once():
+    """#3403: four of ten equal rows, each twice in the file, read as eight."""
+    own = {85.0 + 5 * i: 10 + i for i in range(10)}
+    other = {k: n if i < 4 else n + 50 for i, (k, n) in enumerate(own.items())}
+    _oi_file({"BBB": own, "BBB1": other})
+    path = far.answer_path(D, "oi")
+    header, *rows = base.read_raw(path).decode().splitlines(keepends=True)
+    base.write_raw(path, "".join([header, *rows, *(r for r in rows if r.startswith('"BBB1"'))]).encode())
+    assert oc.renamed_roots(D) == set()
+
+
+def test_a_row_without_a_symbol_is_left_out_of_a_served_roots_answer():
+    with _ctx(_handler()[0]) as ctx:
+        folder = oc.DATASET.fetch(ctx, D)
+        path = oc.answer_path(D, "oi", "AAA")
+        text = base.read_raw(path).decode()
+        first = text.splitlines()[1]
+        base.write_raw(path, (text + first.replace('"AAA"', "", 1).rsplit(",", 1)[0] + ",9999\n").encode())
+        oc.DATASET.to_parquet_all(ctx, folder)
+    assert {r["open_interest"] for r in _quotes(D) if r["ticker"] == "AAA"} == {120, 80}
 
 
 def test_a_late_open_interest_that_comes_after_its_end_of_day_answer_is_typed(monkeypatch):

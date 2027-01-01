@@ -333,12 +333,14 @@ def on_own_strikes(contracts, ois: dict) -> dict:
     for low, keys in ((ours, contracts), (theirs, ois)):
         for exp, strike, right in keys:
             low[exp, right] = min(strike, low.get((exp, right), strike))
-    gaps = Counter(round(theirs[g] - low, 3) for g, low in ours.items() if g in theirs)
-    fit, by = max(((share(by), by) for by, _ in gaps.most_common(3) if by > 0), default=(0.0, 0.0))
+    gaps = Counter(by for g, low in ours.items() if g in theirs and (by := round(theirs[g] - low, 3)) > 0)
+    fit, by = max(((share(by), by) for by, _ in gaps.most_common(3)), default=(0.0, 0.0))
     sure = as_is >= SHIFT_DOUBT
-    if fit <= as_is or (sure and len(ois) > len(contracts)):         # the day after, the file holds both strike sets
+    expiries = {exp for exp, _, _ in contracts}
+    held = sum(exp in expiries for exp, _, _ in ois)             # an expiry that is over pairs with nothing
+    if fit <= as_is or (sure and held > len(contracts)):         # the day after, the file holds both strike sets
         return ois
-    if fit < 1.0 or len(contracts) < SHIFT_CONTRACTS or (sure and len(ois) != len(contracts)):
+    if fit < 1.0 or len(contracts) < SHIFT_CONTRACTS or (sure and held != len(contracts)):
         return {}
     return {(exp, round(strike - by, 3), right): r for (exp, strike, right), r in ois.items()}
 
@@ -347,7 +349,8 @@ def renamed_roots(session: date) -> set[str]:
     """The roots whose open interest of ``session`` is their old contracts': on a split, a spin-off or a large payout those
     move to ``<ROOT>1`` (``<ROOT>2`` the next time), and the first session that lists new ones under ``<ROOT>`` still serves
     it the old list (#3227; TECL on 11 Dec 2026: 11,752 where the next session has 504). Seen by its non-zero rows, a copy of
-    one such root's in the same answers: 7 to 24 Dec 2026 0.82 or more of them, at most half in every other such pair.
+    one such root's in the same answers, and of that one's: 7 to 24 Dec 2026 0.82 or more of them, at most half in every other
+    such pair. Of both, because a thin new root can hold a few equal rows by chance (#3403).
     shortcut: a ``<ROOT>1`` whose own answer comes late is not seen when the session is typed; type ``<ROOT>`` again with it
     if that ever happens."""
     held = _far_files(session, "oi")
@@ -356,13 +359,15 @@ def renamed_roots(session: date) -> set[str]:
     con = base.scratch_con()
     try:
         return {r[0] for r in con.execute(f"""
-            WITH o AS MATERIALIZED (SELECT symbol, expiration, strike, "right" AS side, TRY_CAST(open_interest AS BIGINT) AS n
+            WITH o AS MATERIALIZED (SELECT DISTINCT symbol, expiration, strike, "right" AS side, TRY_CAST(open_interest AS BIGINT) AS n
                        FROM read_csv({held}, all_varchar = true) WHERE TRY_CAST(open_interest AS BIGINT) > 0),
                  adjusted AS (SELECT * REPLACE (left(symbol, -1) AS symbol), symbol AS name FROM o
                               WHERE regexp_matches(symbol, '[1-9]$')),
                  total AS (SELECT symbol, count(*) AS held FROM o GROUP BY symbol)
-            SELECT DISTINCT symbol FROM o JOIN adjusted USING (symbol, expiration, strike, side, n) JOIN total USING (symbol)
-            GROUP BY symbol, name, held HAVING held >= {RENAMED_ROWS} AND count(*) >= {RENAMED} * held""").fetchall()}
+            SELECT DISTINCT o.symbol FROM o JOIN adjusted a USING (symbol, expiration, strike, side, n)
+                JOIN total ours ON ours.symbol = o.symbol JOIN total theirs ON theirs.symbol = a.name
+            GROUP BY o.symbol, a.name, ours.held, theirs.held
+            HAVING ours.held >= {RENAMED_ROWS} AND count(*) >= {RENAMED} * greatest(ours.held, theirs.held)""").fetchall()}
     finally:
         con.close()
 
@@ -748,7 +753,7 @@ class ThetaDataOptionChain:
                     quotes.extend(quote_rows(rows))
 
             for root in () if late_only else sorted(quoted):
-                typed(root, {s: _csv(answer_path(session, s, root)) for s in STEMS})
+                typed(root, {s: [r for r in _csv(answer_path(session, s, root)) if r.get("symbol")] for s in STEMS})
             for root, answers in far_answers(session, late_only):
                 if root not in quoted:
                     typed(root, answers)
