@@ -727,6 +727,26 @@ def test_a_parent_relationship_with_no_start_date_names_none(sets, monkeypatch):
         ("MSFT", 100.0, 100.0, "Control Note")]
 
 
+def test_a_parent_link_gleif_leaves_out_names_the_reports_up_to_the_day_it_was_last_seen(sets, monkeypatch):
+    """#3465: GLEIF left TD Securities out of its file while the LEI moved to another issuer, and bonds of 2022 lost
+    TD's name. A child the newest file leaves out keeps its last link for the 31 Jul report when it was seen on 7 Aug,
+    not when it was last seen on 24 Jul; a link the newest file ends stays ended. Red on base: the $200 was out."""
+    control, moved, gone, ended = (f"C00000000000000000{n}" for n in (21, 22, 23, 24))
+
+    def link(child, status="ACTIVE"):
+        return child, MSFT_LEI, "IS_ULTIMATELY_CONSOLIDATED_BY", status, "ISSUED", date(2000, 1, 1)
+
+    _write_parent_parquet([link(gone)], day="2026-07-24")
+    _write_parent_parquet([link(control), link(moved), link(ended)], day="2026-08-07")
+    con = _parent_debt(
+        sets, monkeypatch,
+        [_ph("1", "Control Note", "99999A101", "100", control), _ph("2", "Moved Note", "99999A102", "200", moved),
+         _ph("3", "Gone Note", "99999A103", "400", gone), _ph("4", "Ended Note", "99999A104", "800", ended)],
+        ["1", "2", "3", "4"], [link(control), link(ended, "INACTIVE")], "pa10")
+    assert con.execute(f"SELECT ticker, value_usd, via_parent_usd, issuer_names FROM {nport.DEBT}").fetchall() == [
+        ("MSFT", 300.0, 300.0, "Control Note | Moved Note")]
+
+
 # ── #3018: a company's debt stands under its stock, never under its listed note ─────────────────────────────────
 
 def _stock_debt(sets, monkeypatch, spine, holds, shares=(), parents=(), undated=()):
@@ -856,26 +876,32 @@ def test_an_lei_of_another_company_on_a_tickers_shares_names_no_debt(sets, monke
     """#3155: the funds wrote Landsea Homes' LEI on the shares of LFAC, a new shell, and its bonds stood under LFAC. The
     LEI stays where one thing ties it to the ticker: GLEIF lists an ISIN with its issuer number (OLDN, renamed), GLEIF's
     name fits (FITG), or the name on its bonds does (FITB, whose GLEIF name is an old one). A company's one-word name
-    fits a longer one that holds it (#3171: QXO, whose bonds are QXO Building Products')."""
-    l4, l5 = ("L000000000000000000" + n for n in "45")
+    fits a longer one that holds it (#3171: QXO, whose bonds are QXO Building Products'), and a translated name fits by
+    its first word (#3460: IRSA), but never by an initial (AOSX)."""
+    l4, l5, l6, l7 = ("L000000000000000000" + n for n in "4567")
     folder = gleif.parquet_dir() / "date=2026-12-03"
     folder.mkdir(parents=True)
     rows = ", ".join(f"('{isin}', '{lei}', '{name}')" for isin, lei, name in [
         ("US51509P1030", L1, "LANDSEA HOMES CORPORATION"), ("US2222221009", L2, "FORMER NAME INC"),
         ("US9999991009", L3, "GAMMA FOODS INC"), ("US8888881009", l4, "EARLIER NAME INC"),
-        ("US7777771009", l5, "ONEWORD BUILDING PRODUCTS, INC.")])
+        ("US7777771009", l5, "ONEWORD BUILDING PRODUCTS, INC."),
+        ("USP666661009", l6, "TRSA INVERSIONES Y REPRESENTACIONES SA"),
+        ("USP777771009", l7, "OTRA EMPRESA S.A.")])
     duckdb.sql(f"COPY (SELECT * FROM (VALUES {rows}) t(isin, lei, legal_name)) TO "
                f"'{folder / 'part-0.parquet'}' (FORMAT parquet)")
     spine = [("LFAC", "1", "111111100", "common", "A", "Leapfrog Acquisition Corp"),
              ("OLDN", "2", "222222100", "common", "A", "Present Name Corp"),
              ("FITG", "3", "333333100", "common", "A", "Gamma Foods"),
              ("FITB", "4", "444444100", "common", "A", "Issuer 3 Trading"),
-             ("ONEW", "5", "555555100", "common", "A", "Oneword, Inc.")]
+             ("ONEW", "5", "555555100", "common", "A", "Oneword, Inc."),
+             ("TRSA", "6", "666666100", "adr", "A", "TRSA INVESTMENTS & REPRESENTATIONS INC"),
+             ("AOSX", "7", "777777100", "common", "A", "A. O. Smithson Corp")]
     assert _stock_debt(sets, monkeypatch, spine, [("N/A", "100", L1), ("N/A", "20", L2), ("N/A", "3", L3),
-                                                  ("N/A", "4", l4), ("N/A", "6", l5)],
+                                                  ("N/A", "4", l4), ("N/A", "6", l5), ("N/A", "7", l6),
+                                                  ("N/A", "8", l7)],
                        [("111111100", L1), ("222222100", L2), ("333333100", L3), ("444444100", l4),
-                        ("555555100", l5)]) == {
-        "OLDN": (20.0, 0.0), "FITG": (3.0, 0.0), "FITB": (4.0, 0.0), "ONEW": (6.0, 0.0)}
+                        ("555555100", l5), ("666666100", l6), ("777777100", l7)]) == {
+        "OLDN": (20.0, 0.0), "FITG": (3.0, 0.0), "FITB": (4.0, 0.0), "ONEW": (6.0, 0.0), "TRSA": (7.0, 0.0)}
 
 
 def test_a_mortgage_backed_security_is_not_the_companys_debt(sets, monkeypatch):

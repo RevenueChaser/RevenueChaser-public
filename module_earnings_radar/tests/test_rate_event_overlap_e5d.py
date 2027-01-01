@@ -272,7 +272,7 @@ def test_a_report_outside_the_stored_span_keeps_the_badge_only():
     card = p._score("AAPL")
 
     audit = (card.rule_audit or {}).get("rule6_macro", {})
-    assert any("extreme rate sensitivity" in x for x in audit.get("reasons") or [])
+    assert any("with the 10-year yield in the last 60 sessions" in x for x in audit.get("reasons") or [])
     assert not any("FOMC/CPI" in x for x in audit["reasons"])
     assert p.input_sources["rate_events"] == "none"
 
@@ -362,7 +362,7 @@ def test_a_noisy_extreme_beta_with_a_rate_event_is_a_badge_not_a_veto():
     card = p._score("AAPL")
 
     audit = (card.rule_audit or {}).get("rule6_macro", {})
-    assert any("extreme rate sensitivity" in x for x in audit.get("reasons") or [])
+    assert any("with the 10-year yield in the last 60 sessions" in x for x in audit.get("reasons") or [])
     assert not any("FOMC/CPI" in x for x in audit["reasons"])
 
 

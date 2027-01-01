@@ -337,12 +337,11 @@
  },
  "decision": {
   "ZQAA": {
-   "action": "OPTIONS_BULL",
+   "action": "TRADE_BULL",
    "trade_read": "",
-   "trade_read_reason": "Direction +34 with an options edge",
+   "trade_read_reason": "Direction +34 on 62% coverage",
    "bias": "BULLISH_LEAN",
    "direction": 34.0,
-   "vol_edge": 55.0,
    "confidence": 62.0,
    "rules": [
     {
@@ -367,8 +366,8 @@
     },
     {
      "r": "R4",
-     "role": "vehicle 0%",
-     "score": 55,
+     "role": "option figures, no score",
+     "score": null,
      "coverage": 1.0,
      "reasons": [
       "Implied move 6.4% vs median realized 8.1%"
@@ -407,7 +406,7 @@
     },
     {
      "r": "R8",
-     "role": "momentum 10%",
+     "role": "no vote (0%)",
      "score": 20,
      "coverage": 1.0,
      "reasons": [
@@ -432,17 +431,16 @@
    "last_er_label": "11/05 PM"
   },
   "ZQBB": {
-   "action": "SHARES_BEAR",
+   "action": "TRADE_BEAR",
    "trade_read": "Defined risk only",
    "trade_read_reason": "",
    "bias": "BEARISH_LEAN",
    "direction": -21.0,
-   "vol_edge": 31.0,
    "confidence": 33.0,
    "rules": [
     {
      "r": "R8",
-     "role": "momentum 10%",
+     "role": "no vote (0%)",
      "score": -21,
      "coverage": 1.0,
      "reasons": [
@@ -472,7 +470,6 @@
    "trade_read_reason": "",
    "bias": "NEUTRAL",
    "direction": 0.0,
-   "vol_edge": 0.0,
    "confidence": 0.0,
    "rules": [
     {
@@ -517,12 +514,11 @@
    "trade_read_reason": "",
    "bias": "BULLISH_LEAN",
    "direction": 14.0,
-   "vol_edge": 0.0,
    "confidence": 28.0,
    "rules": [
     {
      "r": "R8",
-     "role": "momentum 10%",
+     "role": "no vote (0%)",
      "score": 14,
      "coverage": 1.0,
      "reasons": [
@@ -552,7 +548,6 @@
    "trade_read_reason": "",
    "bias": "NEUTRAL",
    "direction": 2.0,
-   "vol_edge": 0.0,
    "confidence": 22.2,
    "rules": [
     {
@@ -577,7 +572,7 @@
     },
     {
      "r": "R8",
-     "role": "momentum 10%",
+     "role": "no vote (0%)",
      "score": 2,
      "coverage": 1.0,
      "reasons": [
@@ -607,7 +602,6 @@
    "trade_read_reason": "",
    "bias": "NEUTRAL",
    "direction": 0.0,
-   "vol_edge": 0.0,
    "confidence": 0.0,
    "rules": [],
    "no_revenue": "",

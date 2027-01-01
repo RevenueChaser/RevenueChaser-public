@@ -8,6 +8,7 @@ import {
   dayOf, drawn, epsWords, lastOf, pathOf, percent, points, rowNotes, scale, toneOf, whenOf, type Around as Answer, type Basis, type Line,
 } from './around';
 import type { Window } from './data';
+import { OptionDaysStrip } from './OptionDays';
 
 const OWN = 'Own';
 const SECTOR = 'vs sector';
@@ -75,6 +76,9 @@ function Panel({ a, window }: { a: Answer; window: Window }) {
       {d.averages.mean[a.before.length] !== null && <p>{sentence(a, d, basis)}</p>}
       {short.map((m) => <p key={m.key} className="rc-er-quiet">{`${m.name}: ${count(m.n)}, an average needs ${least}.`}</p>)}
       {a.why !== '' && <p className="rc-er-quiet">{a.why}</p>}
+      {a.flow !== null && (a.flow.failed
+        ? <p className="rc-er-quiet">The option days could not be read. Refresh the board to try again.</p>
+        : <OptionDaysStrip flow={a.flow.reports} past={d.past.map((r) => r.day)} />)}
       <Table a={a} d={d} basis={basis} />
       <p className="rc-er-quiet">
         {basis === 'rel' && a.sector !== null && `The company's move minus the move of ${a.sector.fund} (${a.sector.name}) over the same days. `}

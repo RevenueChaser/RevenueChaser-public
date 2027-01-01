@@ -127,10 +127,12 @@ RULE_WEIGHTS = {
     # Weight 0 keeps it out of the composite; the drawer surfaces its read.
     "rule5_positioning": 0.0,
     "rule7_accounting": 0.0,
-    "rule8_sentiment": 0.10,
+    # R8 is scored, shown and recorded but does not vote (it was 0.10, #1250): its +20 was never measured, and its test
+    # stopped at the count, for lack of reports. With it at 0 no rule votes, so no card has a direction.
+    "rule8_sentiment": 0.0,
 }
 # What Coverage % divides by: the direction weights as they stood while R3 (0.20), R7 (0.15) and R8 (0.10) voted. Fixed on
-# purpose: over the live weights alone, R8 by itself would read 100 % coverage and one untested rule could call shares.
+# purpose: over the live weights alone, the first rule to vote again would read 100 % coverage and could call shares by itself.
 COVERAGE_WEIGHT_TOTAL = 0.45
 
 NRC_WEIGHTS = {
@@ -252,14 +254,12 @@ R5_LEAN_BAND_SLACK = 1.5
 # The thresholds are on the scale of the beta the board actually computes: ``r6_beta`` is an OLS beta of daily
 # returns on Δ DGS10 in decimal, so it reads as equity duration. Measured over the one stored run there is
 # (``earnings_radar_latest.html``, 10 Nov 2026, 35 cards, 33 with a printed beta; #635, 20 Nov 2026):
-# min 2.5 · p25 6.4 · median 14.1 · p75 22.0 · p90 26.7 · max 47.4. The old 2.0 / 4.0 pair came from a different
-# scale and marked 100% / 82% of that day's names, so it separated nothing. HIGH is the measured p75 and VETO the
-# p90: "high" is the upper quartile, "extreme" the top decile (~3 names of 33, not 27). The beta itself is left
-# alone, because it is a real quantity (duration) and the card prints it.
+# min 2.5 · p25 6.4 · median 14.1 · p75 22.0 · p90 26.7 · max 47.4. The cut is that day's p90. It is the only cut the
+# past was read with (2012-2026, ``docs/module_earnings_radar/r6_macro.md``); the lower one at the p75 (22) was never tested and is
+# gone (avo, 31 Dec 2026).
 # One day is all the distribution there is — the card history went with #860 — so this is a calibration to be
 # re-taken once several runs' cards are stored again (#1250).
 R6_MIN_OBS = 20
-R6_RATE_HIGH = 22.0
 R6_RATE_VETO = 26.0
 # R7 — accounting (Sloan)
 R7_NI_MISMATCH_TOL = 0.01
@@ -302,7 +302,6 @@ TUNABLES = {
     "R5_LEAN_EXPIRY_DAYS": R5_LEAN_EXPIRY_DAYS,
     "R5_LEAN_BAND_SLACK": R5_LEAN_BAND_SLACK,
     "R6_MIN_OBS": R6_MIN_OBS,
-    "R6_RATE_HIGH": R6_RATE_HIGH,
     "R6_RATE_VETO": R6_RATE_VETO,
     "R7_NI_MISMATCH_TOL": R7_NI_MISMATCH_TOL,
     "R8_RETAIL_FADE": R8_RETAIL_FADE,

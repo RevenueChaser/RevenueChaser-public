@@ -170,10 +170,21 @@
 .rc-er-around g[data-line] path[data-partial] { stroke-dasharray: 5 5; }
 .rc-er-around [data-priced] polygon { fill: var(--data-2); opacity: 0.1; }
 .rc-er-around [data-priced] path { stroke: var(--data-2); stroke-dasharray: 2 4; }
+.rc-er-flow { display: flex; flex-direction: column; gap: var(--sp-2); }
+.rc-er-flow label { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-xs); font-weight: 600; }
+.rc-er-flow label .rc-input { width: auto; font-weight: 400; }
+.rc-er-rail .rc-er-flow text[data-name] { fill: var(--fg); }
+.rc-er-flow rect[data-side='up'] { fill: var(--pos); }
+.rc-er-flow rect[data-side='down'] { fill: var(--neg); }
+.rc-er-flow rect[data-unread] { fill: var(--muted); opacity: 0.3; }
+.rc-er-flow rect[data-at] { fill: none; stroke: var(--fg); }
+.rc-er-flow circle { fill: var(--muted); }
 .rc-er-around .rc-legend { margin: 0; gap: var(--sp-1) var(--sp-3); }
 .rc-er-rail .rc-er-around text[data-end] { fill: var(--fg); }
 .rc-er-around figcaption { display: flex; flex-wrap: wrap; gap: 2px var(--sp-3); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .rc-er-around figcaption b { color: var(--muted); font-weight: 400; }
+/* one line each for the day and its two groups, as high when a session was not read, so nothing below moves under the pointer */
+.rc-er-flow figcaption { flex-flow: column; min-height: calc(3lh + 4px); margin-top: var(--sp-2); }
 .rc-er-around .rc-er-table { table-layout: fixed; }
 .rc-er-around .rc-er-table :is(td, thead th) { padding-right: 0; text-align: right; white-space: nowrap; }
 .rc-er-around .rc-er-table thead [colspan] { text-align: left; }

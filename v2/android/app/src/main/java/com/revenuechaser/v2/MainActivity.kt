@@ -55,6 +55,7 @@ import com.revenuechaser.v2.alerts.AlertNotices
 import com.revenuechaser.v2.alerts.AlertWatch
 import com.revenuechaser.v2.alerts.AlertWorker
 import com.revenuechaser.v2.alerts.Known
+import com.revenuechaser.v2.alerts.Mute
 import com.revenuechaser.v2.repo.phoneDoor
 import com.revenuechaser.v2.repo.FIRST_LIST
 import com.revenuechaser.v2.repo.FileStore
@@ -141,6 +142,7 @@ import com.revenuechaser.v2.ui.RcBottomBar
 import com.revenuechaser.v2.ui.RcCommandSheet
 import com.revenuechaser.v2.ui.RcNotice
 import com.revenuechaser.v2.ui.RcScreenToolbar
+import com.revenuechaser.v2.ui.shortDays
 import com.revenuechaser.v2.ui.RcStatusLine
 import com.revenuechaser.v2.ui.RcTheme
 import com.revenuechaser.v2.ui.RcTopBar
@@ -1229,6 +1231,8 @@ fun App(vm: RcViewModel) {
     val alertsUi = remember { AlertsUiState() }
     val onAlerts = page == 3 && moreKey == ALERTS_SCREEN
     var canShow by remember { mutableStateOf(AlertNotices.canShow(context)) }
+    var priceOff by remember { mutableStateOf(!AlertNotices.canShowPrice(context)) }
+    var mutedUntil by remember { mutableStateOf(Mute.until(context)) }
     var saving by remember { mutableStateOf(!AlertWatch.exempt(context)) }
     var restricted by remember { mutableStateOf(AlertWatch.restricted(context)) }
     // Android shows its question at most twice; after a no only its own settings page can turn them on.
@@ -1243,6 +1247,8 @@ fun App(vm: RcViewModel) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 canShow = AlertNotices.canShow(context)
+                priceOff = !AlertNotices.canShowPrice(context)
+                mutedUntil = Mute.until(context)
                 saving = !AlertWatch.exempt(context)
                 restricted = AlertWatch.restricted(context)
                 vm.refreshAlerts().join()
@@ -1776,7 +1782,7 @@ fun App(vm: RcViewModel) {
                     onAbout = { about = true; checkNote = null },
                 )
                 if (company == null) RcScreenToolbar(
-                    toolbarName, toolbarState, toolbarCount, refreshLabel, onRefresh,
+                    toolbarName, toolbarState?.let { shortDays(it, now) }, toolbarCount, refreshLabel, onRefresh,
                     views = if (page == 2) viewsUi else if (onCo) coViews else if (onRel) relViews else if (onF13) f13Views else if (onLeaps) leapsViews else if (onCredit) creditViews else if (onOipd) oipdViews else if (onFin) finViews else if (onNews) newsViews else if (onRot) rotViews else if (onSpx) spxViews else if (onEarn) earnViews else null,
                 )
                 if (page == 2 && canRefresh && company == null) {
@@ -1923,6 +1929,15 @@ fun App(vm: RcViewModel) {
                                 onBattery = { AlertWatch.askExempt(context) },
                                 restricted = restricted,
                                 onRestricted = { AlertWatch.batterySettings(context) },
+                                priceOff = priceOff,
+                                onPriceOff = {
+                                    context.startActivity(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName).putExtra(Settings.EXTRA_CHANNEL_ID, AlertNotices.CHANNEL))
+                                },
+                                mutedUntil = mutedUntil,
+                                onMute = { m ->
+                                    Mute.set(context, m?.end(System.currentTimeMillis()))
+                                    mutedUntil = Mute.until(context)
+                                },
                             )
                             VIX_BOARD -> VixScreen(vixSnap, vixRun, now, vixUi)
                             PF_BOARD -> PortfolioScreen(
@@ -2064,9 +2079,10 @@ fun App(vm: RcViewModel) {
                 offer?.let { info ->
                     UpdateBanner(info, installState, onInstall = { scope.launch { vm.updates.install(context, info) } })
                 }
-                val openFacts = facts?.takeIf { it.board == openTab }
+                // "Data: n/a" alone says nothing: a board without a day of its own says its date in its header.
+                val openFacts = facts?.takeIf { it.board == openTab && (it.dataAsOf != null || it.lastRun != null || it.timer != null) }
                 JobStrip(jobs, jobSaid, openFacts?.timedWords(), System::currentTimeMillis, onCancel = vm::cancelJob, onHush = { vm.jobsLane.said.value = null })
-                RcStatusLine(if (company != null) "$company · live read" else listOfNotNull(statusText, openFacts?.words()).joinToString(" · "))
+                RcStatusLine(if (company != null) "$company · live read" else listOfNotNull(statusText, openFacts?.takeIf { it.dataAsOf != null || it.lastRun != null }?.words()).joinToString(" · "))
                 // Where the pager is going, not the pages it passes on the way.
                 RcBottomBar(BAR_GROUPS, selected = boardOn(pager.targetPage), onBoard = goToBoard, jobs = jobs, menu = barMenu)
             }

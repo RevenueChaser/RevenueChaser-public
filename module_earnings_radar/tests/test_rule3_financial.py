@@ -153,10 +153,30 @@ def test_score_hardware_gm_elasticity_om_delta_and_inventory_ratio():
     prev = {"revenue": 900, "gross_margin": 0.40, "operating_margin": 0.10, "fiscal_date": "2025-03-31"}
     s, r, f, a, t = _score_hardware(latest, [latest, prev])
     assert "negative_gross_margin_elasticity" in f
-    assert "high_inventory_to_revenue" in f
-    assert s == pytest.approx(-20 - 10 - 15)
+    assert s == pytest.approx(-20 - 10)
     assert a == 3
     assert t == 4
+
+
+@pytest.mark.parametrize("inventory, change, points", [
+    (1601, {}, -15),                                        # 40.02 % of the year's 4,000
+    (1600, {}, 0),
+    (500, {}, 0),                                           # half a quarter's sales, an eighth of the year's: a normal stock
+    (3000, {2: {"revenue": None}}, 0),                      # three of the four quarters are no year
+    (3000, {3: {"fiscal_date": "2025-03-31"}}, 0),          # the fourth row is five quarters back
+    (3000, {3: {"fiscal_date": None}}, 0),
+])
+def test_score_hardware_reads_the_inventory_against_the_years_revenue(inventory, change, points):
+    """avo, 31 Dec 2026: against one quarter's revenue two companies of three stood above 40 %."""
+    ends = ("2026-03-31", "2025-12-31", "2025-09-30", "2025-06-30")
+    rows = [{"revenue": 1000, "fiscal_date": end, **change.get(i, {})} for i, end in enumerate(ends)]
+    rows[0]["inventory"] = inventory
+    s, r, f, a, t = _score_hardware(rows[0], rows)
+    assert s == pytest.approx(points)
+    assert f == (["high_inventory_to_revenue"] if points < 0 else [])
+    assert r == (["inventory is 40% of the year's revenue"] if points < 0 else [])
+    rows[0]["inventory"] = 99                               # the plus stays on one quarter: 9.9 % of 1,000
+    assert _score_hardware(rows[0], rows)[0] == 10
 
 
 def test_score_hardware_inventory_revenue_zdivergence_severe():

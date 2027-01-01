@@ -281,7 +281,7 @@ tr:last-child td{ border-bottom:0; }
   {% endif %}{% if iron_butterfly_na and not iron_butterfly %}
   <p class="note">Iron Butterfly n/a: {{ iron_butterfly_na }}.</p>{% endif %}
   {% if iron_butterfly %}<div class="trade">
-    <div class="row"><b>Iron Butterfly — Pin Harvest</b><span class="lbl">{{ iron_butterfly.signal.signal or 'N/A' }}</span></div>
+    <div class="row"><b>Iron Butterfly — Pin Harvest</b><span class="lbl">{{ iron_butterfly_signal }}</span></div>
     {% if historical.iron_butterfly %}
     <p class="note">n/a (historical): The option chain was fetched in a later session than this day.</p>
     {% else -%}

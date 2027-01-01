@@ -197,7 +197,7 @@ PER_ID_SHRINK_BARS = 5
 WITHDRAWN_ANSWERS = 2
 WITHDRAWN_TOLERANCE = 0.01
 #: ``corporate_action.not_applied_why`` of the row held back (``_withdrawn_dividends``).
-WITHDRAWN_WHY = "Alpaca replaced or withdrew this dividend, and this is not the amount that counts (#3236)"
+WITHDRAWN_WHY = "Alpaca replaced, withdrew or repeated this dividend, and this is not the amount that counts (#3236)"
 APPLIED = ("split", "stock_dividend", "cash_dividend")
 NOT_APPLIED = ("spin_off", "unit_split", "rights_distribution")
 # The actions the factors did not apply (an action announced for a later day aside), and whether each is only
@@ -659,25 +659,34 @@ def _has(con: duckdb.DuckDBPyConnection, *names: str) -> bool:
 
 
 def _withdrawn_dividends(con: duckdb.DuckDBPyConnection) -> None:
-    """``_div_held``: the Alpaca cash dividends of ``_act`` held back because Alpaca replaced or withdrew one (#3236).
+    """``_div_held``: the Alpaca cash dividends of ``_act`` held back because Alpaca replaced, withdrew or repeated
+    one (#3236).
 
     Alpaca gives a changed dividend a new id and drops the old one, whose row stays in the Parquet; applied beside the
     new one it takes the payment out of every adjusted close twice (MWH ex 18 Dec 2026: 1.03, then 0.9867). A row is
     withdrawn when ``WITHDRAWN_ANSWERS`` later answers cover its process date and lack it: ``source_as_of`` is the last
     answer that had it. An answer for a past day can be fetched late and sets the row back to that day, so only an
-    answer fetched after the row counts. Only a security's ex-day with such a row is judged, against Compustat's total:
+    answer fetched after the row counts. Only a security's ex-day with such a row, or with two rows or more, is judged,
+    against Compustat's total.
+    An older read of the same amount (``OLDER_READ``) is not judged, it goes with its newer copy: ``_actions`` drops it
+    later. Judged, PRK's first read of 2.40 (ex 20 Nov 2026) counted, the three listed rows (2.40, 1.10, 1.30) were held
+    back and the day was left without a dividend, as were GIC's, UVE's and BIP's. It stays in ``_act`` until then, because
+    its special flag can be the one Compustat's row has (``_wrds_actions``).
 
     - Compustat has none: the withdrawn rows are held back (AES and CGAU, where Alpaca has no other row either, so
       nothing is applied that day);
     - all rows together are the total, as are the withdrawn ones where no other is left: nothing is held back;
     - the rows still listed are the total: the withdrawn ones are held back;
     - the withdrawn rows are the total: the listed ones are (CHA's 1.95 became 1.90, the payment less a fee);
+    - one row alone is the total: all others are (PRK's 2.40 stands beside its two parts, BIP's 0.455 beside 0.38675).
+      Also where no row is withdrawn: ESRT's 0.145 ex 28 Dec 2026 beside 0.035 and 0.11. Seven such days on 1 Jan 2027;
     - no other row is left and the total is another one: the withdrawn rows are, and Compustat's row comes in;
     - else (GRFS ex 3 Dec 2026) nothing changes: which amount is right is not known.
 
-    shortcut: two withdrawn versions of one dividend are added up, so the third point can match and the fourth cannot;
-    judge them one by one when such a day shows. And a backfill's answer is taken to reach ``actions.LOOKBACK`` back like
-    a daily one: two of them with a later ``--from`` and no daily run between would withdraw a row they never asked for."""
+    shortcut: a backfill's answer is taken to reach ``actions.LOOKBACK`` back like a daily one: two of them with a later
+    ``--from`` and no daily run between would withdraw a row they never asked for. And Compustat's total is taken to be
+    whole: should it lack a special dividend or a capital gains payment of the day, that one is held back until Compustat
+    has it (on 1 Jan 2027 all seven days with one row at the total and more beside it were repeats, by press reports)."""
     from . import actions
     cash = (f"SELECT * FROM _act WHERE source = '{ALPACA_ACTIONS}' AND {ACTION_KIND.format(a='_act')} = 'cash_dividend' "
             "AND rate > 0 AND ex_date IS NOT NULL AND coalesce(upper(currency), 'USD') = 'USD'")
@@ -689,8 +698,9 @@ def _withdrawn_dividends(con: duckdb.DuckDBPyConnection) -> None:
                                                     AND f.day + INTERVAL {actions.AHEAD.days} DAY
                       GROUP BY 1 HAVING count(*) >= {WITHDRAWN_ANSWERS})
         SELECT a.security_id, a.ex_date, a.action_id, a.rate, a.action_id IN (SELECT action_id FROM gone) AS withdrawn
-        FROM ({cash}) a WHERE (a.security_id, a.ex_date) IN
-            (SELECT (x.security_id, x.ex_date) FROM _act x JOIN gone USING (action_id))""")
+        FROM ({cash}) a WHERE NOT {OLDER_READ}
+        WINDOW d AS (PARTITION BY a.security_id, a.ex_date)
+        QUALIFY bool_or(withdrawn) OVER d OR count(*) OVER d > 1""")
     # The days as literals, so the reader skips the years without one.
     lo, hi = con.execute("SELECT coalesce(min(ex_date), DATE '9999-12-31'), coalesce(max(ex_date), DATE '9999-12-31') "
                          "FROM _div_day").fetchone()
@@ -703,16 +713,25 @@ def _withdrawn_dividends(con: duckdb.DuckDBPyConnection) -> None:
             GROUP BY ALL HAVING total > 0),
         day AS (SELECT security_id, ex_date, sum(rate) AS both_, sum(rate) FILTER (WHERE withdrawn) AS gone,
                        sum(rate) FILTER (WHERE NOT withdrawn) AS listed FROM _div_day GROUP BY ALL),
+        alone AS (SELECT security_id, ex_date, arg_min(action_id, (withdrawn, action_id)) AS keep
+                  FROM _div_day JOIN comp USING (security_id, ex_date)
+                  WHERE abs(rate / total - 1) < {WITHDRAWN_TOLERANCE} GROUP BY ALL),
         verdict AS (
-            SELECT security_id, ex_date,
+            SELECT security_id, ex_date, CASE WHEN abs(both_ / total - 1) >= {WITHDRAWN_TOLERANCE} THEN keep END AS keep,
                    CASE WHEN total IS NULL THEN true
                         WHEN abs(both_ / total - 1) < {WITHDRAWN_TOLERANCE} THEN NULL
                         WHEN abs(listed / total - 1) < {WITHDRAWN_TOLERANCE} THEN true
                         WHEN abs(gone / total - 1) < {WITHDRAWN_TOLERANCE} THEN false
-                        WHEN listed IS NULL THEN true END AS hold_withdrawn
-            FROM day LEFT JOIN comp USING (security_id, ex_date))
+                        WHEN keep IS NULL AND listed IS NULL THEN true END AS hold_withdrawn
+            FROM day LEFT JOIN comp USING (security_id, ex_date) LEFT JOIN alone USING (security_id, ex_date))
         SELECT d.action_id, d.security_id, d.ex_date FROM _div_day d JOIN verdict v USING (security_id, ex_date)
-        WHERE d.withdrawn = v.hold_withdrawn""")
+        WHERE d.withdrawn = v.hold_withdrawn
+           OR v.hold_withdrawn IS NULL AND d.action_id <> v.keep""")
+    con.execute(f"""INSERT INTO _div_held SELECT a.action_id, a.security_id, a.ex_date
+        FROM ({cash}) a JOIN _div_day d ON d.security_id = a.security_id AND d.ex_date = a.ex_date
+                                        AND abs(d.rate - a.rate) < 1e-9
+        LEFT JOIN _div_held h ON h.action_id = d.action_id
+        WHERE {OLDER_READ} GROUP BY ALL HAVING count(h.action_id) = count(*)""")
 
 
 def _move_rekeyed(ctx: base.RunContext, con: duckdb.DuckDBPyConnection, live: dict[str, int]) -> set[str]:
@@ -1201,8 +1220,8 @@ class PricesServing:
         held = con.execute(f"SELECT count(*), count(DISTINCT (security_id, ex_date)) FROM _act a "
                            f"WHERE NOT ({NOT_HELD.format(a='a')})").fetchone()
         if held[0]:
-            ctx.notes.append(f"{held[0]} Alpaca cash dividend(s) on {held[1]} ex-day(s) held back: replaced or withdrawn "
-                             "by Alpaca (#3236)")
+            ctx.notes.append(f"{held[0]} Alpaca cash dividend(s) on {held[1]} ex-day(s) held back: replaced, withdrawn "
+                             "or repeated by Alpaca (#3236)")
         # Alpaca's own repeats (041545:03 on 22 and 23 Oct 2026) are counted, not dropped: avo decides (prices plan P5).
         alpaca_twins = con.execute(f"""SELECT count(*) FROM _act a JOIN _act b ON b.security_id = a.security_id
             AND a.source = '{ALPACA_ACTIONS}' AND b.source = '{ALPACA_ACTIONS}' AND a.ex_date < b.ex_date
@@ -1818,14 +1837,16 @@ CLOSE_CARRIED_SQL = f"""UPDATE {{t}} a SET close_before = a.close_before / x.rat
                AND s.ex_date > d.close_day AND s.ex_date <= d.ex_date
           WHERE d.source = '{wrds_history.NAME}' AND d.action = 'cash_dividend' GROUP BY ALL) x
     WHERE a.source = '{wrds_history.NAME}' AND a.action = 'cash_dividend' AND a.{{id}} = x.id"""
-# #2164: Alpaca's re-read of a cash dividend under a new action id, kept for the bare tests of the rule.
-ALPACA_REREAD_SQL = f"""DELETE FROM _act a WHERE a.source = '{ALPACA_ACTIONS}'
-    AND {ACTION_KIND.format(a='a')} = 'cash_dividend'
-    AND EXISTS (SELECT 1 FROM _act b WHERE b.source = '{ALPACA_ACTIONS}' AND b.security_id = a.security_id
+# An Alpaca cash dividend ``a`` of ``_act`` that a later fetch holds again under a new action id (#2164).
+OLDER_READ = f"""EXISTS (SELECT 1 FROM _act b WHERE b.source = '{ALPACA_ACTIONS}' AND b.security_id = a.security_id
                 AND b.ex_date = a.ex_date AND b.action_type = a.action_type
                 AND abs(b.rate - a.rate) < 1e-9
                 AND coalesce(upper(b.currency), 'USD') = coalesce(upper(a.currency), 'USD')
                 AND coalesce(b.fetched_at, 0) > coalesce(a.fetched_at, 0))"""
+# Kept for the bare tests of the rule.
+ALPACA_REREAD_SQL = f"""DELETE FROM _act a WHERE a.source = '{ALPACA_ACTIONS}'
+    AND {ACTION_KIND.format(a='a')} = 'cash_dividend'
+    AND {OLDER_READ}"""
 
 ADJ_SQL = f"""
     WITH ev AS (
