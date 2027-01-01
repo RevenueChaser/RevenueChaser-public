@@ -61,6 +61,55 @@ def test_a_whole_debt_half_as_large_again_is_not_the_face_value():
     assert _debt(**now, LongTermDebt=615_331, Assets=600_000, Liabilities=500_000) == 259_072
 
 
+def test_a_discount_the_filer_names_is_found_beside_a_current_portion_or_a_fee():
+    # Dragonfly Energy 2025: the 10-Q repeats the year end without its current portion, which the gap has beside the discount.
+    year = {"end": "2025-12-31", "accn": "K25", "filed": "2026-02-20", "form": "10-K", "fp": "FY"}
+    again = {"end": "2025-12-31", "accn": "Q26", "filed": "2026-05-05"}
+
+    def quarter(discount):
+        return _value(_rows({
+            "Assets": [_at(86_549, **year), _at(86_549, **again)], "LongTermDebtCurrent": [_at(433, **year)],
+            "LongTermNotesPayable": [_at(9_212, **year), _at(9_212, **again)], "LongTermDebt": [_at(19_344, **year)],
+            "DebtInstrumentUnamortizedDiscount": [_at(discount, **year)]}), day="2025-12-31")
+    assert (quarter(9_699), quarter(5_000)) == (9_212, 19_344)
+    # Spruce Biosciences 2026: 6.5 m and its discount are the 16.6 m it borrowed; the whole has a last fee on top.
+    lines = {"LongTermDebtNoncurrent": 5_464, "LongTermDebtCurrent": 1_000, "LongTermDebt": 20_409,
+             "DebtInstrumentUnamortizedDiscountPremiumAndDebtIssuanceCostsNet": 10_136}
+    assert _debt(**lines, DebtInstrumentCarryingAmount=16_600) == 6_464
+    assert _debt(**lines, DebtInstrumentCarryingAmount=12_000) == 20_409
+    # Helios 2023: the face value is one loan's, and the credit line that is the gap stands on the sheet.
+    assert _debt(LongTermDebtNoncurrent=300_000, LongTermDebtCurrent=21_500, LongTermDebt=525_400,
+                 DebtInstrumentCarryingAmount=322_300, DebtInstrumentUnamortizedDiscount=800,
+                 LongTermLineOfCredit=203_900) == 525_400
+
+
+def test_a_line_the_whole_debt_has_already_is_not_counted_again():
+    # Westport 2020: the gap is the current portion, which ``DebtCurrent`` holds.
+    lines = {"LongTermDebtAndCapitalLeaseObligations": 45_651, "DebtCurrent": 39_747, "ShortTermBorrowings": 23_445,
+             "LongTermDebtAndCapitalLeaseObligationsCurrent": 16_302}
+    assert (_debt(**lines, LongTermDebt=101_440), _debt(**lines, LongTermDebt=140_000)) == (85_398, 140_000)
+    # Snail 2022: its whole is its combined line, with the short-term borrowings in it.
+    lines = {"LongTermDebtNoncurrent": 2_825, "LongTermDebtCurrent": 79, "ShortTermBorrowings": 6_667, "LongTermDebt": 18_571}
+    assert (_debt(**lines, DebtLongtermAndShorttermCombinedAmount=18_571), _debt(**lines)) == (18_571, 25_238)
+
+
+def test_a_figure_of_another_day_under_this_one_is_not_read():
+    """A later 10-Q gives the day a larger figure that the 10-K, before and after it, does not."""
+    def total(**tags):
+        rows = _rows({tag: [_at(val, accn=accn, filed=filed, form=form, fp=fp, end="2025-12-31")
+                            for val, accn, filed, form, fp in found] for tag, found in tags.items()})
+        return _value(rows, day="2025-12-31")
+    k25, q26, k26 = ("K25", "2026-02-20", "10-K", "FY"), ("Q26", "2026-05-05", "10-Q", "Q1"), ("K26", "2027-02-20", "10-K", "FY")
+    sheet = {"Assets": [(900_000, *r) for r in (k25, q26, k26)], "LongTermDebtCurrent": [(4_450, *r) for r in (k25, q26, k26)],
+             "LongTermDebtNoncurrent": [(244_504, *r) for r in (k25, q26, k26)]}
+    # Columbus McKinnon 2021: the whole of after its takeover. EVI 2022: the limit drawn in another year.
+    assert total(**sheet, LongTermDebt=[(248_954, *k25), (545_000, *q26), (248_954, *k26)]) == 248_954
+    assert total(**sheet, LongTermDebt=[(545_000, *r) for r in (k25, q26, k26)]) == 545_000
+    notes = {"Assets": sheet["Assets"], "LongTermDebtNoncurrent": [(27_840, *r) for r in (k25, q26)]}
+    assert total(**notes, LongTermLineOfCredit=[(28_000, *k25), (35_000, *q26)]) == 27_840
+    assert total(**notes, LongTermLineOfCredit=[(35_000, *k25), (35_000, *q26)]) == 62_840
+
+
 def test_a_table_of_payments_with_the_interest_in_it_is_not_the_debt():
     # Willis Towers Watson 2016 (its long-term line 657 m lower): the years add up to the whole, the first year is more than the current
     # line, and the whole is more than all that is owed beyond the year.

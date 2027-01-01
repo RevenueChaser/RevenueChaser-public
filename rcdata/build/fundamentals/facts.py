@@ -119,6 +119,7 @@ COMBINED_DEBT = "debt_combined_total"
 PROOF_LINES = ("notes_and_loans_payable", "unsecured_debt", "debt_current")
 PART_OF_DEBT = 1.1
 WHOLE_DEBT_TIMES = 1.5        # #3371: a whole debt this far above the total is not its face value (``_with_the_large_line``)
+CURRENT_LINES = {"debt_current", "lt_debt_current", "convertible_debt_current"}
 MATURITIES = tuple("LongTermDebtMaturitiesRepaymentsOfPrincipal" + t for t in (
     "InNextTwelveMonths", "InYearTwo", "InYearThree", "InYearFour", "InYearFive", "AfterYearFive"))
 DEBT_DISCOUNTS = ("DebtInstrumentUnamortizedDiscount", "DebtInstrumentUnamortizedDiscountPremiumNet",
@@ -1624,6 +1625,11 @@ def _bank_borrowings(index: _Index, end: str | None) -> list[dict]:
     return [borrowed[amount] for amount in next(iter(proven.values()))] if len(proven) == 1 else []
 
 
+def _near(a: float, b: float) -> bool:
+    """Whether ``b``, an amount above 0, and the filer's figure ``a`` are one."""
+    return b > 0 and abs(abs(a) - b) <= NEARLY * b
+
+
 def _closes(a: float, b: float) -> bool:
     return abs(a - b) <= CLOSES * max(abs(a), abs(b))
 
@@ -1820,30 +1826,50 @@ def _with_the_large_line(terms: list[dict], out: dict[str, dict], index: _Index)
         found = next((row for tag in sec_edgar.CONCEPTS[field][0] if (row := tagged(tag))), None)
         return found and {**found, "field": field}
 
-    def among(rows, amount: float) -> bool:
-        return any(abs(abs(r["value"]) - amount) <= NEARLY * amount for r in rows if r)
+    def amount(tag: str) -> float:
+        return (tagged(tag) or {"value": 0})["value"]
 
     most = index.owed.get(end.isoformat(), float("inf")) * (1 + CLOSES)
-    whole, credit, held = line("lt_debt_total"), line("line_of_credit_noncurrent"), {r["value"] for r in terms}
+    whole, credit, fields = line("lt_debt_total"), line("line_of_credit_noncurrent"), {r["field"] for r in terms}
     # A later report may repeat the balance sheet and not its note: the older whole counts while the line is unchanged.
+    # Where the newest report's whole is the total, another report's is of another day (Columbus McKinnon 2021).
     if (whole and terms[0]["field"] != "lt_debt_total" and whole["value"] > PART_OF_DEBT * total
+            and not _near(amount("LongTermDebt"), total)
             and (whole["accn"] == terms[0]["accn"] or terms[0].get("first_value") == terms[0]["value"])):
-        gap = whole["value"] - total
-        others = (line(f) for f in DEBT_LINES + FALLBACK_DEBT_LINES if f != "lt_debt_total")
-        named = among((r for r in others if r and r["value"] not in held), gap)
-        lines = [whole, *_others([r for r in terms if r["field"] in ("short_term_borrowings", COMMERCIAL_PAPER)], whole)]
-        first, now, later = tagged(MATURITIES[0]), line("lt_debt_current"), tagged("LiabilitiesNoncurrent")
-        if (first and now and first["value"] > PART_OF_DEBT * now["value"]
-                and later and whole["value"] > later["value"] + now["value"]
-                and _closes(whole["value"], sum(row["value"] for tag in MATURITIES if (row := tagged(tag))))):
-            return terms                   # the table of payments has the interest in it
+        gap, held, now = whole["value"] - total, {r["value"] for r in terms}, line("lt_debt_current")
+        # ``DebtCurrent`` holds the other current lines (Westport 2020).
+        inside = ("lt_debt_current", "short_term_borrowings", "convertible_debt_current") if "debt_current" in fields else ()
+        others = (line(f) for f in DEBT_LINES + FALLBACK_DEBT_LINES if f != "lt_debt_total" and f not in inside)
+        named = any(_near(r["value"], gap) for r in others if r and r["value"] not in held)
+        short = [r for r in terms if r["field"] in ("short_term_borrowings", COMMERCIAL_PAPER)]
+        # A whole that is the filer's combined line has the short-term one (Snail 2022).
+        lines = [whole, *([] if _near(amount("DebtLongtermAndShorttermCombinedAmount"), whole["value"]) else _others(short, whole))]
         if ((named or whole["value"] > WHOLE_DEBT_TIMES * total) and sum(r["value"] for r in lines) <= most
-                and not among(map(tagged, DEBT_DISCOUNTS), gap)):
+                and not _is_discount(gap, total, None if fields & CURRENT_LINES else now, named, amount)
+                and not _payments_with_interest(whole["value"], now, amount)):
             terms, total = lines, sum(r["value"] for r in lines)
     times = WHOLE_DEBT_TIMES if terms[0]["field"] == "lt_debt_total" else PART_OF_DEBT
-    if credit and credit["value"] > times * total and total + credit["value"] <= most:
+    if credit and min(credit["value"], credit.get("first_value") or credit["value"]) > times * total and (
+            total + credit["value"] <= most):
         return [*terms, {**credit, "field": "LongTermLineOfCredit"}]       # not a fallback total (``_year_end_debt``)
     return terms
+
+
+def _is_discount(gap: float, total: float, now: dict | None, named: bool, amount) -> bool:
+    """Whether ``gap``, what the whole line has more than ``total``, is a discount by the filer's own figures (#3371).
+
+    It is all of it (Wheels Up), or all but the current portion ``now`` that ``total`` lacks (Dragonfly 2025). Or it leads
+    from the total to the face value, no other line is the gap, and the whole has a fee on top (Spruce 2026)."""
+    discounts, face = [abs(amount(tag)) for tag in DEBT_DISCOUNTS], amount("DebtInstrumentCarryingAmount")
+    return any(d and (_near(d, gap) or (now and _near(d, gap - now["value"]))
+                      or (face and not named and _closes(total + d, face))) for d in discounts)
+
+
+def _payments_with_interest(whole: float, now: dict | None, amount) -> bool:
+    """Whether ``whole`` is the sum of a table of payments with the interest in it (Willis Towers Watson; #3371)."""
+    later = amount("LiabilitiesNoncurrent")
+    return bool(now and later and amount(MATURITIES[0]) > PART_OF_DEBT * now["value"] and whole > later + now["value"]
+                and _closes(whole, sum(amount(tag) for tag in MATURITIES)))
 
 
 def _best_of(lines: dict[str, dict], fields: tuple[str, ...]) -> dict | None:
