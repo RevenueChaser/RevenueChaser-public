@@ -53,7 +53,9 @@ def _held(rows: list[tuple], **kw) -> set[str]:
 
 def _applied(rows: list[tuple], **kw) -> set[str]:
     """The ids left to apply: neither held back nor an older read of the same amount."""
-    return {r[0] for r in _judged(rows, **kw).execute(
+    con = _judged(rows, **kw)
+    con.execute(prices_serving.ALPACA_REREAD_SQL)
+    return {r[0] for r in con.execute(
         "SELECT action_id FROM _act WHERE action_id NOT IN (SELECT action_id FROM _div_held)").fetchall()}
 
 
@@ -108,6 +110,15 @@ def test_two_withdrawn_reads_of_the_right_amount_count_as_one():
 def test_a_small_second_payment_is_not_lost_in_the_tolerance():
     """Both rows are the day's total, and the large one alone is within 1 % of it too."""
     assert _applied([("old", 1.0, OLD), ("small", 0.005, LAST)], total=1.005) == {"old", "small"}
+
+
+def test_an_older_read_goes_with_its_newer_copy():
+    """It is held back only with that copy, so that it neither hides Compustat's row of the day (AES, read twice) nor
+    leaves ``_act`` before Compustat's row of the next day is compared with its special flag."""
+    first, second = ("first", 0.06, date(2026, 11, 20)), ("second", 0.06, OLD)
+    assert _held([first, second]) == {"first", "second"}
+    con = _judged([first, ("second", 0.06, LAST)])
+    assert con.execute("SELECT (SELECT count(*) FROM _act), (SELECT count(*) FROM _div_held)").fetchone() == (2, 0)
 
 
 def test_nothing_changes_when_no_side_fits():
