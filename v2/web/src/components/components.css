@@ -170,6 +170,8 @@
   background: var(--scrim);
   z-index: 40;
 }
+/* A sticky rail ranks its dialog among its own children only: while one is open the rail takes the dialog's level (#3413). */
+.rc-detail-rail:has(.rc-scrim) { z-index: 40; }
 .rc-dialog {
   width: min(520px, calc(100% - var(--sp-6)));
   padding: var(--sp-4);

@@ -72,6 +72,8 @@ _MINORITY = frozenset({sec_edgar._MINORITY_PART})
 SERVED = {"ifrs-full": frozenset({*facts.IFRS_AS_GAAP, *facts.IFRS_ADD_ONLY, *facts.IFRS_COLLECT,
                                   "InterestRevenueExpense", "FeeAndCommissionIncomeExpense", "RevenueFromInterest"}),
           "us-gaap": _MINORITY.union(*(tags for tags, _ in sec_edgar.CONCEPTS.values()))}
+#: The tags of a flow that cannot be below zero (``sec_edgar._NON_NEGATIVE_FLOWS``).
+_NEVER_NEGATIVE = frozenset(tag for field in sec_edgar._NON_NEGATIVE_FLOWS for tag in sec_edgar.CONCEPTS[field][0])
 #: A dash line written out: "no borrowings" tagged as a figure (``ixt-sec:numwordsen``). Other number words stay unread.
 _NO = frozenset({"no", "none", "nil", "zero"})
 _DOCUMENT = re.compile(r"(\d{10}-\d{2}-\d{6})\.html\.gz")
@@ -258,12 +260,16 @@ def _secs(body: dict, key: tuple) -> float | None:
 def _lost_signs(body: dict, found: dict) -> set[tuple]:
     """The figures whose sign cannot be trusted: one the SEC's answer holds with the opposite sign, and with it every
     figure of the same tag and sign in this report, in any unit (the new year of SABESP's depreciation and of NaaS's
-    EPS), unless another year of that sign agrees with the SEC (Polestar's equity: one year's slip)."""
+    EPS), unless another year of that sign agrees with the SEC (Polestar's equity: one year's slip). A flow that cannot
+    be negative, and is where the SEC holds another, positive figure, is another line under that tag: the report's every
+    figure of it goes (Alpha Compute: -242, -86 and 1,014 for a depreciation of 54, 35 and 193 thousand)."""
     held = {key: sec for key in found if (sec := _secs(body, key))}
     flipped = {key for key, sec in held.items() if abs(sec + found[key]) <= 0.005 * abs(sec)}
     agreed = {(*key[:2], sec > 0) for key, sec in held.items() if sec * found[key] > 0}
     lost = {(*key[:2], found[key] > 0) for key in flipped} - agreed
-    return flipped | {key for key, value in found.items() if (*key[:2], value > 0) in lost}
+    other = {key[:2] for key, sec in held.items() if found[key] < 0 < sec and key not in flipped
+             and {**facts.IFRS_AS_GAAP, **facts.IFRS_COLLECT}.get(key[1], key[1]) in _NEVER_NEGATIVE}
+    return flipped | {key for key, value in found.items() if (*key[:2], value > 0) in lost or key[:2] in other}
 
 
 def _broken_sum(body: dict, found: dict, signs: set[tuple]) -> str | None:
