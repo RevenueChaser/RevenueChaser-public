@@ -1886,7 +1886,7 @@ class ScreenShotsTest {
 
     @Test fun everyCardOfTheDayIsDrawnAndOpensItsBoard() {
         welcome()
-        for (said in listOf("10 November 2026", "US market closed · opens Tuesday 15:30", "S&P 500", "CPI, Y/Y%", "IPOs · 1 today", "Zentara Quill", "ZQAF", "HTTP 503 from the provider")) {
+        for (said in listOf("10 November 2026", "US market closed · opens Tuesday 15:30", "S&P 500", "CPI, Y/Y%", "IPOs · 1 today", "Zentara Quill", "ZQAF", "The last build did not finish")) {
             scrollTo(said)
             org.junit.Assert.assertTrue(said, compose.onAllNodes(hasText(said, substring = true)).fetchSemanticsNodes().isNotEmpty())
         }
