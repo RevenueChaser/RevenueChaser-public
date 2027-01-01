@@ -381,6 +381,15 @@ def test_a_release_on_two_quarters_compustat_days_stays_with_the_later_one():
         (date(2026, 4, 6), wrds_fund.FUNDQ.name), (date(2026, 4, 6), "sec/filings")]
 
 
+def test_a_quarter_compustat_dates_a_day_past_the_window_keeps_its_release():
+    """#3418, GBC live: the release 120 days after the quarter's end, Compustat's day for it, and for the quarter before,
+    one day later and so past ``SEC_REPORT_DAYS``."""
+    con = _con([("012141", "2026-03-31", "2026-10-29"), ("012141", "2026-06-30", "2026-10-29")], [])
+    _release(con, MSFT, "2026-10-28", "2026-10-28")
+    tables._report_history(con)
+    assert [(r[1], r[2], r[4]) for r in _served(con)] == [(date(2026, 6, 30), date(2026, 10, 28), "sec/filings")]
+
+
 def test_a_fill_never_repeats_a_day_already_served_for_another_quarter():
     """9 Dec 2026 store: 528 days served for a Compustat quarter and a UW quarter a month off it. A UW or Alpha
     Vantage day that dates a served quarter already is not a second quarter; an Alpha Vantage day on or before its

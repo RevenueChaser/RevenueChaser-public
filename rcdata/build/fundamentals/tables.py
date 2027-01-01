@@ -651,7 +651,7 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
                          OR k.reports IS NULL AND k.day <= q.period_end + INTERVAL {SEC_REPORT_DAYS} DAY
                             AND (q.next_end IS NULL OR k.day <= q.next_end))     -- else a later quarter owns it
             -- another quarter's report, unless Compustat dates this one there too (#3418)
-            WHERE coalesce(abs(date_diff('day', q.rdq, k.day)) <= 1, false) OR NOT EXISTS (
+            WHERE coalesce(abs(date_diff('day', q.stated, k.day)) <= 1, false) OR NOT EXISTS (
                 SELECT 1 FROM dated d WHERE d.cik = q.cik AND d.day = k.day
                 AND abs(date_diff('day', d.period_end, q.period_end)) > {wrds_fund.PERIOD_DAYS})
             QUALIFY row_number() OVER (PARTITION BY q.cik, q.period_end
