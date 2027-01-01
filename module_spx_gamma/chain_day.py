@@ -180,7 +180,9 @@ def _contracts(rows: list[dict], expiry: date) -> dict:
 
     It is priced as the SPXW it is named, on SPXW's own IV where there is one (#3015); on an expiry it shares with SPX
     its delta follows from that IV, because the stored one is the mean of both. ``book_iv`` is the IV of the open
-    interest it carries, which is both classes': the dealer book sums that."""
+    interest it carries, which is both classes': the dealer book sums that. A strike SPXW has an IV for is there without
+    open interest too, as a leg that can be priced (#3402: 67,061 sides from 7 to 31 December 2026, a fifth of them all);
+    open interest without an IV of its own is not carried, so neither kind enters the book."""
     from ..rcdata.build.options.ibkr_spx_chain import R, occ_symbol, years_to
 
     data = []
@@ -188,16 +190,16 @@ def _contracts(rows: list[dict], expiry: date) -> dict:
         if _day(r["expiry"]) != expiry:
             continue
         for side, right in (("call", "C"), ("put", "P")):
-            oi, iv = r.get(f"{side}_oi"), r.get(f"{side}_iv")
-            if not oi or not iv:
+            oi, iv, pm = r.get(f"{side}_oi"), r.get(f"{side}_iv"), r.get(f"{side}_pm_iv")
+            if not pm and not (oi and iv):
                 continue
-            pm, delta = r.get(f"{side}_pm_iv"), _f(r.get(f"{side}_delta")) / (oi * 100)
-            if pm and not math.isclose(pm, iv, rel_tol=1e-6):
+            delta = _f(r.get(f"{side}_delta")) / (oi * 100) if oi else None
+            if pm and not (oi and iv and math.isclose(pm, iv, rel_tol=1e-6)):
                 years = years_to(_day(r["session_date"]), expiry)         # from close to close: a half day's is 13:00
                 own = bs_greeks(float(r["spot"]) * math.exp(R * years), float(r["strike"]), years, pm, right)
                 delta = own["delta"] if own else None        # the mean of both classes is not SPXW's: no 25-delta strike
             data.append({"option_symbol": occ_symbol("SPXW", expiry.strftime("%Y%m%d"), right, float(r["strike"])),
-                         "implied_volatility": pm or iv, "book_iv": iv, "open_interest": oi,
+                         "implied_volatility": pm or iv, "book_iv": iv, "open_interest": oi if iv else None,
                          "volume": r.get(f"{side}_volume"),
                          "delta": delta})
     return {"data": data}

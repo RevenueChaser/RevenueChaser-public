@@ -11,6 +11,7 @@ from revenuechaser.module_spx_gamma import chain_day
 from revenuechaser.module_spx_gamma.chains import delta25_skew, normalize_option_chain
 from revenuechaser.module_spx_gamma.dealer_book import bs_greeks
 from revenuechaser.module_spx_gamma.normalize import normalize_snapshot
+from revenuechaser.module_spx_gamma.structures import build_structures
 from revenuechaser.rcdata.build.options import ibkr_spx_chain
 
 EVE, FRIDAY = date(2026, 12, 17), date(2026, 12, 18)
@@ -71,6 +72,28 @@ def test_the_skew_on_a_shared_expiry_is_the_one_of_spxw_alone():
                      for s in (True, False))
     assert (shared["put_strike"], shared["call_strike"]) == (alone["put_strike"], alone["call_strike"])
     assert shared["skew"] == pytest.approx(alone["skew"]) and shared["skew"] > 0
+
+
+def _without(oi, iv) -> dict:
+    rows = _rows(PM)
+    rows[16]["put_oi"], rows[16]["put_iv"] = oi, iv         # the put 100 points below spot
+    raw = chain_day.raw(EVE, rows)
+    raw["_meta"] = {"effective_date": EVE.isoformat(), "origin": chain_day.ORIGIN,
+                    "api_snapshot_time": chain_day.snapshot_time(EVE)}
+    return normalize_snapshot(raw, EVE.isoformat())
+
+
+@pytest.mark.parametrize("oi, iv", [(None, None), (0, None), (300, None)])
+def test_a_strike_spxw_prices_is_a_leg_without_open_interest_and_not_in_the_dealer_book(oi, iv):
+    """#3402: such a strike was missing, and every structure with a leg on it had no price."""
+    snap, strike = _without(oi, iv), SPOT - 100
+    leg = next(r for r in snap["target_chain_rows"] if r["strike"] == strike and r["type"] == "P")
+    assert leg["iv"] == PM and leg["mid"] > 0 and leg["open_interest"] in (None, 0)
+    whole = _snapshot(PM)["dealer_book"]
+    assert snap["dealer_book"]["contracts"] == whole["contracts"] - 1
+    spread = build_structures({"consolidation": (strike, SPOT + 100), "downside": (SPOT - 400, SPOT - 300), "upside": (None, None)},
+                              snap["target_chain_rows"], "2026-12-18")["structures"][0]
+    assert spread["name"] == "Iron condor" and not spread["missing"] and spread["net"] is not None
 
 
 def test_a_contract_whose_own_delta_cannot_be_solved_is_no_25_delta_strike():
