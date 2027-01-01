@@ -777,10 +777,11 @@ def _drop_neighbour_years(facts: dict) -> dict:
     - most of its figures are new ones of its own: a restatement, and all stays (Obsidian 2019: 39 new, its revenue
       equal to that of 2018 by chance);
     - none repeats what an earlier report gave: the column is a wrong year, and all of it goes (Qualys);
-    - else only the copied revenue and profit go (FitLife 2017: 21 figures are right).
+    - else each copied figure goes and the others stay (FitLife 2017: 21 are right; Fidus 2021: its one right figure
+      kept the cash flow of 2022 beside the profit of 2021, #3358).
 
-    Counted on the SEC facts of every listed filer, 29 Dec 2026: 109 figures at 29 companies change,
-    29 of them a yearly revenue or profit."""
+    A year that no earlier report gave a line keeps the copied one. Counted on the SEC facts of every listed filer:
+    110 figures at 29 companies change (30 Dec 2026), and 10 more at 3 with every copied line (#3358)."""
     branches = facts.get("facts") or {}
 
     def years_of(items: list[dict] | None) -> dict[str, dict[str, tuple[str, float]]]:
@@ -826,7 +827,7 @@ def _drop_neighbour_years(facts: dict) -> dict:
         count = Counter(found.values())
         if count["new"] <= count["same"] + count["copied"]:
             if count["same"]:
-                drop |= {(tag, accn, end) for (_, tag, _), what in found.items() if what == "copied" and tag in NEIGHBOUR_TAGS}
+                drop |= {(tag, accn, end) for (_, tag, _), what in found.items() if what == "copied"}
             else:
                 columns.add((accn, end))
     if not drop and not columns:
@@ -2313,7 +2314,7 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None, sic: str | None = N
     _widen_year_da(rows, index)
     rows = _drop_narrow_quarters(rows, index)
     in_usd = not ifrs and reporting_currency(as_filed) is None
-    rows = _year_end_debt(rows, index.owed, as_filed if in_usd else None)
+    rows = _year_end_debt(rows, index.owed, facts if in_usd else None)
     rows += _ytd_rows(quarterly, index, counts)
     rows += _eps_rows(facts, index)
     rows = _drop_property_income(rows, index)

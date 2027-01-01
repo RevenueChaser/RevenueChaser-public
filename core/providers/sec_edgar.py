@@ -635,7 +635,9 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 #    (#3300; Kinetik March 2024: 11.55 m, not 233.559 m).
 # 28: a balance is a year's only where its report's own year ends (#3398; BXP's June 2026 was a year, and its quarter
 #    had no balance), and a balance sheet with a wrong day gets the right one (HeartSciences, 30 April 2026).
-EXTRACT_VERSION = 28
+# 29: every copied line of a year goes, not only its revenue and profit, and the proof of a paydown reads the corrected
+#    figures (#3358; Fidus 2021, operating cash flow: 167.9 m, not -105.5 m).
+EXTRACT_VERSION = 29
 
 
 _CIK_MAP_CACHE: list[dict] = []          # one slot; get_fundamentals asks per ticker, on a thread pool

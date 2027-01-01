@@ -2203,7 +2203,7 @@ as a proof of the long-term part (#3119, #3154). Last, a total above everything 
 liabilities, or its assets less its equity, the largest any report gives) counts a debt that stands under two tags once
 (NEOGEN), and is unknown, never 0, in every other case (#3187: the limit of a credit line under a debt tag); the lines keep
 their own fields. A year's figures that a later annual report copied from the year beside it are left out, so the earlier report
-serves that year again (#3246). Before any of this a quarter that a filer tagged with another period's flow or the wrong sign is
+serves that year again (#3246); where another figure of that year is right, only the copied ones go (#3358). Before any of this a quarter that a filer tagged with another period's flow or the wrong sign is
 replaced by the difference of its cumulative figures, or left out (#3120; with the whole table of a report that dates
 three such quarters a year off, #3248: the newest figure of another report under any tag of the field takes the place), and `Revenues` gives way to the whole revenue
 where the filer's figures show it is only a side line of it (#2992; before 2018 the whole stands under a sales tag,
