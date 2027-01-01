@@ -127,6 +127,10 @@ def _price(chain: list[dict], center: float, width: float, spot: float) -> dict:
     }
 
 
+#: The signal as the page writes it (#3150); looked up at render time, because a stored day holds the code word.
+SIGNAL_LABELS = {"PIN": "Pin", "BEARISH_BREAKOUT": "Bearish breakout", "BULLISH_ACCEL": "Bullish acceleration"}
+
+
 def signal_recommendation(snapshot: dict, center: float | None) -> dict:
     """Live stance: HOLD PIN inside the consolidation band, else directional breakout.
 

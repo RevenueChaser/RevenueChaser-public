@@ -745,22 +745,24 @@ class TestDecisionAttribution:
         path = export_html([card], [], {"AAPL": {"nrc": 85, "tier": "Tier A — Revenue Catalyst"}})
         return path.read_text(encoding="utf-8")
 
-    def test_options_action_shows_r4_basis(self):
-        card = _minimal_card(final_action="OPTIONS_BULL", direction_score=30.0,
-                             volatility_edge_score=80.0, confidence_score=70.0)
+    @pytest.mark.parametrize("action, direction, edge, shown", [
+        ("OPTIONS_BULL", 30.0, 80.0, "TRADE_BULL"), ("OPTIONS_BEAR", -30.0, 80.0, "TRADE_BEAR"),
+        ("SHARES_BULL", 20.0, 25.0, "TRADE_BULL"), ("SHARES_BEAR", -20.0, 25.0, "TRADE_BEAR"),
+    ])
+    def test_a_trade_is_shown_without_options_or_shares(self, action, direction, edge, shown):
+        """R4's score and its gate are off the page and stay on the card, which the daily record reads (avo, 31 Dec 2026)."""
+        card = _minimal_card(final_action=action, direction_score=direction, volatility_edge_score=edge, confidence_score=70.0)
         content = self._html(card)
-        assert "OPTIONS_BULL" in content
-        assert "R4" in content                      # basis subtitle
-        assert "R4 vol-edge" in content.lower() or "R4 vol-edge" in content  # tooltip
-        assert "dir" in content
+        assert f'"action": "{shown}"' in content and f"dir {direction:+.0f} ≥18" in content
+        for gone in ("OPTIONS_B", "SHARES_B", "vol_edge", "vol-edge", "options vehicle", "defined risk"):
+            assert gone not in content, gone
+        assert (card.final_action, card.volatility_edge_score) == (action, edge)
 
-    def test_shares_action_shows_r4_blocked(self):
-        card = _minimal_card(final_action="SHARES_BEAR", direction_score=-20.0,
-                             volatility_edge_score=25.0, confidence_score=70.0)
-        content = self._html(card)
-        assert "SHARES_BEAR" in content
-        assert "<50" in content                     # R4 below the 50 options gate
-        assert "shares or defined risk" in content.lower()
+    def test_r4_stands_with_its_figures_and_without_a_score(self):
+        audit = {"rule4_volatility": {"reasons": ["short gamma"], "available": True, "score": 57.0, "coverage": 0.5}}
+        content = self._html(_minimal_card(rule_audit=audit))
+        assert '"role": "option figures, no score"' in content and "short gamma" in content
+        assert '"score": 57' not in content
 
     def test_low_coverage_shows_reason(self):
         card = _minimal_card(final_action="WATCH_LOW_COVERAGE", confidence_score=30.0)
@@ -822,9 +824,9 @@ class TestDecisionAttribution:
         assert "direction 20%" not in content and "direction 15%" not in content   # R3, R7: logged, no vote
         assert "tag 0% (no vote)" in content
         assert "warning 0%" in content
-        assert "momentum 10%" in content
-        # Direction vote list excludes R5 but includes R8 momentum.
-        assert "Direction comes from the R8 retail-call momentum alone; R2, R3 and R7 have no vote (0%)" in content
+        assert "momentum 10%" not in content
+        assert "No rule votes now, so no card has a direction: R2, R3, R7 and R8 have no vote (0%)" in content
+        assert "R8 votes" not in content and "R8 vote" not in content
         assert "R2 · EPS surprise history" in content and "Guidance" not in content
 
     def test_drawer_chart_svg_uses_scaling_viewbox(self):
@@ -848,7 +850,7 @@ class TestDecisionAttribution:
 
     def test_decision_drawer_uses_user_friendly_cards(self):
         """Decision drawer template uses Action/Direction/Confidence cards plus
-        per-rule boxes, and the headline no longer prints raw R4 vol-edge / dir."""
+        per-rule boxes."""
         audit = {"rule2_guidance": {"reasons": ["strong beat history (29.0%)"], "available": True,
                                     "score": 45.0, "coverage": 0.8},
                  "rule8_sentiment": {"reasons": ["extreme retail call buying (94%)"],
@@ -863,7 +865,6 @@ class TestDecisionAttribution:
         assert "Action</div>" in content
         assert "Confidence</div>" in content
         assert 'class="rcard ' in content           # per-rule box template (concat)
-        assert "R4 vol-edge <b>" not in content     # old raw headline removed
 
 
 def _minimal_card(ticker="AAPL", **overrides) -> TradeCard:

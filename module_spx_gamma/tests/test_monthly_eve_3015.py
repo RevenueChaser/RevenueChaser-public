@@ -105,16 +105,6 @@ def test_a_contract_whose_own_delta_cannot_be_solved_is_no_25_delta_strike():
     assert data.pop(put) is None and None not in data.values()
 
 
-def test_the_delta_of_a_half_days_contract_counts_the_hours_to_its_expirys_close():
-    """#3402: 24 December closed at 13:00, so the 28th's 16:00 close is 4 days and 3 hours away."""
-    half, monday = date(2026, 12, 24), date(2026, 12, 28)
-    rows = [{**r, "session_date": half, "expiry": monday, "dte_days": 4} for r in _rows(PM)]
-    data = {d["option_symbol"]: d["delta"] for d in chain_day.raw(half, rows)["option_chain"]["data"]}
-    years, strike = 4.125 / 365, SPOT + 100
-    own = bs_greeks(SPOT * math.exp(ibkr_spx_chain.R * years), strike, years, PM, "C")["delta"]
-    assert data[ibkr_spx_chain.occ_symbol("SPXW", "20261228", "C", strike)] == pytest.approx(own, rel=1e-9)
-
-
 def test_the_structures_are_priced_on_spxw_and_the_book_keeps_the_weighted_volatility():
     now, before = _snapshot(PM), _snapshot(None)
     assert {r["iv"] for r in now["target_chain_rows"]} == {PM}

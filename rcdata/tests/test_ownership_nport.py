@@ -727,6 +727,26 @@ def test_a_parent_relationship_with_no_start_date_names_none(sets, monkeypatch):
         ("MSFT", 100.0, 100.0, "Control Note")]
 
 
+def test_a_parent_link_gleif_leaves_out_names_the_reports_up_to_the_day_it_was_last_seen(sets, monkeypatch):
+    """#3465: GLEIF left TD Securities out of its file while the LEI moved to another issuer, and bonds of 2022 lost
+    TD's name. A child the newest file leaves out keeps its last link for the 31 Jul report when it was seen on 7 Aug,
+    not when it was last seen on 24 Jul; a link the newest file ends stays ended. Red on base: the $200 was out."""
+    control, moved, gone, ended = (f"C00000000000000000{n}" for n in (21, 22, 23, 24))
+
+    def link(child, status="ACTIVE"):
+        return child, MSFT_LEI, "IS_ULTIMATELY_CONSOLIDATED_BY", status, "ISSUED", date(2000, 1, 1)
+
+    _write_parent_parquet([link(gone)], day="2026-07-24")
+    _write_parent_parquet([link(control), link(moved), link(ended)], day="2026-08-07")
+    con = _parent_debt(
+        sets, monkeypatch,
+        [_ph("1", "Control Note", "99999A101", "100", control), _ph("2", "Moved Note", "99999A102", "200", moved),
+         _ph("3", "Gone Note", "99999A103", "400", gone), _ph("4", "Ended Note", "99999A104", "800", ended)],
+        ["1", "2", "3", "4"], [link(control), link(ended, "INACTIVE")], "pa10")
+    assert con.execute(f"SELECT ticker, value_usd, via_parent_usd, issuer_names FROM {nport.DEBT}").fetchall() == [
+        ("MSFT", 300.0, 300.0, "Control Note | Moved Note")]
+
+
 # ── #3018: a company's debt stands under its stock, never under its listed note ─────────────────────────────────
 
 def _stock_debt(sets, monkeypatch, spine, holds, shares=(), parents=(), undated=()):

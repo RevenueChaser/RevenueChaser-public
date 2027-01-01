@@ -274,7 +274,7 @@ def normalize_vrp(payload: dict | None) -> dict | None:
 
 
 def normalize_realized_vol(payload: dict | None) -> dict | None:
-    """The day's own 30-day implied vol (``iv30``) and the newest realized vs implied pair — series oldest-first.
+    """The day's own 30-day implied vol (``iv30``, quoted on ``iv30_date``) and the newest realized vs implied pair — series oldest-first.
 
     UW writes the realized vol on the row of the day its 30 days began, beside the implied vol quoted that day, so the
     newest rows have no realized vol and the pair is about a month older than ``iv30`` (#3045). Both come from this file, so the
@@ -289,6 +289,7 @@ def normalize_realized_vol(payload: dict | None) -> dict | None:
     rv = to_float(latest.get("realized_volatility"))
     return {
         "iv30": to_float(quoted[-1].get("implied_volatility")),
+        "iv30_date": quoted[-1].get("date"),
         "date": latest.get("date"),
         "implied_volatility": iv,
         "realized_volatility": rv,
