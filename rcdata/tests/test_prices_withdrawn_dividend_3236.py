@@ -18,10 +18,11 @@ LAST = date(2026, 12, 28)                                   # the newest answer
 OLD = date(2026, 11, 26)                                    # the last answer that had a withdrawn row
 
 
-def _held(rows: list[tuple], total: float | None = None, answers: tuple[date, ...] = (date(2026, 12, 24), LAST),
-          alias: str | None = None, currency: str = "USD", fetched: dict[date, date] | None = None) -> set[str]:
-    """The ids held back. ``rows``: ``(id, rate, last answer that had it)``, all of one security, ex ``EX``, paid ``PAID``;
-    a fourth value is another process date. ``fetched``: the day an answer was really asked, where that is not its own."""
+def _judged(rows: list[tuple], total: float | None = None, answers: tuple[date, ...] = (date(2026, 12, 24), LAST),
+            alias: str | None = None, currency: str = "USD",
+            fetched: dict[date, date] | None = None) -> duckdb.DuckDBPyConnection:
+    """``rows``: ``(id, rate, last answer that had it)``, all of one security, ex ``EX``, paid ``PAID``; a fourth value is
+    another process date. ``fetched``: the day an answer was really asked, where that is not its own."""
     def at(day: date) -> float:
         return float((fetched or {}).get(day, day).toordinal())
 
@@ -42,7 +43,18 @@ def _held(rows: list[tuple], total: float | None = None, answers: tuple[date, ..
     gvkey, iid = (alias or "X:01").split(":")
     con.execute("INSERT INTO stg_wrds_secd VALUES (?, ?, ?, ?, ?, NULL, 'USD')", [gvkey, iid, EX, total, total])
     prices_serving._withdrawn_dividends(con)
-    return {r[0] for r in con.execute("SELECT action_id FROM _div_held").fetchall()}
+    return con
+
+
+def _held(rows: list[tuple], **kw) -> set[str]:
+    """The ids held back."""
+    return {r[0] for r in _judged(rows, **kw).execute("SELECT action_id FROM _div_held").fetchall()}
+
+
+def _applied(rows: list[tuple], **kw) -> set[str]:
+    """The ids left to apply: neither held back nor an older read of the same amount."""
+    return {r[0] for r in _judged(rows, **kw).execute(
+        "SELECT action_id FROM _act WHERE action_id NOT IN (SELECT action_id FROM _div_held)").fetchall()}
 
 
 def test_the_new_amount_counts_when_compustat_agrees_with_it():
@@ -72,6 +84,30 @@ def test_a_dividend_neither_source_has_any_more_is_not_applied():
 def test_a_withdrawn_row_alone_stays_when_compustat_confirms_it_and_gives_way_when_not():
     assert _held([("old", 0.5, OLD)], total=0.5) == set()
     assert _held([("old", 0.5, OLD)], total=0.7) == {"old"}
+
+
+def test_the_sum_listed_beside_its_parts_is_applied_once():
+    """PRK, GIC, UVE (live, 1 Jan 2027): the sum came first, then the sum again with the regular and the special part. The
+    first read was judged, all three listed rows were held back, and the first read then left as an older copy."""
+    rows = [("old", 2.4, OLD), ("sum", 2.4, LAST), ("base", 1.1, LAST), ("special", 1.3, LAST)]
+    assert _applied(rows, total=2.4) == {"sum"}
+
+
+def test_a_lower_amount_beside_the_right_one_is_held_back():
+    """BIP: 0.455 under three ids, and 0.38675, what is left of it after 15 % tax."""
+    rows = [("first", 0.455, OLD), ("second", 0.455, date(2026, 12, 24)), ("third", 0.455, LAST), ("net", 0.38675, LAST)]
+    assert _applied(rows, total=0.455) == {"third"}
+
+
+def test_two_withdrawn_reads_of_the_right_amount_count_as_one():
+    """DCBO: 2.42 twice, both withdrawn, then the lower 2.057; all counted, 2.42 and 2.057 were both applied."""
+    rows = [("first", 2.42, date(2026, 11, 20)), ("second", 2.42, OLD), ("net", 2.057, LAST)]
+    assert _applied(rows, total=2.42) == {"second"}
+
+
+def test_a_small_second_payment_is_not_lost_in_the_tolerance():
+    """Both rows are the day's total, and the large one alone is within 1 % of it too."""
+    assert _applied([("old", 1.0, OLD), ("small", 0.005, LAST)], total=1.005) == {"old", "small"}
 
 
 def test_nothing_changes_when_no_side_fits():
