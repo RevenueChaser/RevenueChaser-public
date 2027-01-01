@@ -17,7 +17,8 @@
   and of the value of each stand in the other and the two totals are within ``SAME``, or more than ``REPEATED`` of the
   names do and the totals are equal. So do its other lines (calls, puts, principal), at any total, but for
   ``ASIDE`` of its value. An addition with the same names seldom has the same total too: none was found on the live
-  store (30 Dec 2026).
+  store (30 Dec 2026). An addition left out as given again comes back when no report that counts has a name of it: the
+  one that gave it again was itself replaced (UBS O'Connor 2021 Q2).
 - *Long equity only*: ``sh_type`` ``SH`` and no put or call. Principal amounts and options stay in Parquet.
 - *The period is the calendar quarter*: a report period that is not a quarter end (a filer writes 09-29 or 10-01
   for the September quarter) counts in the nearest quarter end (``common.quarter_end``); the filing keeps the

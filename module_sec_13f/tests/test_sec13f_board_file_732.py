@@ -238,10 +238,11 @@ def test_the_closed_quarters_are_taken_again_once_2860(builder):
     assert store.stored_totals()["SPY"][Q1]["shares"] == 100.0
 
 
-def test_a_file_that_was_taken_again_for_2850_is_taken_once_more_2997(builder):
+@pytest.mark.parametrize("before", ["#2850", "#3149"])
+def test_a_file_that_was_taken_again_before_is_taken_once_more_2997(builder, before):
     builder["totals"] = {"SPY": {Q1: _cell(200.0, closed=True), Q2: _cell(9.0)}}
     store.sync()
-    rawstore.atomic(lambda tx: tx.write_rows(store.META, [{"key": store.RETAKE_KEY, "value": '"#2850"',
+    rawstore.atomic(lambda tx: tx.write_rows(store.META, [{"key": store.RETAKE_KEY, "value": f'"{before}"',
                                                            "updated_at": 1.0}]), db=store.DB)
     builder["totals"] = {"SPY": {Q1: _cell(100.0, closed=True), Q2: _cell(9.0)}}
     store.sync()
