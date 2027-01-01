@@ -1,8 +1,8 @@
 /** @vitest-environment jsdom */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { startBars, type Bars } from './bars';
-import { clean, forgetRegistry, keepChoice, loadRegistry, nextKey, PLAIN, query, sizeName, startChoice, withValue, type IndicatorRow, type Registry } from './indicators';
+import { DAILY_MS, DAILY_RETRY_MS, startBars, startDaily, type Bars } from './bars';
+import { clean, DAY, forgetRegistry, keepChoice, loadRegistry, nextKey, PLAIN, query, sizeName, startChoice, withValue, type IndicatorRow, type Registry } from './indicators';
 
 const length = { name: 'length', min: 2, max: 400, step: 1 };
 const row = (id: string, more: Partial<IndicatorRow> = {}): IndicatorRow => ({ id, label: id.toUpperCase(), rule: `${id} rule`, pane: 'price', presets: [[20], [50]], params: [length], ...more });
@@ -24,7 +24,7 @@ afterEach(() => {
 
 describe('the choice', () => {
   it('names a bar size as its button does', () => {
-    expect(REGISTRY.sizes.map(sizeName)).toEqual(['1m', '5m', '15m', '1h']);
+    expect([...REGISTRY.sizes, DAY].map(sizeName)).toEqual(['1m', '5m', '15m', '1h', '1D']);
   });
 
   it('asks for nothing on the plain chart: the door then sends minutes without indicators', () => {
@@ -85,6 +85,39 @@ describe('loadRegistry', () => {
     expect(await loadRegistry(fetchFn as unknown as typeof fetch)).toEqual(REGISTRY);
     await loadRegistry(fetchFn as unknown as typeof fetch);
     expect(fetchFn).toHaveBeenCalledTimes(3);
+  });
+
+  it('puts the day behind the sizes of the door, once the registry names it', async () => {
+    const got = await loadRegistry((() => Promise.resolve(new Response(JSON.stringify({ ...REGISTRY, day: 1440 })))) as unknown as typeof fetch);
+    expect(got.sizes).toEqual([1, 5, 15, 60, 1440]);
+    expect(clean({ tf: DAY, ind: [] }, got).tf).toBe(DAY);
+    expect(clean({ tf: DAY, ind: [] }, REGISTRY).tf).toBe(1);
+  });
+});
+
+describe('startDaily', () => {
+  afterEach(() => void vi.useRealTimers());
+
+  it('reads the store once, says a fault and a refusal, and comes back sooner after a fault', async () => {
+    vi.useFakeTimers();
+    const answers = [new Response('', { status: 502 }), new Response(JSON.stringify({ t: [1], ts: 7 })), new Response(JSON.stringify({ ok: false, error: 'bad ticker' }), { status: 400 })];
+    const fetchFn = vi.fn((_: string) => Promise.resolve(answers.shift()!));
+    const heard = { bars: vi.fn(), refused: vi.fn(), failed: vi.fn() };
+    const stop = startDaily('BRK.B', heard.bars, fetchFn as unknown as typeof fetch, '&tf=1440&ind=ema:20', heard.refused, heard.failed);
+    expect(fetchFn.mock.calls[0][0]).toBe('/api/v1/proxy/api/live/v2/daily?ticker=BRK.B&tf=1440&ind=ema:20');
+    await vi.advanceTimersByTimeAsync(DAILY_RETRY_MS - 1);
+    expect(heard.failed).toHaveBeenCalledOnce();
+    expect(fetchFn).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(heard.bars).toHaveBeenCalledWith({ t: [1], ts: 7 });
+    await vi.advanceTimersByTimeAsync(DAILY_MS - 1);
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(heard.refused).toHaveBeenCalledWith('bad ticker');
+    stop();
+    await vi.advanceTimersByTimeAsync(DAILY_MS);
+    expect(fetchFn).toHaveBeenCalledTimes(3);
+    expect(heard.failed).toHaveBeenCalledOnce();
   });
 });
 

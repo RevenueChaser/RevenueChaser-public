@@ -63,6 +63,7 @@ import com.revenuechaser.v2.repo.Payload
 import com.revenuechaser.v2.repo.PrivateLane
 import com.revenuechaser.v2.repo.Problem
 import com.revenuechaser.v2.repo.QuoteHub
+import com.revenuechaser.v2.repo.pollDaily
 import com.revenuechaser.v2.repo.pollStored
 import com.revenuechaser.v2.repo.RefreshState
 import com.revenuechaser.v2.repo.Repository
@@ -219,6 +220,7 @@ import com.revenuechaser.v2.ui.CoSetting
 import com.revenuechaser.v2.ui.CoState
 import com.revenuechaser.v2.ui.CoUiState
 import com.revenuechaser.v2.ui.ComovementScreen
+import com.revenuechaser.v2.ui.DAY_BAR
 import com.revenuechaser.v2.ui.coSettingFrom
 import com.revenuechaser.v2.ui.coViewState
 import com.revenuechaser.v2.ui.ViewsUi
@@ -698,13 +700,14 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
         QuoteHub.poll(door, list = listId, board = null, sym = sym, flow = flow, metered = { cm.isActiveNetworkMetered })
     }
 
-    /** The opened ticker's bars as [choice] asks for them, every 5 s. The ingest streams them only while [pollQuotes] names the
-     * ticker. The last chart stays until a new choice is answered. */
+    /** The opened ticker's bars as [choice] asks for them: daily ones from the prices store, others from the ingest every 5 s. The ingest streams them only while [pollQuotes] names the
+     * ticker. The last chart stays until a new choice is answered, but not over a change of source ([LiveUiState.follow]). */
     suspend fun pollBars(ui: LiveUiState, sym: String, choice: LiveChoice) {
-        ui.refused = null
-        pollStored(door, "bars", sym, 5_000L, { cm.isActiveNetworkMetered }, choice.query, { if (ui.choice == choice) ui.refused = it }) { text ->
-            withContext(Dispatchers.Default) { parseBars(text) }?.let { if (ui.sym == sym && ui.choice == choice) ui.bars = it; it.ts }
-        }
+        ui.follow(choice)
+        val refused = { why: String -> if (ui.choice == choice) ui.refused = why }
+        suspend fun take(text: String) = withContext(Dispatchers.Default) { parseBars(text) }?.also { if (ui.sym == sym && ui.choice == choice) { ui.bars = it; ui.unread = false } }
+        if (choice.tf == DAY_BAR) pollDaily(door, sym, choice.query, refused, { if (ui.sym == sym && ui.choice == choice) ui.unread = true }) { take(it) != null }
+        else pollStored(door, "bars", sym, 5_000L, { cm.isActiveNetworkMetered }, choice.query, refused) { take(it)?.ts }
     }
 
     /** What the door can calculate, once per start; the plain chart needs none of it, so a failure only leaves the choices away. */

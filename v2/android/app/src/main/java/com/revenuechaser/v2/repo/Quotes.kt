@@ -189,6 +189,30 @@ private const val FIRST_MS = 1_000L
 /** A ticker without an answer after this many (a fifth chart, or past the line cap) is asked for at the slow pace. */
 private const val FIRST_TRIES = 10
 
+/** A new session is stored once a day; a chart left open shows it within this. */
+private const val DAILY_MS = 15 * 60_000L
+private const val DAILY_RETRY_MS = 60_000L
+
+/** The stored daily candles of one ticker, read by the dashboard, until cancelled (`bars.ts` `startDaily`). It answers each
+ * request at once, so a read without an answer is a fault: [onFailed] hears it, and it is tried again each minute, or as soon
+ * as a VPN that was off is back. [onNew] says whether it could read the answer. */
+suspend fun pollDaily(door: Door, sym: String, ask: String, onRefused: (String) -> Unit, onFailed: () -> Unit, onNew: suspend (String) -> Boolean) {
+    while (currentCoroutineContext().isActive) {
+        val read = try {
+            val (code, text) = withContext(Dispatchers.IO) { door.getText("api/v1/proxy/api/live/v2/daily?ticker=${enc(sym)}$ask") }
+            if (code == 400) onRefused(runCatching { QJSON.parseToJsonElement(text).jsonObject.str("error") }.getOrNull() ?: "door 400")
+            code == 400 || code == 200 && onNew(text)
+        } catch (_: IOException) {
+            false
+        }
+        if (!read) {
+            onFailed()
+            if (!door.hasVpn()) { door.awaitVpn(); continue }
+        }
+        delay(if (read) DAILY_MS else DAILY_RETRY_MS)
+    }
+}
+
 /** Poll what the ingest stored for one ticker, `bars` or `flow`, until cancelled (`bars.ts` `startStored`). [onNew] hears
  * every new answer and gives its time back, null for one that could not be read; a failed read keeps the last one on screen,
  * and without a VPN the next one waits for it, as in [QuoteHub.poll]. [ask] goes with every request, and [onRefused] hears

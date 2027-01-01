@@ -119,6 +119,8 @@ And Earnings Radar's: `/api/earnings/v2` (the page v1's last Fetch wrote, as dat
 page that can be put back). Its Fetch is a press, below.
 And the ticker page's: `/api/company/v2` (`?ticker=`: one company's stored facts, cut from each board's written file and the
 stores; `?refresh=1` reads them again). It has no job.
+And the live chart's daily candles: `/api/live/v2/daily` (`?ticker=&ind=`: the newest 800 sessions of the prices store with
+the indicators of [`indicators.md`](indicators.md)). It has no job.
 And Welcome's: `/api/welcome/v2` (the header and the cards of v1's page as data, read from the stores). Its Fetch
 (`/run/module_welcome`) belongs to its timer and is 404 here.
 

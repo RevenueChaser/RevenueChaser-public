@@ -428,7 +428,9 @@ def test_the_settled_bars_are_written_with_a_new_minute_and_not_with_each_move(r
     assert push(4, (120, 1.5, 1.9, 1.4, 1.7, 9.5))["c"] == [1.5, 1.7, 1.8]          # a late word on the bar before
     assert push(5, (180, 1.8, 2.0, 1.8, 2.0, 2.0))["c"] == [1.5, 1.7, 2.0]
     assert push(6, (180, 1.8, 2.1, 1.8, 2.1, 2.0), (240, 2.1, 2.1, 2.1, 2.1, 1.0))["c"] == [1.5, 1.7, 2.1, 2.1]
-    assert written == [True, False, True, True, False, True]
+    amended = push(7, (180, 1.8, 2.2, 1.8, 2.2, 3.0), (240, 2.1, 2.3, 2.1, 2.3, 2.0))   # both in one word
+    assert amended["c"] == [1.5, 1.7, 2.2, 2.3] and amended["h"] == [2.0, 1.9, 2.2, 2.3]
+    assert written == [True, False, True, True, False, True, True]
 
 
 def test_a_refused_chart_says_why_and_leaves_the_quote_alone(r):

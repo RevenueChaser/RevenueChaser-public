@@ -991,6 +991,37 @@ def api_company_v2():
     return jsonify(answer)
 
 
+#: The last used answers of ``/api/live/v2/daily``, newest last, as ``_OIPD_MEMO``.
+_DAILY_MEMO: OrderedDict[tuple, dict] = OrderedDict()
+_DAILY_MEMO_SIZE = 8
+
+
+@app.route("/api/live/v2/daily")
+def api_live_v2_daily():
+    """The daily candles of ``?ticker=`` for v2's live chart, with the indicators ``?ind=`` names as the door's own bars
+    route does (``app/daily_chart.py``). Re-used while no data file changed. Starts nothing, calls no provider."""
+    from revenuechaser.core import chart_indicators
+    from . import daily_chart
+    if _from_another_site():
+        return jsonify(ok=False, error="not requested from this dashboard"), 403
+    ticker = (request.args.get("ticker") or "").strip().upper()
+    if not _valid_ticker(ticker):
+        return jsonify(ok=False, error="bad ticker"), 400
+    try:
+        chosen = chart_indicators.parse(request.args.get("ind") or "")
+    except ValueError as exc:
+        return jsonify(ok=False, error=str(exc)), 400
+    key = (ticker, tuple(c.key for c in chosen), _data_version())
+    try:
+        answer = _DAILY_MEMO.pop(key, None) or daily_chart.answer(ticker, chosen)
+    except daily_chart.StoreMissing as exc:
+        return jsonify(ok=False, error=f"the stored prices could not be read: {exc}"), 503
+    _DAILY_MEMO[key] = answer
+    while len(_DAILY_MEMO) > _DAILY_MEMO_SIZE:
+        _DAILY_MEMO.popitem(last=False)
+    return jsonify(answer)
+
+
 @app.route("/api/earnings/v2/around")
 def api_earnings_around():
     """The price path around the last eight reports of ``?ticker=`` and around its coming one, for the company panel of v2's

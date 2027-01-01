@@ -7,6 +7,8 @@ import com.revenuechaser.v2.ui.take
 import com.revenuechaser.v2.ui.parseLiveFlow
 import com.revenuechaser.v2.ui.parseBars
 import com.revenuechaser.v2.ui.parseRegistry
+import com.revenuechaser.v2.ui.Indicator
+import com.revenuechaser.v2.ui.IndicatorLine
 import com.revenuechaser.v2.ui.LiveChoice
 import com.revenuechaser.v2.ui.WatchListScreen
 import com.revenuechaser.v2.ui.LiveUiState
@@ -52,6 +54,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
@@ -1712,8 +1717,23 @@ class ScreenShotsTest {
     @Test fun liveList() {
         liveFrame()
         shot { LiveScreen(listOf(WatchList("mine", "Mine", listOf("ALDR", "BRIO", "CASK", "DUNE"))), "mine", liveNow) {} }
-        compose.onNodeWithText("not live (options flow)").assertExists()
+        compose.onNodeWithText("not live\noptions flow").assertExists()
         capture()
+    }
+
+    /** On the narrowest phone the row still says in whole words that a price is not live, and why. */
+    @Config(qualifiers = "w360dp-h806dp-xxhdpi")
+    @Test fun liveListNamesWhyWithoutACut() {
+        QuoteHub.applyFrame(
+            """{"seq":51,"feed":{"state":"live","since":"","lines_used":"90","last_error":"","trading_day":true,
+               "not_live":{"CASK":"past the 90-line cap","DUNE":"its line went to the options flow","ELMS":"200 No security definition"}},"quotes":{}}""",
+        )
+        shot { LiveScreen(listOf(WatchList("mine", "Mine", listOf("CASK", "DUNE", "ELMS"))), "mine", liveNow) {} }
+        listOf("line cap", "options flow", "IBKR refused").forEach { why ->
+            val laid = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText("not live\n$why", useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(laid) }
+            assertEquals(why, listOf(false, false), (0 until laid.single().lineCount).map(laid.single()::isLineEllipsized))
+        }
     }
 
     /** The last prices stay, and the line says the phone's own fault, not a feed that is down (#1766). */
@@ -1777,6 +1797,50 @@ class ScreenShotsTest {
         compose.onNodeWithText("Indicators 5").assertExists()
         compose.onNodeWithText("1h").performClick()
         compose.onNodeWithContentDescription("ALDR, 5-minute candles", substring = true).assertExists()   // until the door answers
+    }
+
+    /** Invented sessions, one a weekday, up to the day before; [old] of them short, with the store going on. */
+    private fun dailyBars(old: Int = 0): Bars {
+        val newest = Instant.parse("2026-12-08T00:00:00Z").epochSecond
+        val all = generateSequence(newest) { it - 86_400 }.filter { Instant.ofEpochSecond(it).atZone(java.time.ZoneOffset.UTC).dayOfWeek.value < 6 }.take(300).toList().reversed()
+        val t = all.dropLast(old)
+        fun close(i: Int) = 90 + i / 15.0 + 7 * kotlin.math.sin(i / 19.0) + 1.6 * kotlin.math.sin(i / 2.7)
+        fun open(i: Int) = close(i - 1) + 0.5 * kotlin.math.sin(i.toDouble())
+        val mean = t.indices.map { i -> if (i < 19) null else (i - 19..i).sumOf(::close) / 20 }
+        return Bars(
+            t, t.indices.map(::open), t.indices.map { maxOf(open(it), close(it)) + 0.9 }, t.indices.map { minOf(open(it), close(it)) - 0.9 }, t.indices.map(::close),
+            t.indices.map { 2_400_000.0 + 900_000 * kotlin.math.sin(it / 4.0) }, t.last() + 75_600.0, null, 1440, null,
+            listOf(
+                Indicator("sma:20", "SMA 20", false, 19, null, emptyList(), listOf(IndicatorLine("", "line", mean))),
+                Indicator("vwap", "VWAP", false, 0, null, emptyList(), listOf(IndicatorLine("", "line", t.map { null })), "only within a day"),
+            ),
+            newest,
+        )
+    }
+
+    private fun liveDailyPane(theme: String = "light", old: Int = 0) = livePane(false, theme) {
+        bars = dailyBars(old)
+        registry = parseRegistry(LIVE_REGISTRY)
+        choice = LiveChoice(1440, listOf("sma:20", "vwap"))
+    }
+
+    @Test fun liveDaily() {
+        liveDailyPane()
+        compose.onNodeWithContentDescription("ALDR, daily candles", substring = true).assertExists()
+        compose.onNodeWithText("Last day 8 Dec 2026", substring = true).assertExists()
+        compose.onNodeWithText("only within a day").assertExists()
+        capture()
+    }
+
+    @Test fun liveDailyDark() {
+        liveDailyPane("dark")
+        capture()
+    }
+
+    @Test fun liveDailyOld() {
+        liveDailyPane(old = 9)
+        compose.onNodeWithText("The stored prices of ALDR end on 25 Nov 2026; those of other tickers go on to 8 Dec 2026.").assertExists()
+        capture()
     }
 
     @Test fun liveIndicatorMenu() {

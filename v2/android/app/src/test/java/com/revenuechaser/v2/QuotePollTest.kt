@@ -3,6 +3,7 @@ package com.revenuechaser.v2
 import com.revenuechaser.v2.repo.Door
 import com.revenuechaser.v2.repo.QuoteHub
 import com.revenuechaser.v2.repo.TAILNET_OFF
+import com.revenuechaser.v2.repo.pollDaily
 import com.revenuechaser.v2.repo.pollStored
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -83,6 +84,40 @@ class QuotePollTest {
         until { heard.isNotEmpty() }
         assertEquals("bars", heard.first())
         poll.cancel()
+    }
+
+    @Test fun `the daily candles are read once, and again when the VPN is back`() = runTest {
+        val heard = CopyOnWriteArrayList<String>()
+        var failed = 0
+        vpn = false
+        val poll = launch { pollDaily(door, "BRK.B", "&tf=1440&ind=ema:20", { heard += "refused $it" }, { failed += 1 }) { heard += it; true } }
+        until { looks >= 30 }
+        assertEquals(1, asked.size)
+        assertEquals(1, failed)
+        answer = { "candles" }
+        vpn = true
+        until { heard.isNotEmpty() }
+        poll.cancel()
+        assertEquals("https://door.test/api/v1/proxy/api/live/v2/daily?ticker=BRK.B&tf=1440&ind=ema:20", asked.first())
+        assertEquals(listOf("candles"), heard.toList())
+        assertEquals(1, failed)
+    }
+
+    @Test fun `a refused daily choice says why, and a broken answer is a fault`() = runTest {
+        val refused = CopyOnWriteArrayList<String>()
+        var failed = 0
+        code = 400
+        answer = { """{"ok":false,"error":"bad ticker"}""" }
+        val poll = launch { pollDaily(door, "A", "", { refused += it }, { failed += 1 }) { true } }
+        until { refused.isNotEmpty() }
+        poll.cancel()
+        assertEquals("bad ticker", refused.first())
+        assertEquals(0, failed)
+        code = 502
+        val again = launch { pollDaily(door, "A", "", { refused += it }, { failed += 1 }) { true } }
+        until { failed > 0 }
+        again.cancel()
+        assertEquals(1, refused.size)
     }
 
     @Test fun `a chart is asked for with its choice, and says why the door does not take it`() = runTest {

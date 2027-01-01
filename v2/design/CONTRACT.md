@@ -1,6 +1,6 @@
 # RevenueChaser v2 — design contract (web and the Android app)
 
-    contract_version: 21
+    contract_version: 22
 
 **What this is.** One versioned description of the v2 design, written **once for both surfaces**: the web app in
 `v2/web/` and the Android app of run plan step 18. It is a file, not a picture. A token, a scale, a state or a
@@ -88,6 +88,8 @@ opening its boards; §6 and §9 say the same. No token, state or component row c
 web's rail (§5.1) and the phone's bar (§5.2; without Chart Setups, on purpose), in the place of v1's; §5.2 also says how a menu closes. No token, state or
 component row changed.
 `contract_version 21` (28 Dec 2026, #1684): §9's `candle-chart` takes 60 minutes a candle too. No token or state changed.
+`contract_version 22` (31 Dec 2026, #1684): §9's `candle-chart` takes a day a candle too, and §10 names where those are
+read. No token or state changed.
 
 ## 1. Where every value in this file comes from
 
@@ -380,7 +382,7 @@ counterpart names **what it becomes** — that is a stated difference, not a gap
 | `range-bar` | `RangeBar` | `RcRangeBar` | in-row graphic |
 | `heat-cell` | `HeatCell` | `RcHeatCell` | the colour rule is printed on the screen, not left to a legend |
 | `chart-block` | `ChartBlock` | `RcChartBlock` | uPlot on the web, native on the phone; §10 is shared; bar mode (mark, mirrored, stacked, markers) shared |
-| `candle-chart` | `CandleChart` | `RcCandleChart` | candles of 1, 5, 15 or 60 minutes over their volume, with the indicators the door calculated, in stacked panes on one time axis (§10); lightweight-charts on the web, native on the phone |
+| `candle-chart` | `CandleChart` | `RcCandleChart` | candles of 1, 5, 15 or 60 minutes or of a day over their volume, with the indicators the door calculated, in stacked panes on one time axis (§10); lightweight-charts on the web, native on the phone |
 | `legend` | `Legend` | `RcLegend` | names every series; §10 |
 | `filter-bar` | `FilterBar` | `RcFilterSheet` | a context strip says in words whether a filter is on, and each one that is has its own × |
 | `chip` | `Chip` | `RcChip` | pill radius; each chip its own fixed column in a row |
@@ -449,7 +451,7 @@ both surfaces.
   private, renderer, layout, data}` — and from nothing else. No surface fetches its own series. Exception: the live
   candle chart is drawn from `GET /api/v1/bars/{sym}`, the live lane, and carries the live mark and its as-of. Second
   exception: one 13F filer's holdings over time are read from the dashboard's store when the filer is picked
-  (`/api/sec_13f/v2/filers/{cik}`), because no envelope can hold every filer. Third exception: the charts of one name's option chain are fitted when the name is opened (`/api/oipd/v2`), as v1 does; no job fits every name. Fourth exception: Sector Rotation reads its map, heatmap, holdings and trail when they are opened (`/api/rotation/v2`), from the snapshots the nightly run stores. Fifth exception: the models of one company are computed when it is opened (`/api/financials/v2`), as v1's Fetch does; no job computes every name. Sixth exception: a stored day of SPX Gamma is read when it is opened (`/api/spxgamma/v2`), from the snapshot v1's page is drawn from; its maps are the board's own drawings (`v2/web/src/spxgamma/Charts.tsx`). Seventh exception: Earnings Radar's drawer charts are read from the page v1's last run wrote (`/api/earnings/v2`). Eighth exception: Portfolio is read from its board file when it is opened (`/api/portfolio/v2`), for its owner's login only, so that no envelope file holds his positions. Ninth exception: the ticker page's daily closes are read from the prices store when it is opened (`/api/company/v2`), because no board's envelope has every company's. Tenth exception: the "Fed & CPI" view of Implied Probability reads the stored market odds when it is opened (`/api/oipd/odds`, #1819), for its owner's login only; they stay on the server, so no envelope and no copy on the phone holds them. Eleventh exception: the closes around one company's past reports are read from the prices store when it is opened on Earnings Radar (`/api/earnings/v2/around`, C47), because no board's file has them.
+  (`/api/sec_13f/v2/filers/{cik}`), because no envelope can hold every filer. Third exception: the charts of one name's option chain are fitted when the name is opened (`/api/oipd/v2`), as v1 does; no job fits every name. Fourth exception: Sector Rotation reads its map, heatmap, holdings and trail when they are opened (`/api/rotation/v2`), from the snapshots the nightly run stores. Fifth exception: the models of one company are computed when it is opened (`/api/financials/v2`), as v1's Fetch does; no job computes every name. Sixth exception: a stored day of SPX Gamma is read when it is opened (`/api/spxgamma/v2`), from the snapshot v1's page is drawn from; its maps are the board's own drawings (`v2/web/src/spxgamma/Charts.tsx`). Seventh exception: Earnings Radar's drawer charts are read from the page v1's last run wrote (`/api/earnings/v2`). Eighth exception: Portfolio is read from its board file when it is opened (`/api/portfolio/v2`), for its owner's login only, so that no envelope file holds his positions. Ninth exception: the ticker page's daily closes are read from the prices store when it is opened (`/api/company/v2`), because no board's envelope has every company's. Tenth exception: the "Fed & CPI" view of Implied Probability reads the stored market odds when it is opened (`/api/oipd/odds`, #1819), for its owner's login only; they stay on the server, so no envelope and no copy on the phone holds them. Eleventh exception: the closes around one company's past reports are read from the prices store when it is opened on Earnings Radar (`/api/earnings/v2/around`, C47), because no board's file has them. Twelfth exception: the live chart's daily candles are read from the prices store when `1D` is chosen (`/api/live/v2/daily`); they carry their last session's date in the place of a live mark.
 - **One y-axis per chart. No dual axes.** A price line behind value bars makes two unrelated scales look
   comparable; use **two stacked panels on one x-axis** instead. One price over decades takes an axis whose steps double, and its method line says so.
 - **The legend names every series**, in words, with its own number where the series has one. A chart whose legend

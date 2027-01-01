@@ -20,6 +20,7 @@ function bars(n: number, base: number) {
 
 const REGISTRY = {
   sizes: [1, 5, 15, 60],
+  day: 1440,
   limits: { price: 4, own: 2 },
   indicators: [
     { id: 'ema', label: 'EMA', rule: 'exponential mean of the closes', pane: 'price', presets: [[20], [50]], params: [{ name: 'length', min: 2, max: 400, step: 1 }] },
@@ -45,6 +46,25 @@ function answered(url: string) {
         : [{ name: '', kind: 'line', v: row.pane === 'own' ? wave : line(key.length / 10) }];
       return { key, label: [row.label, key.split(':').slice(1).join(', ')].join(' ').trim(), pane: row.pane, from: 30, series, ...(row.id === 'rsi' ? { range: [0, 100], guides: [30, 70] } : {}) };
     }),
+  };
+}
+
+/** Three years of invented sessions, weekdays only, up to the last one before today. */
+function daily(url: string) {
+  const today = Math.floor(NOW / 86_400) * 86_400;
+  const t = Array.from({ length: 1_120 }, (_, i) => today - (1_120 - i) * 86_400).filter((d) => new Date(d * 1000).getUTCDay() % 6 !== 0);
+  const c = t.map((_, i) => 100 + i / 20 + 12 * Math.sin(i / 23) + 3 * Math.sin(i / 3));
+  const o = c.map((v, i) => (i === 0 ? v : c[i - 1] + Math.sin(i)));
+  const mean = c.map((_, i) => (i < 19 ? null : c.slice(i - 19, i + 1).reduce((a, b) => a + b) / 20));
+  const old = url.includes('ticker=BBB') ? 5 : 0; // this one stopped a week ago
+  const cut = <T,>(column: T[]) => column.slice(0, column.length - old);
+  return {
+    t: cut(t), o: cut(o), c: cut(c), h: cut(c.map((v, i) => Math.max(v, o[i]) + 1.5)), l: cut(c.map((v, i) => Math.min(v, o[i]) - 1.5)),
+    v: cut(t.map((_, i) => 1e6 * (2 + Math.sin(i / 5)))), ts: t.at(-1 - old)! + 75_600, tf: 1440, end: null, newest: t.at(-1),
+    ind: (new URL(url).searchParams.get('ind') ?? '').split(',').filter(Boolean).map((key) => ({
+      key, label: key === 'vwap' ? 'VWAP' : 'EMA 20', pane: 'price', from: 0, ...(key === 'vwap' ? { note: 'only within a day' } : {}),
+      series: [{ name: '', kind: 'line', v: cut(key === 'vwap' ? t.map(() => null) : mean) }],
+    })),
   };
 }
 
@@ -79,6 +99,7 @@ async function open(page: Page, theme: 'light' | 'dark', streamStatus = 200): Pr
     r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(answered(r.request().url())) }),
   );
   await page.context().route(/\/api\/v1\/bars\/.*macd:30:26/, (r) => r.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ detail: 'macd:30:26:9: fast must be under slow' }) }));
+  await page.context().route(/\/api\/live\/v2\/daily\?/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(daily(r.request().url())) }));
   await page.context().route(/\/api\/v1\/indicators$/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(REGISTRY) }));
   await page.context().route(/\/api\/v1\/proxy\/api\/watchlists$/, (r) =>
     r.fulfill({
@@ -220,6 +241,34 @@ for (const theme of ['light', 'dark'] as const) {
     const next = page.waitForRequest(/bars\/BBB\?since=0&tf=5&ind=ema:20,vwap,macd:12:26:9$/);
     await page.locator('tr[data-sym="BBB"]').click();
     await next;
+    expect(await refusals(page)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`daily candles, ${theme}: from the stored prices, with dates, and a word where a ticker stands still`, async ({ page }) => {
+    mkdirSync(SHOTS, { recursive: true });
+    const errors = await open(page, theme);
+    const chart = page.locator('.rc-live-chart');
+    const asked = page.waitForRequest(/api\/live\/v2\/daily\?ticker=AAA&tf=1440$/);
+    await chart.getByRole('button', { name: '1D', exact: true }).click();
+    await asked;
+    await expect(chart.locator('[data-rc="candle-last"]')).toContainText(/^Last day \d+ \w+ 20\d\d: open /);
+    await expect(chart.locator('[data-rc="chart-method"]').first()).toContainText('adjusted for splits and not for dividends');
+    await chart.getByRole('button', { name: 'Indicators' }).click();
+    for (const name of ['EMA', 'VWAP']) await chart.locator('[data-rc="indicator-menu"]').getByRole('button', { name, exact: true }).click();
+    await expect(chart.locator('[data-rc="legend"]')).toContainText('only within a day');
+    await chart.getByRole('button', { name: /^Indicators/ }).click();
+    expect(await page.evaluate(() => (document.scrollingElement?.scrollWidth ?? 0) <= window.innerWidth)).toBe(true);
+    await page.screenshot({ path: join(SHOTS, `live-daily-${theme}.png`), fullPage: true });
+
+    await page.locator('tr[data-sym="BBB"]').click();
+    await expect(chart).toContainText('The stored prices of BBB end on');
+    await page.screenshot({ path: join(SHOTS, `live-daily-old-${theme}.png`), fullPage: true });
+    await chart.getByRole('button', { name: '1m', exact: true }).click();
+    await expect(chart.locator('[data-rc="candle-last"]')).toContainText('minute');
+    await expect(chart).not.toContainText('The stored prices of BBB end on');
     expect(await refusals(page)).toEqual([]);
     expect(errors).toEqual([]);
   });

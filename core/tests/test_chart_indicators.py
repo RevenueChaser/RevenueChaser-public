@@ -244,13 +244,28 @@ def test_a_prepared_chart_with_another_newest_bar_is_the_answer_of_all_bars(minu
     """What the door sends within a minute is, letter for letter, what it would send if it calculated everything."""
     days = [at(2026, 12, d, 9, 30) for d in (15, 16, 17, 18, 21)]
     rows = [row for k, day in enumerate(days) for row in session(day, [c + k for c in WAVE])][lost:lost + bars]
-    chart = prepared(rows, minutes, full=True)
-    for ts, move in ((2.0, 0.0), (3.5, 4.25), (4.0, -60.0)):
-        t, o, h, l, c, _ = rows[-1]
-        newest = (t, o, max(h, c + move), min(l, c + move), c + move, 0.0 if move else 250.0)
-        whole = ci.answer(doc([*rows[:-1], newest], ts), minutes, ci.parse(ALL), full=True)
-        assert chart.text(list(newest), ts) == json.dumps(whole, separators=(",", ":"))
-    assert bool(chart.parts) == bool(whole["t"]) and {c.indicator.id for c in ci.parse(ALL)} == set(ci.INDICATORS)
+    for ind in (ALL, "sma:7,bb:9:2.5,rsi:3,macd:3:5:2"):
+        chart = prepared(rows, minutes, ind=ind, full=True)
+        for ts, move in ((2.0, 0.0), (3.5, 4.25), (4.0, -60.0)):
+            t, o, h, l, c, _ = rows[-1]
+            newest = (t, o + move / 8, max(h, c + move), min(l, c + move), c + move, 0.0 if move else 250.0)
+            whole = ci.answer(doc([*rows[:-1], newest], ts), minutes, ci.parse(ind), full=True)
+            assert chart.text(list(newest), ts) == json.dumps(whole, separators=(",", ":"))
+        assert bool(chart.parts) == bool(whole["t"])
+    assert {c.indicator.id for c in ci.parse(ALL)} == set(ci.INDICATORS)
+
+
+def test_daily_candles_are_taken_as_they_are_and_keep_the_place_of_what_starts_again_each_day():
+    days = [1_700_006_400 + 86_400 * i for i in range(1200)]                        # midnights in UTC
+    rows = [(t, c, c + 1, c - 1, c, 10.0) for t, c in zip(days, WAVE * 4)]
+    got = ci.daily(doc(rows), ci.parse("ema:200,vwap,sma:20"))
+    assert got["tf"] == 1440 and got["end"] is None
+    assert got["t"] == days[-800:] and got["c"] == [c for c in (WAVE * 4)[:1200]][-800:]
+    ema, vwap, sma = got["ind"]
+    assert sma["series"][0]["v"][-1] == pytest.approx(sum(got["c"][-20:]) / 20, abs=1e-4)
+    assert ema["from"] == 199 + 461 - 400 and None not in ema["series"][0]["v"]     # 461 = ln 0.01 / ln (1 - 2 / 201)
+    assert vwap["series"][0]["v"] == [None] * 800 and vwap["note"] == "only within a day"
+    assert "note" not in ema and "note" not in sma
 
 
 def test_a_prepared_chart_calculates_the_settled_part_once(monkeypatch):
@@ -289,7 +304,7 @@ def test_a_bad_choice_is_refused_in_words(bad, says):
 def test_the_registry_describes_what_is_calculated():
     said = ci.registry()
     assert [i["id"] for i in said["indicators"]] == ["sma", "ema", "vwap", "bb", "rsi", "macd"]
-    assert said["sizes"] == [1, 5, 15, 60] and said["limits"] == {"price": 4, "own": 2}
+    assert said["sizes"] == [1, 5, 15, 60] and said["day"] == 1440 and said["limits"] == {"price": 4, "own": 2}
     rows = session(at(*DAY, 9, 30), WAVE)
     for row in said["indicators"]:
         assert row["label"] and row["rule"] and row["presets"]

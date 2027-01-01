@@ -17,8 +17,11 @@ export interface Registry { sizes: number[]; limits: Record<IndicatorRow['pane']
 /** `ind` holds the door's keys, `ema:20`, in the order they were added: the order is the colour. */
 export interface Choice { tf: number; ind: string[] }
 
-/** How a button names a bar size: `15m`, `1h`. */
-export const sizeName = (minutes: number): string => (minutes % 60 === 0 ? `${minutes / 60}h` : `${minutes}m`);
+/** One day a candle: these are read from the prices store (`bars.ts` `startDaily`), not from the ingest's minutes. */
+export const DAY = 1440;
+
+/** How a button names a bar size: `15m`, `1h`, `1D`. */
+export const sizeName = (minutes: number): string => (minutes === DAY ? '1D' : minutes % 60 === 0 ? `${minutes / 60}h` : `${minutes}m`);
 
 export const PLAIN: Choice = { tf: 1, ind: [] };
 const KEY = /^[a-z]+(:\d+(\.\d+)?)*$/;
@@ -101,10 +104,10 @@ let loaded: Promise<Registry> | undefined;
 export function loadRegistry(fetchFn: typeof fetch = fetch): Promise<Registry> {
   loaded ??= fetchFn('/api/v1/indicators').then(async (r) => {
     if (!r.ok) throw new Error(`indicators: ${r.status}`);
-    const got = (await r.json()) as Partial<Registry>;
+    const got = (await r.json()) as Partial<Registry> & { day?: number };
     // Another answer than the registry must cost the choices, not the screen.
     if (!got.sizes || !got.limits || !got.indicators) throw new Error('indicators: not a registry');
-    return got as Registry;
+    return { ...(got as Registry), sizes: got.day === DAY ? [...got.sizes, DAY] : got.sizes };
   }).catch((e: unknown) => {
     loaded = undefined;
     throw e;

@@ -3,6 +3,7 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import LiveScreen, { HOLD_MS } from './LiveScreen';
+import { forgetRegistry } from './indicators';
 import type { Feed } from './quotes';
 
 /** jsdom has no EventSource, so the screen polls: one stubbed `fetch` is the whole door. */
@@ -86,6 +87,77 @@ describe('LiveScreen', () => {
     expect(without).toContain('close 21 Dec');
     act(() => screen.getByRole('button', { name: 'Day % ↓' }).click());
     expect(order()).toEqual(['AAA', 'BBB', 'CCC', 'DDD']);
+  });
+
+  describe('daily candles', () => {
+    const day = (d: string) => Date.parse(d) / 1000;
+    const stored = (days: string[], more: object = {}) => ({
+      t: days.map(day), o: days.map(() => 9), h: days.map(() => 12), l: days.map(() => 8), c: days.map(() => 11), v: days.map(() => 5),
+      ts: day(days.at(-1) ?? '1970-01-01') + 75_600, tf: 1440, end: null, newest: day('2026-12-21'),
+      ind: [{ key: 'vwap', label: 'VWAP', pane: 'price', from: 0, note: 'only within a day', series: [{ name: '', kind: 'line', v: days.map(() => null) }] }],
+      ...more,
+    });
+    function dailyDoor(answer: () => Response) {
+      const asked: string[] = [];
+      window.history.replaceState(null, '', '/?view=live&sym=AAA&tf=1440&ind=vwap');
+      door(lists(['AAA']));
+      const rest = fetch as unknown as (url: string) => Promise<Response>;
+      vi.stubGlobal('fetch', (url: string) => {
+        asked.push(url);
+        return url.includes('/live/v2/daily') ? Promise.resolve(answer()) : rest(url);
+      });
+      return asked;
+    }
+    beforeEach(forgetRegistry);
+    afterEach(() => window.history.replaceState(null, '', '/'));
+
+    it('come from the stored prices, are dated without a clock, and say what has no daily value', async () => {
+      const asked = dailyDoor(() => new Response(JSON.stringify(stored(['2026-12-18', '2026-12-21']))));
+      const { container } = render(<LiveScreen />);
+      await waitFor(() => expect(container.querySelector('[data-rc="candle-last"]')?.textContent).toBe('Last day 21 Dec 2026: open 9.00, high 12.00, low 8.00, close 11.00, volume 5.'));
+      expect(asked.filter((u) => u.includes('/bars/'))).toEqual([]);
+      expect(container.querySelector('[data-rc="legend"]')!.textContent).toContain('only within a day');
+      const pane = container.querySelector('.rc-live-chart')!.textContent!;
+      expect(pane).toContain('Stored daily prices · as of 21 Dec');
+      expect(pane).not.toMatch(/IBKR|still running|The stored prices of AAA end/);
+    });
+
+    it('say when the ticker stands still before the store does', async () => {
+      dailyDoor(() => new Response(JSON.stringify(stored(['2026-12-15', '2026-12-16']))));
+      render(<LiveScreen />);
+      expect(await screen.findByText('The stored prices of AAA end on 16 Dec; those of other tickers go on to 21 Dec.')).toBeTruthy();
+    });
+
+    it('go when a minute size is chosen, also when the door has no minutes to put in their place', async () => {
+      dailyDoor(() => new Response(JSON.stringify(stored(['2026-12-21']))));
+      const rest = fetch as unknown as (url: string) => Promise<Response>;
+      const registry = { sizes: [1, 5], day: 1440, limits: { price: 4, own: 2 }, indicators: [{ id: 'vwap', label: 'VWAP', rule: 'r', pane: 'price', presets: [[]], params: [] }] };
+      vi.stubGlobal('fetch', (url: string) => url.endsWith('/indicators') ? Promise.resolve(new Response(JSON.stringify(registry))) : rest(url));
+      const { container } = render(<LiveScreen />);
+      await waitFor(() => expect(container.querySelector('[data-rc="candle-last"]')?.textContent).toContain('Last day 21 Dec 2026'));
+      act(() => screen.getByRole('button', { name: '1m' }).click());
+      expect(container.querySelector('[data-rc="candle-last"]')).toBeNull();
+      expect(container.querySelector('.rc-live-chart')!.textContent).toMatch(/Waiting for the first bars of AAA/);
+      expect(container.querySelector('.rc-live-chart')!.textContent).not.toContain('Stored daily prices');
+    });
+
+    it('wait for nothing when the choice is refused', async () => {
+      dailyDoor(() => new Response(JSON.stringify({ ok: false, error: 'macd: fast is under slow' }), { status: 400 }));
+      const { container } = render(<LiveScreen />);
+      expect(await screen.findByText(/The door does not take this choice/)).toBeTruthy();
+      expect(container.querySelector('.rc-live-chart')!.textContent).not.toMatch(/Reading the daily prices|Waiting for/);
+    });
+
+    it('say why there are none', async () => {
+      dailyDoor(() => new Response(JSON.stringify(stored([], { ts: 0, error: 'the prices store holds no daily bars of AAA' }))));
+      const { unmount } = render(<LiveScreen />);
+      expect(await screen.findByText('the prices store holds no daily bars of AAA')).toBeTruthy();
+      expect(screen.getByText(/No daily candles for AAA/)).toBeTruthy();
+      unmount();
+      dailyDoor(() => new Response('', { status: 502 }));
+      render(<LiveScreen />);
+      expect(await screen.findByText(/could not be read. They are asked for again each minute/)).toBeTruthy();
+    });
   });
 
   describe('the options flow', () => {

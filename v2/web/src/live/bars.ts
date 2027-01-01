@@ -1,4 +1,4 @@
-/** The bars of one opened ticker (#1684), polled from the door's `GET /api/v1/bars/<sym>`.
+/** The bars of one opened ticker (#1684), polled from the door's `GET /api/v1/bars/<sym>`; daily ones from the prices store.
  *
  * The ingest streams bars only for a ticker a screen marks with `sym=` on its quotes request, so this read never
  * asks IBKR for anything: a 404 means the first answer is still on its way.
@@ -15,12 +15,14 @@ export interface Bars {
   v: number[];
   /** The ingest's receipt time, seconds. */
   ts: number;
-  /** Why IBKR gives no bars for this ticker, in its own words. */
+  /** Why there are no bars for this ticker, in IBKR's own words or the prices store's. */
   error?: string;
   /** With a choice (`indicators.ts`): the minutes of one candle, and when the last candle ends, epoch seconds. */
   tf?: number;
   end?: number | null;
   ind?: Indicator[];
+  /** Daily candles: the newest session the store holds of any ticker, as `t`. */
+  newest?: number | null;
 }
 
 /** One indicator as the door calculated it, its lines aligned with the bars. */
@@ -33,6 +35,8 @@ export interface Indicator {
   series: { name: string; kind: 'line' | 'dashed' | 'hist'; v: (number | null)[] }[];
   range?: [number, number];
   guides?: number[];
+  /** Why it has no numbers on these candles. */
+  note?: string;
 }
 
 export const BARS_MS = 5_000;
@@ -58,6 +62,45 @@ export function startBars(
   sym: string, onBars: (bars: Bars) => void, fetchFn: typeof fetch = fetch, ask = '', onRefused?: (why: string) => void,
 ): () => void {
   return startStored('bars', BARS_MS, sym, onBars, fetchFn, ask, onRefused);
+}
+
+/** A new session is stored once a day; a screen left open shows it within this. */
+export const DAILY_MS = 15 * 60_000;
+export const DAILY_RETRY_MS = 60_000;
+/** The door gives the dashboard this long. */
+const DAILY_LIMIT_MS = 15_000;
+
+/** The stored daily candles of one ticker, read by the dashboard (`/api/live/v2/daily`) until `stop()`. It answers each
+ * request at once, so a read without an answer is a fault: `onFailed` hears it, and it is tried again each minute. */
+export function startDaily(
+  sym: string, onBars: (bars: Bars) => void, fetchFn: typeof fetch, ask: string, onRefused: (why: string) => void, onFailed: () => void,
+): () => void {
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let request: ReturnType<typeof limited>;
+  const read = async () => {
+    request = limited(DAILY_LIMIT_MS);
+    let next = DAILY_RETRY_MS;
+    try {
+      const resp = await fetchFn(`/api/v1/proxy/api/live/v2/daily?ticker=${encodeURIComponent(sym)}${ask}`, { cache: 'no-store', signal: request.signal });
+      if (resp.status !== 200 && resp.status !== 400) throw new Error(`daily: ${resp.status}`);
+      const got = (await resp.json()) as Bars;
+      if (stopped) return;
+      if (resp.status === 200) onBars(got);
+      else onRefused(got.error ?? 'refused');
+      next = DAILY_MS;
+    } catch {
+      if (!stopped) onFailed();
+    }
+    request.end();
+    if (!stopped) timer = setTimeout(read, next);
+  };
+  void read();
+  return () => {
+    stopped = true;
+    request.end();
+    clearTimeout(timer);
+  };
 }
 
 /** Poll what the ingest stored for one ticker until `stop()`. `onNew` hears every new answer; a failed read keeps

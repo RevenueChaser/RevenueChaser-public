@@ -21,6 +21,7 @@ from typing import NamedTuple
 from revenuechaser.core import calendar
 
 SIZES = (1, 5, 15, 60)              # minutes a candle, folded from the stored 1-minute bars
+DAY = 1440                          # a daily candle, read from the prices store by the dashboard (``app/daily_chart.py``)
 WINDOW = 1500                       # stored bars a 1-minute chart is calculated over: EMA 200 is settled in all it sends
 SENT = 800                          # the newest candles an answer carries; ten days of 5 minutes are 780
 MAX_PER_PANE = {"price": 4, "own": 2}   # lines over the candles, and indicators in a pane of their own
@@ -182,6 +183,7 @@ class Indicator:
     guides: tuple[float, ...] = ()
     decimals: int = 4
     window: Callable[..., int] | None = None    # how many of the last candles decide its last value; None: all of them
+    within_day: bool = False                    # starts again each day, so a daily candle has no value of it
 
 
 _LENGTH = Param("length", 2, 400)
@@ -189,7 +191,8 @@ INDICATORS = {row.id: row for row in (
     Indicator("sma", "SMA", "mean of the last closes", _sma, ((20,), (50,), (200,)), (_LENGTH,), window=lambda n: n),
     Indicator("ema", "EMA", "exponential mean of the closes, seeded with their first mean", _ema,
               ((20,), (50,), (200,), (9,)), (_LENGTH,)),
-    Indicator("vwap", "VWAP", "(high + low + close) / 3 of the candles shown, weighted by volume, from the start of each day", _vwap, ((),)),
+    Indicator("vwap", "VWAP", "(high + low + close) / 3 of the candles shown, weighted by volume, from the start of each day", _vwap, ((),),
+              within_day=True),
     Indicator("bb", "Bollinger", "mean of the last closes, and the deviation of the same closes above and below it",
               _bollinger, ((20, 2),), (_LENGTH, Param("deviations", 0.5, 4, 0.5)),
               series=(("basis", "dashed"), ("upper", "line"), ("lower", "line")), window=lambda n, k: n),
@@ -202,8 +205,9 @@ INDICATORS = {row.id: row for row in (
 
 
 def registry() -> dict:
-    """What a client builds its picker from, so a new row here needs no new client."""
-    return {"sizes": list(SIZES), "limits": MAX_PER_PANE, "indicators": [
+    """What a client builds its picker from, so a new row here needs no new client. ``day`` is a size too, and stands apart
+    because it is asked elsewhere (``/api/live/v2/daily``): a client that does not know that would ask the door for it."""
+    return {"sizes": list(SIZES), "day": DAY, "limits": MAX_PER_PANE, "indicators": [
         {"id": i.id, "label": i.label, "rule": i.rule, "pane": i.pane, "presets": [list(p) for p in i.presets],
          "params": [{"name": p.name, "min": p.min, "max": p.max, "step": p.step} for p in i.params],
          "series": [{"name": name, "kind": kind} for name, kind in i.series]} for i in INDICATORS.values()]}
@@ -277,6 +281,18 @@ def answer(doc: dict, minutes: int, chosen: list[Choice], *, full: bool) -> dict
         if row.guides:
             entry["guides"] = list(row.guides)
         out["ind"].append(entry)
+    return out
+
+
+def daily(doc: dict, chosen: list[Choice]) -> dict:
+    """``answer`` for candles that are whole sessions already. An indicator that starts again each day keeps its place, for
+    the order is the colour, with no numbers and a ``note`` that says why."""
+    out = answer(doc, 1, chosen, full=False) | {"tf": DAY, "end": None}
+    for entry, choice in zip(out["ind"], chosen):
+        if choice.indicator.within_day:
+            entry["note"] = "only within a day"
+            for series in entry["series"]:
+                series["v"] = [None] * len(out["t"])
     return out
 
 

@@ -38,6 +38,7 @@
 .rc-ind input { width: 56px; height: 28px; margin-left: 4px; padding: 0 4px; border: 1px solid var(--input-border); border-radius: var(--r-sm); background: var(--input-bg); color: var(--fg); font: inherit; }
 /* The chart and the option flow under it: together taller than the window, so they scroll as one beside the list. */
 .rc-live-chart { display: grid; gap: var(--sp-3); }
+.rc-live-chart .rc-notice + * { margin-top: var(--sp-2); }
 .rc-live-panes[data-size='Compact'] .rc-live-chart[data-flow='true'] { max-height: calc(100vh - 2 * var(--sp-3)); overflow-y: auto; }
 .rc-flow-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--fs-sm); }
 .rc-flow-table th, .rc-flow-table td { height: var(--row); padding: 2px 4px; border-bottom: 1px solid var(--border); white-space: nowrap; }

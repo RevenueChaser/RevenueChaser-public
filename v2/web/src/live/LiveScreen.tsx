@@ -11,11 +11,11 @@ import { useEffect, useMemo, useState, useSyncExternalStore, type FormEvent } fr
 import { CandleChart, DeltaChip, Notice, Panel, SegmentedControl, SkeletonRows, SymbolTile } from '../components';
 import { amsterdamTime, dayText, num, nyDay, price, sameSession, stamp } from '../format/format';
 import { useWatchLists, WatchSheet } from '../screener/watch';
-import { startBars, type Bars } from './bars';
+import { startBars, startDaily, type Bars } from './bars';
 import { byMove, changeOf, changeSpan, useCloses, type Close } from './closes';
 import { FlowPanel } from './FlowPanel';
 import { IndicatorMenu } from './IndicatorMenu';
-import { clean, keepChoice, loadRegistry, query, sizeName, startChoice, type Choice, type Registry } from './indicators';
+import { clean, DAY, keepChoice, loadRegistry, query, sizeName, startChoice, type Choice, type Registry } from './indicators';
 import { QuoteStore, startStream, useFeed, useQuote, type Feed } from './quotes';
 import './live.css';
 
@@ -146,23 +146,33 @@ function ChartPane({ store, sym, feed, nowMs, open, size, onSize, flow, onFlow, 
   const [bars, setBars] = useState<Bars | null>(null);
   const q = useQuote(store, sym);
   const [refused, setRefused] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   const ask = query(choice);
+  const daily = choice.tf === DAY;
   useEffect(() => {
     setRefused(null);
-    // The last chart stays until the new choice is answered.
-    return startBars(sym, setBars, fetch, ask, setRefused);
-  }, [sym, ask]);
+    setFailed(false);
+    // The last chart stays until the new choice is answered, but not over a change of source: the other may have no answer.
+    setBars((b) => (b !== null && (b.tf === DAY) !== daily ? null : b));
+    if (!daily) return startBars(sym, setBars, fetch, ask, setRefused);
+    return startDaily(sym, (got) => { setBars(got); setFailed(false); }, fetch, ask, setRefused, () => setFailed(true));
+  }, [sym, ask, daily]);
   const rules = useMemo(() => Object.fromEntries(registry?.indicators.map((r) => [r.id, `${r.label}: ${r.rule}.`]) ?? []), [registry]);
-  const why = feed.not_live[sym] ?? bars?.error;
-  const tf = bars?.tf ?? 1;
+  // The words follow the chart that is drawn, which may still be the bar size before.
+  const tf = bars === null ? choice.tf : bars.tf ?? 1;
+  const byDay = tf === DAY;
+  const why = byDay ? bars?.error : feed.not_live[sym] ?? bars?.error;
+  const last = bars?.t.at(-1);
   return (
     <Panel
       title={sym}
-      scope={`${tf} min`}
-      description={`The opened ticker's trades, ${tf === 1 ? 'minute by minute' : `${tf} minutes a candle`}, as IBKR streams them.`}
-      honestScope="Regular hours only; up to four tickers are charted at once."
+      scope={byDay ? '1 day' : `${tf} min`}
+      description={byDay ? "The opened ticker's sessions, a day a candle, from the stored daily prices." : `The opened ticker's trades, ${tf === 1 ? 'minute by minute' : `${tf} minutes a candle`}, as IBKR streams them.`}
+      honestScope={byDay ? 'Up to the last stored session. A session is stored about 13:00 the day after.' : 'Regular hours only; up to four tickers are charted at once.'}
       segmented={{ label: 'Chart size', options: ['Compact', 'Expanded'], selected: size, onSelect: (s) => onSize(s as keyof typeof CHART_PX) }}
-      footer={{ source: 'IBKR', asof: bars === null ? null : new Date(bars.ts * 1000).toISOString(), nowMs, build: 'live, unsettled' }}
+      footer={byDay
+        ? { source: 'Stored daily prices', asof: last === undefined ? null : new Date(last * 1000).toISOString().slice(0, 10), nowMs, build: 'split-adjusted' }
+        : { source: 'IBKR', asof: bars === null ? null : new Date(bars.ts * 1000).toISOString(), nowMs, build: 'live, unsettled' }}
     >
       <p className="rc-live-last">
         <b className="num">{q?.last === undefined ? '—' : price(q.last, '$')}</b>{' '}
@@ -179,13 +189,19 @@ function ChartPane({ store, sym, feed, nowMs, open, size, onSize, flow, onFlow, 
       )}
       {registry !== null && menu && <IndicatorMenu registry={registry} on={choice.ind} onChange={(ind) => onChoice({ ...choice, ind })} />}
       {refused !== null && <Notice tone="amber" detail={refused}>The door does not take this choice, so the chart does not follow it.</Notice>}
+      {failed && <Notice tone="amber">The stored daily prices could not be read. They are asked for again each minute.</Notice>}
+      {byDay && last !== undefined && bars?.newest != null && last < bars.newest && (
+        <Notice tone="amber">The stored prices of {sym} end on {dayText(last * 1000, nowMs)}; those of other tickers go on to {dayText(bars.newest * 1000, nowMs)}.</Notice>
+      )}
       {bars !== null && bars.t.length > 0 ? (
-        <CandleChart bars={bars} label={`${sym}, ${tf}-minute candles and volume`} nowMs={nowMs} height={CHART_PX[size]} rules={rules} />
+        <CandleChart bars={bars} label={`${sym}, ${byDay ? 'daily' : `${tf}-minute`} candles and volume`} nowMs={nowMs} height={CHART_PX[size]} rules={rules} />
       ) : why !== undefined ? (
-        <Notice tone="amber" detail={why}>IBKR gives no minute bars for {sym}.</Notice>
+        <Notice tone="amber" detail={why}>{byDay ? `No daily candles for ${sym}.` : `IBKR gives no minute bars for ${sym}.`}</Notice>
+      ) : byDay ? (
+        !failed && refused === null && <SkeletonRows widths={['100%']} rows={8} running={`Reading the daily prices of ${sym}`} />
       ) : feed.state !== 'live' ? (
         <Notice tone="amber" detail={feed.last_error || undefined}>No minute bars for {sym} yet: the live feed is not running.</Notice>
-      ) : (
+      ) : refused === null && (
         <SkeletonRows widths={['100%']} rows={8} running={`Waiting for the first bars of ${sym}`} />
       )}
     </Panel>

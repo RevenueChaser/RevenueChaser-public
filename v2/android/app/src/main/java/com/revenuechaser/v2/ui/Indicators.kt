@@ -70,7 +70,8 @@ fun parseRegistry(body: String): IndicatorRegistry? = runCatching {
     fun JsonObject.said(key: String) = getValue(key).jsonPrimitive.content
     val limits = o.getValue("limits").jsonObject
     IndicatorRegistry(
-        o.getValue("sizes").jsonArray.map { it.jsonPrimitive.int }, limits.getValue("price").jsonPrimitive.int, limits.getValue("own").jsonPrimitive.int,
+        o.getValue("sizes").jsonArray.map { it.jsonPrimitive.int } + listOfNotNull(o["day"]?.jsonPrimitive?.int?.takeIf { it == DAY_BAR }),
+        limits.getValue("price").jsonPrimitive.int, limits.getValue("own").jsonPrimitive.int,
         o.getValue("indicators").jsonArray.map { el ->
             val r = el.jsonObject
             IndicatorRow(
@@ -82,8 +83,11 @@ fun parseRegistry(body: String): IndicatorRegistry? = runCatching {
     )
 }.getOrNull()
 
-/** How a button names a bar size: `15m`, `1h`. */
-fun sizeName(minutes: Int): String = if (minutes % 60 == 0) "${minutes / 60}h" else "${minutes}m"
+/** One day a candle: these are read from the prices store, not from the ingest's minutes. */
+const val DAY_BAR = 1440
+
+/** How a button names a bar size: `15m`, `1h`, `1D`. */
+fun sizeName(minutes: Int): String = if (minutes == DAY_BAR) "1D" else if (minutes % 60 == 0) "${minutes / 60}h" else "${minutes}m"
 
 /** [ind] holds the door's keys, `ema:20`, in the order they were added: the order is the colour. */
 data class LiveChoice(val tf: Int = 1, val ind: List<String> = emptyList()) {
