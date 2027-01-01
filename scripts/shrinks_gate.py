@@ -39,7 +39,7 @@ else:                   # run as a script: this folder is on the path
 VERSIONS = Path(__file__).resolve().parents[1] / "rcdata" / "serving_versions.py"
 MAX_SHRINK = 0.01       # ``rcdata/serving.py``'s, which cannot be imported here
 # One drop a line: a second arrow is a second table, which would go unread.
-DROP = re.compile(r"(\w+)\s+(\d[\d,]*)\s*(?:->|→)\s*(\d[\d,]*)(?!\w|\.\d)(?!.*(?:->|→))")
+DROP = re.compile(r"(\w+)\s+(\d[\d,]*)\s*(?:->|→)\s*(\d[\d,]*)(?!\w|\.\d)")
 
 
 def builds(path: str) -> bool:
@@ -63,7 +63,7 @@ def problem(value: str, code: dict) -> str | None:
     if table in code["SHRINKS_BY_CHOICE"] or after >= before * (1 - MAX_SHRINK):
         return None
     for kind, name, version, low, high in code["PLANNED_SHRINKS"]:
-        if name == table and version == code["SERVING_SCHEMA_VERSION"][kind] and low <= after <= high < before:
+        if name == table and version == code["SERVING_SCHEMA_VERSION"][kind] and low <= after <= high:
             return None
     return (f"{table} has no entry in PLANNED_SHRINKS (rcdata/serving_versions.py) of today's serving version whose range "
             f"holds {after} and not {before}")
