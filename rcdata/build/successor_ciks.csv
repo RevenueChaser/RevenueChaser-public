@@ -1,6 +1,10 @@
 successor_cik,predecessor_cik,effective_date,evidence_accession,note,join
 2154631,1533232,2026-12-22,0001104659-26-139848,Brookfield Renewable Partners L.P. became Brookfield Renewable Partners Inc. (8-K12B); written before the spine has seen BEP move; on 26 Dec 2026 the old units showed no 25-NSE yet,
 1738699,2107968,,,WQEY came back from the holding company WISeQey set up for its reorganisation (2107968; it has filed no figures) to the number its own annual reports are under: nothing to join,no
+2100848,1690639,2026-11-09,0001104659-26-127233,"Versa Bancorp took the place of VersaBank, one share for one (8-K12B of 13 Nov 2026); VBNK became VRSA the same day; old registration ended (15-12G) 17 Nov 2026",
+1515964,1160791,,,"GORO is Goldgroup Mining Inc., which took Gold Resource Corp over (8-K12B 0001104659-26-085075, 20 July 2026): another company's years",no
+2094256,1828185,,,"CLYD is Clywedog Therapeutics Holdings, made by the merger of Clywedog and Barinthus Biotherapeutics (8-K12B 0001104659-26-130676, 20 Nov 2026): the old reports describe one half",no
+2111860,2024306,,,"XTND is Xtend AI Robotics, which merged with JFB Construction Holdings: another business, most of it held by Xtend's owners",no
 2134688,96021,2026-12-16,0001104659-26-137625,Sysco Holdings Corp became the holding company of Sysco Corp (8-K12B); SYY moved; the two CIKs share 15 filings and the old shares were delisted (25-NSE) 17 Dec 2026
 2152859,1581804,2026-12-02,0001193125-26-485212,Navigator Holdings Ltd. became Navigator Gas plc (8-K12B); NVGS moved; old shares delisted (25-NSE) 3 Dec 2026
 2142855,319654,2026-12-01,0001213900-26-125234,Permian Basin Royalty Trust became PBT Land & Minerals Inc. (8-K12B); PBT moved; old units delisted (25-NSE) 2 Dec 2026; the SEC holds no company facts under the old CIK,

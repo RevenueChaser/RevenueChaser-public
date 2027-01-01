@@ -615,7 +615,13 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 #    83,699 m, none before).
 #    With them the rules of ``facts.py`` for costs, balances and a year's own day (#3186, #2978, #3141), for money under
 #    hyperinflation accounting (#2974), and the years under an accounting standard the company left (#3141).
-EXTRACT_VERSION = 22
+# 23: depreciation on one line. The quarters stay on the tag of the year where that covers the newest one too
+#    (``_the_years_tag``, #3337; Entergy's 60 quarters to 2023 are back), a quarter whose only line leaves the
+#    amortization out is unknown beside wider ones (``facts._drop_narrow_quarters``, #3339; IDACORP, June 2026), and a
+#    year takes its quarters' wider line also where a later report restated that (``facts._widen_year_da``, #3344).
+#    Income taxes filed under the interest tag are not read (``facts.TAXES_AS_INTEREST``, #3361; AvePoint, Zedge).
+#    A gross profit nobody files is not taken from a revenue and a cost of two bases (``_on_one_basis``, #2973; IHS).
+EXTRACT_VERSION = 23
 
 
 _CIK_MAP_CACHE: list[dict] = []          # one slot; get_fundamentals asks per ticker, on a thread pool
@@ -1334,9 +1340,10 @@ def _flow_quarters(units: list[dict], moved=(), found: set[tuple[str, str]] | No
                 amended.add(rank[2])
     # The 8-K's year can be the filer's own all the same, less a business it sold (Kratos' of 2017): the quarter by it is
     # the second choice, taken where only that fits the other lines (``_add_up``).
-    set_aside: dict[tuple[str, str], float] = {}
+    set_aside: dict[tuple[str, str], tuple[float, str]] = {}
     for span, year in _own_years(states).items():
-        set_aside[span] = latest[span][1]
+        # The day of the first report after the annual one: a second 8-K can repeat the recast year.
+        set_aside[span] = latest[span][1], min(state[0][1] for state in states[span] if state[0] > year[0])
         latest[span] = (*year[:2], latest[span][2])
         states[span] = [state for state in states[span] if state[0] <= year[0]]
     for span, own in _under_other_dates(latest, states, closes).items():
@@ -1500,12 +1507,12 @@ def _flow_quarters(units: list[dict], moved=(), found: set[tuple[str, str]] | No
             cand = {"start": (_date.fromisoformat(a["end"]) + timedelta(days=1)).isoformat(),
                     "end": b["end"], "val": one_basis[0] - one_basis[1] if one_basis else b["val"] - a["val"],
                     "filed": later["filed"], "accn": later["accn"], "derived": True, "q": False,
-                    "newest": (b["val"] if aside is None else aside) - a["val"],
+                    "newest": (b["val"] if aside is None else aside[0]) - a["val"],
                     "other": other[0] - other[1] if other else None,
                     "as_of": min(as_long[-1][0], as_short[-1][0]) if one_basis
                     else None if aside is None else min(a["filed"], b["filed"]),
                     "restated": _changed_on(as_long, one_basis[0]) or _changed_on(as_short, one_basis[1])
-                    if one_basis else None}
+                    if one_basis else aside and aside[1]}
             if hi == 12:
                 cand["repeated_in"] = set.intersection(*(f["repeated_in"] for f in three)) if three else set()
                 if by:
@@ -1607,8 +1614,9 @@ def _quarterly_facts(facts: dict, concepts: list[str], unit: str,
     # year, and a quarterly pick of another component would mix two quantities in one TTM. Without a total on the
     # quarters the Rule of 40 reads the fiscal year.
     concepts = [c for c in concepts if c not in _ADD_ONLY_LARGEST]
-    all_series = [s_ for s_ in (_one(c) for c in concepts if c not in _QUARTERLY_LAST_RESORT) if s_] or [
-        s_ for s_ in (_one(c) for c in concepts if c in _QUARTERLY_LAST_RESORT) if s_]
+    tagged = {c: s_ for c in concepts if c not in _QUARTERLY_LAST_RESORT and (s_ := _one(c))} or {
+        c: s_ for c in concepts if c in _QUARTERLY_LAST_RESORT and (s_ := _one(c))}
+    all_series = list(tagged.values())
     for only_reported in (True, False):
         for series in all_series:
             core = _core(series, only_reported)
@@ -1618,7 +1626,37 @@ def _quarterly_facts(facts: dict, concepts: list[str], unit: str,
                 best, best_key = series, (max(core), len(core))
         if best:
             break
+    if len(tagged) > 1 and set(tagged) <= set(CONCEPTS["depreciation"][0]):
+        best = _the_years_tag(facts, best, tagged)
     return _backfill_quarters(best, all_series) if best else best
+
+
+def _the_years_tag(facts: dict, best: dict[str, tuple[float, str]],
+                   tagged: dict[str, dict[str, tuple[float, str]]]) -> dict[str, tuple[float, str]]:
+    """The quarterly pick of ``depreciation`` (``best``), or the series of the tag its years are read from
+    (``_annual_facts``) where that is the wider line and the longer series, its four quarters are the newest year, the
+    pick's four fall short of it, and it holds every quarter the pick has since.
+
+    #3337: Entergy files its depreciation as years and years to date under one tag, and a narrower line, also for the
+    single quarter, under another. The newest reported quarter is the narrow one's from June to September, so it took
+    the whole series and 60 quarters went; after a first quarter, which both report, the long one had it again. Never
+    for another field: a year to date adds up to its year by construction, which proves no revenue (#158)."""
+    years = {c: found for c in tagged if (found := _annual_facts(facts, [c], "USD"))}
+    tag = max(years, key=lambda c: (max(years[c]), len(years[c])), default=None)
+    if tag is None or len(tagged[tag]) <= len(best):
+        return best
+    total, end = years[tag][max(years[tag])]
+    start = years[tag][max(years[tag])].info["start"]
+
+    def four(series) -> float | None:
+        held = [fact[0] for day, fact in series.items() if start and start < day <= end]
+        return sum(held) if len(held) == 4 else None
+    own, picks = four(tagged[tag]), four(best)
+    if own is None or picks is None or abs(own - total) > _FOUR_QUARTERS_TOL * abs(total) or (
+            picks >= total * (1 - _FOUR_QUARTERS_TOL)):
+        return best
+    since = [day for day in best if day > end]
+    return tagged[tag] if all(day in tagged[tag] and tagged[tag][day][0] >= 0 for day in since) else best
 
 
 def _backfill_quarters(primary: dict[str, tuple[float, str]],
@@ -2293,6 +2331,28 @@ def _provenance(rec: dict, period: str, infos: dict[str, dict[str, dict]], quart
             rec[key] = value
 
 
+def _on_one_basis(revenue: float, cost: float, revenue_info: dict, cost_info: dict) -> tuple[float, float] | None:
+    """The revenue and the cost a gross profit is taken from, where one of the two calculated quarters stepped back to
+    before a restatement (``_difference``) and the other did not: the cost as it stood while the revenue had its value
+    (IHS Holding's quarter to December 2023: 289 m, not 436 m). None where it has no such figure, and where it is the
+    cost that stepped back and the revenue was another then: the gross profit of that basis would stand beside the
+    served revenue, with a margin no report has (Crane's of 2022 was -83 m). A revenue within 1 % of the served one is
+    no other basis to the eye (C53's share): the gross profit is the one from before (Zoetis' quarter to December 2025)."""
+    def then(one: dict, value: float, other: dict, now: float) -> float | None:
+        """``other`` while ``one`` had its value; ``now`` where the two need no such step."""
+        if (not one.get("restated") or one.get("newest") in (None, value) or not other.get("derived")
+                or other.get("newest") not in (None, now)):
+            return now
+        last = max((day for day, stood in one["stood"] if _equal(stood, value)), default="")
+        return next((stood for day, stood in sorted(other["stood"], reverse=True) if day <= last), None)
+
+    was = then(cost_info, cost, revenue_info, revenue)
+    if was is None or abs(was - revenue) > 0.01 * abs(revenue):
+        return None
+    cost = then(revenue_info, revenue, cost_info, cost)
+    return None if cost is None else (was, cost)
+
+
 def _fill_gross_profit(rec: dict, revenue_end: str | None, cost_end: str | None, revenue_info: dict | None = None,
                        cost_info: dict | None = None) -> float | None:
     """Derive ``gross_profit`` = revenue − cost_of_revenue when the filer reports none (#234).
@@ -2322,7 +2382,12 @@ def _fill_gross_profit(rec: dict, revenue_end: str | None, cost_end: str | None,
         return None
     if revenue_end != cost_end:
         return None
-    served, uncorrected, revenue_info, cost_info = revenue - cost, None, revenue_info or {}, cost_info or {}
+    revenue_info, cost_info = revenue_info or {}, cost_info or {}
+    pair = _on_one_basis(revenue, cost, revenue_info, cost_info)
+    if pair is None:
+        return None
+    revenue, cost = pair
+    served, uncorrected = revenue - cost, None
     if any(one.get("newest") not in (None, value) and one.get("restated") and other.get("derived") is False
             and other["filed"] >= one["restated"]
             and not any(day < one["restated"] and abs(before - now) <= _RESTATED_TOL * abs(now)

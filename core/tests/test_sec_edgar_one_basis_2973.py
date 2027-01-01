@@ -7,7 +7,7 @@ Zura Bio (ZURA), RadNet (RDNT), Electromed (ELMD), OptimizeRx (OPRX), CSX, UWM (
 International Paper (IP), Global Payments (GPN), The Awareness Group, Array Technologies (ARRY), ScanSource (SCSC),
 Table Trac (TBTC), Mondelez (MDLZ), DowDuPont (DD), Kratos (KTOS), Cuentas (CUEN), TransMontaigne,
 Kopin (KOPN), Marriott Vacations (VAC), DISH Network, Soluna (SLNH), Laureate Education (LAUR), Star Equity (STRR),
-General Motors (GM) and Verizon (VZ).
+General Motors (GM), Verizon (VZ), IHS Holding (IHS) and Zoetis (ZTS).
 The amended report, the small correction, the 3,700 m and the year changed twice from 1,100 m are invented.
 """
 from __future__ import annotations
@@ -281,6 +281,43 @@ def test_revenue_after_a_restatement_less_a_cost_from_before_it_is_no_gross_prof
         {"facts": {"us-gaap": {"SalesRevenueNet": revenue, "CostOfGoodsSold": cost}}})}
     last = served["2016-12-31"]
     assert (last["revenue"], last["cost_of_revenue"], last["gross_profit"]) == (5000.0, 3807.0, None)   # not 1,193
+
+
+def test_a_calculated_revenue_and_cost_of_two_bases_give_the_gross_profit_from_before_the_restatement():
+    # IHS Holding's report of 2026 restates the year 2023, its nine months stay. The cost of these had been corrected a
+    # year before, so it does not step back with the revenue.
+    nine, year = ("2023-01-01", "2023-09-30"), ("2023-01-01", "2023-12-31")
+    revenue = _tag((*nine, 1615.755, "2023-11-14", "10-Q"), (*nine, 1615.755, "2024-11-12", "10-Q"),
+                   (*year, 2125.539, "2024-03-12", "10-K"), (*year, 1925.3, "2026-03-16", "10-K"))
+    cost = [(*nine, 949.774, "2023-11-14", "10-Q"), (*nine, 962.628, "2024-11-12", "10-Q"),
+            (*year, 1183.306, "2024-03-12", "10-K"), (*year, 1183.306, "2025-03-18", "10-K"),
+            (*year, 1036.6, "2026-03-16", "10-K")]
+
+    def gross_profit(*cost):
+        body = {"facts": {"us-gaap": {"Revenues": revenue, "CostOfRevenue": _tag(*cost)}}}
+        return {r["period"]: r for r in se.extract_quarterly(body)}["2023-12-31"]["gross_profit"]
+    assert gross_profit(*cost) == pytest.approx(509.784 - 220.678)               # not 509.8 - 74.0 = 435.8
+    # Crane's quarter of 2022 has no earlier figure for one of the two lines: no gross profit then.
+    assert gross_profit(*cost[1:2], cost[-1]) is None
+    # The other way round (invented): the cost is from before the restatement and the revenue from after it. The gross
+    # profit of before, 509.8 - 233.5, would be 142 % of the revenue served, 194.0.
+    revenue = _tag((*nine, 1615.755, "2023-11-14", "10-Q"), (*year, 2125.539, "2024-03-12", "10-K"),
+                   (*nine, 1006.0, "2024-11-12", "10-Q"), (*year, 1200.0, "2025-03-18", "10-K"))
+    assert gross_profit(cost[0], cost[2], (*year, 700.0, "2025-03-18", "10-K")) is None
+
+
+def test_a_revenue_moved_by_less_than_one_percent_keeps_the_gross_profit_from_before():
+    # Zoetis' 10-Q of November 2026 moves the nine months of 2025: the revenue by 14 m, the cost by 25 m. The cost of the
+    # last quarter steps back, the revenue is too close to do so.
+    nine, year = ("2025-01-01", "2025-09-30"), ("2025-01-01", "2025-12-31")
+    body = {"facts": {"us-gaap": {
+        "Revenues": _tag((*nine, 7080.0, "2025-11-04", "10-Q"), (*year, 9467.0, "2026-02-12", "10-K"),
+                         (*nine, 7094.0, "2026-11-05", "10-Q")),
+        "CostOfRevenue": _tag((*nine, 1954.0, "2025-11-04", "10-Q"), (*year, 2666.0, "2026-02-12", "10-K"),
+                              (*nine, 1979.0, "2026-11-05", "10-Q"))}}}
+    last = {r["period"]: r for r in se.extract_quarterly(body)}["2025-12-31"]
+    assert (last["revenue"], last["cost_of_revenue"]) == (2373.0, 712.0)
+    assert last["gross_profit"] == pytest.approx(2387.0 - 712.0)                 # neither nothing nor 2,373 - 712
 
 
 def test_a_year_restated_twice_goes_back_to_before_both():

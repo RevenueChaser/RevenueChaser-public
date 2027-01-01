@@ -57,10 +57,12 @@ today. What this layer adds:
   own lines prove, and neither are the contracts with customers alone where the filer tags its whole revenue beside them
   (#3213, ``_more_than_contracts``).
 - **A tag a filer put on another line is not read** (#3185, ``WRONG_TAGS``), nor is a year's figure that a later report
-  copied from the year beside it (#3246, ``_drop_neighbour_years``).
+  copied from the year beside it (#3246, ``_drop_neighbour_years``), nor income taxes filed as interest paid (#3361,
+  ``TAXES_AS_INTEREST``).
 - **Total debt is never more than all the filer owes on that day** (#3187, ``_within_liabilities``): one debt under two
   tags is counted once, and a loan's size at the start or a credit line's limit makes the total unknown, never 0. The
-  lines keep their own fields.
+  lines keep their own fields. A debt at its face value may stand a little above it, where the filer's own table of the
+  years it falls due adds up to it (#3328).
 - **A year's debt that fell further than the filer can have paid down is unknown** (#3318, ``_paid_down``): the line is
   then one part of the debt.
 - **A share count filed in thousands or millions is put right** (#3000, ``_share_units``), and is then ``derived``.
@@ -212,6 +214,20 @@ WRONG_TAGS = {
     "0001132597-26-000132": ("PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",),
     "0001213900-26-057891": ("Borrowings", "LongtermBorrowings", "ShorttermBorrowings"),
 }
+# #3361: the filers that put the income taxes they paid under the interest tag, the day of the first such report, and an
+# earlier report whose interest is not right either. AvePoint's 10-K for 2021 has interest of 13,000 dollars and taxes of
+# 4,037,000 dollars; the next one gives 2021 the 4,037,000 as interest. It has no debt, and read as interest the taxes say
+# it has. Its report before that 10-K has 80,000 for nine months of the same year. Zedge's reports of 2026 do the same.
+# shortcut: a list by hand; a rule on "the interest paid equals the taxes paid" misses AvePoint, which files no taxes.
+TAXES_AS_INTEREST = {1777921: ("2022-05-16", "0001437749-21-026771"), 1667313: ("2026-03-16", None)}
+DUE = "LongTermDebtMaturitiesRepaymentsOfPrincipal"     # #3328: the tags of the years a debt falls due start with it
+# How far a debt at its face value may stand above all the filer owes, whose own figure is less the discount. Counted on
+# the SEC's frames of 2013 to 2026: 110 sheets have a ``LongTermDebt`` above the bound that their table of due years
+# adds up to. The six within 1 % are all debt (NXRT, Claros, Insmed 2019, Lumentum, RVL). Further above stand tables that
+# hold the interest to come: iRhythm 1.016, Harrow 1.02 and 1.245 (180.2 m of debt and 63.6 m of interest), Viveve 1.2.
+# shortcut: InterGroup, Sun Communities 2014 and others with a real debt above 1 % stay unknown; more when the interest
+# in such a table can be told.
+FACE_VALUE = 1.01
 # #3187: the equity that, taken from the assets, leaves what the filer owes (``_most_owed``).
 EQUITY_TAGS = ("StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest")
 # How close a sum must be to the filer's own figure to be proven by it.
@@ -642,6 +658,17 @@ def _drop_misdated_debt(facts: dict) -> dict:
             kept = [f for f in units["USD"] if f.get("start") or (f.get("end"), f.get("accn")) not in wrong]
             changed[tag] = {**gaap[tag], "units": {**units, "USD": kept}}
     return {**facts, "facts": {**facts["facts"], "us-gaap": {**gaap, **changed}}} if changed else facts
+
+
+def _drop_taxes_as_interest(facts: dict, cik: str) -> dict:
+    """``facts`` without the interest paid that is really the income taxes (``TAXES_AS_INTEREST``)."""
+    since, wrong = TAXES_AS_INTEREST.get(int(cik), (None, None))
+    paid = sec_edgar._gaap(facts).get("InterestPaidNet") if since else None
+    if not paid:
+        return facts
+    units = {unit: [f for f in found if f["filed"] < since and f["accn"] != wrong] for unit, found in paid["units"].items()}
+    gaap = {**facts["facts"]["us-gaap"], "InterestPaidNet": {**paid, "units": units}}
+    return {**facts, "facts": {**facts["facts"], "us-gaap": gaap}}
 
 
 def _drop_wrong_tags(facts: dict) -> dict:
@@ -1165,7 +1192,8 @@ class _Index:
     instant), and per ``(concept, end)`` the newest of any span ending that day. A quarter, its fiscal year and the
     balance sheet can all end on one day, so a lookup asks for its own span first (the Opus review's N5). Per
     ``(concept, start, end, unit)`` also the oldest ``(filed, accn, value)``: the first-reported value (#277 A2).
-    ``basis``: ``(accn, end, value)`` to the ``basis`` ``_in_usd`` gave the fact (#2840). ``owed``: ``_most_owed``."""
+    ``basis``: ``(accn, end, value)`` to the ``basis`` ``_in_usd`` gave the fact (#2840). ``owed``: ``_most_owed``.
+    ``da_in_reports``: what each annual report gave a D&A line (``DA_LINES``) on a span, in USD (#3344). ``due``: ``_falling_due``."""
 
     def __init__(self, facts: dict):
         self.form: dict[str, str] = {}
@@ -1174,7 +1202,10 @@ class _Index:
         self.usd_at_span: dict[tuple[str, str, str], float] = {}
         self.first_at_span: dict[tuple[str, str, str, str], tuple[str, str, float]] = {}
         self.basis: dict[tuple, str] = {}
+        self.da_in_reports: dict[tuple[str, str, str], dict[str, float]] = {}
+        da_tags = {c for line in DA_LINES for c in line}
         self.owed = _most_owed(facts)
+        self.due = _falling_due(facts)
         computed = facts.get("computed_quarters") or ()      # #3120: no filing gave these, so none is a first report
         for taxonomy in (facts.get("facts") or {}).values():
             for concept, body in (taxonomy or {}).items():
@@ -1194,6 +1225,8 @@ class _Index:
                         if isinstance(val, (int, float)) and (filed, accn) < self.first_at_span.get(
                                 span + (unit,), ("~", "~", 0.0))[:2] and (concept, accn, *span[1:], val) not in computed:
                             self.first_at_span[span + (unit,)] = (filed, accn, float(val))
+                        if concept in da_tags and unit == "USD" and f.get("form") in _ANNUAL_FORMS and isinstance(val, (int, float)):
+                            self.da_in_reports.setdefault(span, {})[accn] = float(val)
                         held = self.at_span.get(span, ("", ""))
                         # The USD copy of a converted fact (``_in_usd``) carries the same filing as its original
                         # unit, which comes first: it still gives the span its USD value (#2434).
@@ -1214,13 +1247,15 @@ class _Index:
         return max(found) if found else None
 
 
-def _first(index: _Index, concepts, unit: str, start, end, served: tuple[str, str] | None) -> dict:
+def _first(index: _Index, concepts, unit: str, start, end, served: tuple[str, str] | None, value=None) -> dict:
     """The first-reported columns of a served value (#277 A2): the oldest filing of the same span, in the tag the
-    served filing used (else the first of ``concepts`` that has the span). Empty when the facts hold no such span."""
+    served filing used (else the first of ``concepts`` that has the span). Where that filing uses two, the one that
+    gives ``value`` (Entergy, #3337). Empty when the facts hold no such span."""
     spans = [(c, start or "", str(end), unit) for c in concepts if (c, start or "", str(end), unit) in index.first_at_span]
     if not spans:
         return {}
-    own = next((s for s in spans if index.at_span.get(s[:3]) == served), spans[0])
+    used = [s for s in spans if index.at_span.get(s[:3]) == served] or spans[:1]
+    own = next((s for s in used if index.usd_at_span.get(s[:3]) == value), used[0])
     filed, accn, value = index.first_at_span[own]
     return {"first_value": value, "first_accn": accn, "first_filed": _day(filed)}
 
@@ -1276,7 +1311,7 @@ def _rows_of(facts: dict, rec: dict, period_type: str, index: _Index, counts: di
                       "period_start": _day(starts.get(field)), "period_end": _day(end), "value": float(value),
                       "unit": unit, "accn": p[1], "filed": _day(p[0]), "form": index.form.get(p[1]),
                       "derived": field in derived,
-                      **({} if no_first else _first(index, concepts, unit, starts.get(field), end, p))}
+                      **({} if no_first else _first(index, concepts, unit, starts.get(field), end, p, float(value)))}
     da = None if rec.get("depreciation_suspect") else _depreciation(out, index)
     if da:
         out["depreciation"] = da
@@ -1350,8 +1385,10 @@ def _depreciation(out: dict[str, dict], index: _Index) -> dict | None:
     dep, amort = out.get("depreciation_tangible"), out.get("amortization_intangibles")
     if dep and not amort and dep["value"] >= 0:
         end = dep["period_end"].isoformat()
-        held = [r for c in INTANGIBLE_BALANCES if (r := _tagged(index, c, end)) and r["value"]]
-        return None if held else {**dep, "field": "depreciation"}
+        held = {c: r["value"] for c in INTANGIBLE_BALANCES if (r := _tagged(index, c, end))}
+        # Without a balance that is amortized tagged as zero the other periods are asked (``_drop_narrow_quarters``).
+        ended = held.keys() - {"Goodwill", "IndefiniteLivedIntangibleAssetsExcludingGoodwill"}
+        return None if any(held.values()) else {**dep, "field": "depreciation", "alone": not ended}
     if (not dep or not amort or dep["value"] < 0 or amort["value"] < 0
             or (dep["period_start"], dep["period_end"]) != (amort["period_start"], amort["period_end"])):
         return None
@@ -1370,13 +1407,17 @@ DA_LINES = (("DepreciationDepletionAndAmortization",), ("DepreciationAmortizatio
 DA_TOLERANCE = 0.02
 
 
-def _da_on_span(index: _Index, concepts: tuple[str, ...], start: str, end: str) -> tuple[float, tuple[str, str]] | None:
-    """A D&A line an annual report tags on ``start``-``end``: ``(value, newest (filed, accn))``, a two-tag line only
-    when both are tagged on that span and neither is negative (never a sum the filer did not tag); None otherwise."""
+def _da_on_span(index: _Index, concepts: tuple[str, ...], start: str,
+                end: str) -> tuple[float, tuple[str, str], set[float]] | None:
+    """A D&A line an annual report tags on ``start``-``end``: ``(value, newest (filed, accn), every value an annual
+    report gave it)``, a two-tag line only when both are tagged on that span and neither is negative (never a sum the
+    filer did not tag); None otherwise."""
     parts = [(index.usd_at_span.get((c, start, end)), index.at_span.get((c, start, end))) for c in concepts]
     if any(v is None or p is None or v < 0 or index.form.get(p[1]) not in _ANNUAL_FORMS for v, p in parts):
         return None
-    return sum(v for v, _ in parts), max(p for _, p in parts)
+    value, given = sum(v for v, _ in parts), [index.da_in_reports.get((c, start, end), {}) for c in concepts]
+    return value, max(p for _, p in parts), {value} | {
+        sum(g[accn] for g in given) for accn in given[0] if all(g.get(accn, -1) >= 0 for g in given)}
 
 
 def _widen_year_da(rows: list[dict], index: _Index) -> None:
@@ -1384,6 +1425,11 @@ def _widen_year_da(rows: list[dict], index: _Index) -> None:
     than ``DA_TOLERANCE`` above it takes the wider line its annual report tags on the year's own span, when that line
     is within ``DA_TOLERANCE`` of the four quarters. Never lower (the line must be larger), never without four
     quarters, never a line the quarters do not add up to (LFUS: wide quarters, no such line on the 10-K, untouched).
+    The line is held against the quarters in every value an annual report gave it, and served in its newest: a last
+    quarter nobody files is the year less nine months as they stood before a restatement, so Salesforce's four of the
+    year to January 2018 add up to the 752.6 m of the first report and not to the 784 m of the next (#3344). The
+    quarters count as they were first reported too (Better Home & Finance 2025). Where an older value of the year's own
+    line fits the quarters, that line was restated and is theirs: another line must then fit as it stands today.
     shortcut: "the quarters use that line" is read as "the four quarters add up to it", not by each quarter's tag;
     one year in the research differs (XAIR, lifted 3.1 -> 3.25 m against quarters of 3.2 m)."""
     quarters = [r for r in rows if r["field"] == "depreciation" and r["period_type"] == QUARTERLY]
@@ -1391,22 +1437,73 @@ def _widen_year_da(rows: list[dict], index: _Index) -> None:
         start, end = year.get("period_start"), year.get("period_end")
         if start is None or end is None:
             continue
-        held = {q["period_end"]: q["value"] for q in quarters if start < q["period_end"] <= end}
-        total = sum(held.values())
+        held = {q["period_end"]: q for q in quarters if start < q["period_end"] <= end}
+        total = sum(q["value"] for q in held.values())
         if len(held) != 4 or total <= 0 or total <= year["value"] * (1 + DA_TOLERANCE):
             continue
+        first_total = sum(q["value"] if q.get("first_value") is None else q["first_value"] for q in held.values())
+
+        def off(value: float) -> float:
+            return min(abs(value / t - 1) for t in (total, first_total) if t > 0)
+        lines = [(c, *hit) for c in DA_LINES if (hit := _da_on_span(index, c, start.isoformat(), end.isoformat()))]
+        own = any(value == year["value"] and min(map(off, given)) <= DA_TOLERANCE for _, value, _, given in lines)
         # Only a line filed with the served year or later: a restated year is never lifted back to an older 10-K's
         # line (Fable review of PR 2232, F4).
-        wider = [(c, *hit) for c in DA_LINES if (hit := _da_on_span(index, c, start.isoformat(), end.isoformat()))
-                 and hit[0] > year["value"] and abs(hit[0] / total - 1) <= DA_TOLERANCE
-                 and (year.get("filed") is None or _day(hit[1][0]) >= year["filed"])]
+        wider = [hit for hit in lines
+                 if hit[1] > year["value"] and min(map(off, [hit[1]] if own else hit[3])) <= DA_TOLERANCE
+                 and (year.get("filed") is None or _day(hit[2][0]) >= year["filed"])]
         if not wider:
             continue
-        concepts, value, p = min(wider, key=lambda w: abs(w[1] / total - 1))
+        # A line that fits as it stands today goes before one that fits only as an older report gave it.
+        concepts, value, p, _ = min(wider, key=lambda w: now if (now := abs(w[1] / total - 1)) <= DA_TOLERANCE
+                                    else 1 + min(map(off, w[3])))
         first = {"first_value": None, "first_accn": None, "first_filed": None}
         if len(concepts) == 1:
             first.update(_first(index, concepts, "USD", start.isoformat(), end.isoformat(), p))
         year.update(value=value, accn=p[1], filed=_day(p[0]), form=index.form.get(p[1]), derived=False, **first)
+
+
+def _drop_narrow_quarters(rows: list[dict], index: _Index) -> list[dict]:
+    """``rows`` without a quarter's ``depreciation`` that is the ``Depreciation`` line alone (``_depreciation``) at a
+    company whose other periods show that this line leaves something out (#3339): unknown is right there. IDACORP names
+    its whole D&A for six months only, and with the first quarter's report missing April to June 2026 was served as
+    66.3 m of depreciation beside quarters that hold the amortization too.
+
+    The witnesses are its year, the year before, the quarters beside it and the one a year ago, where they file both
+    lines; another quarter of ``Depreciation`` alone is none. A quarter whose intangible assets are tagged as zero is not
+    asked: the amortization has ended. One of them within ``DA_TOLERANCE`` of that line keeps the quarter, and so does
+    having no witness: a company without a wider line keeps ``Depreciation`` (#271). So does its own year to date where one
+    report gives both lines and the wider one is no larger (Seadrill, June 2023); a line restated by a later report proves
+    nothing beside the other one of before (Lucky Strike, December 2020). A wider line of just a thousand times the other one is the same figure in a wrong
+    unit (InspireMD's years: 476 m of dollars beside 476,000)."""
+    alone = [r for r in rows if r.pop("alone", False) and r["period_type"] == QUARTERLY]
+    if not alone:
+        return rows
+    narrow = {(r["period_type"], r["period_end"]): r["value"] for r in rows if r["field"] == "depreciation_tangible"}
+    mine = {id(q) for q in alone}
+    def alike(wide: float, line: float) -> bool:
+        return wide <= line * (1 + DA_TOLERANCE) or abs(wide - 1000 * line) <= DA_TOLERANCE * 1000 * line
+    witnesses = [(r, alike(r["value"], narrow[key])) for r in rows
+                 if r["field"] == "depreciation" and id(r) not in mine and (key := (r["period_type"], r["period_end"])) in narrow]
+    low, high = sec_edgar._QUARTER_DAYS
+
+    def told(r: dict, quarter: dict) -> bool:
+        days = (quarter["period_end"] - r["period_end"]).days
+        if r["period_type"] == ANNUAL:
+            return -300 < days <= 380
+        return low <= abs(days) <= high or 350 <= days <= 380
+
+    def to_date(quarter: dict) -> bool:
+        end = quarter["period_end"].isoformat()
+        lines = [k for k in index.usd_at_span if (k[0], k[2]) == ("Depreciation", end)]
+        return any(alike(index.usd_at_span[wide], index.usd_at_span[k]) for k in lines for line in DA_LINES[:3]
+                   if (wide := (*line, *k[1:])) in index.usd_at_span and index.at_span[wide] == index.at_span[k])
+    out = set()
+    for q in alone:
+        near = [same for r, same in witnesses if told(r, q)]
+        if near and not any(near) and not to_date(q):
+            out.add(id(q))
+    return [r for r in rows if id(r) not in out]
 
 
 def _drop_property_income(rows: list[dict], index: _Index) -> list[dict]:
@@ -1604,15 +1701,32 @@ def _most_owed(facts: dict) -> dict[str, float]:
     return owed
 
 
+def _falling_due(facts: dict) -> dict[str, list[float]]:
+    """Per balance day the sum of each report's table of the years its debt falls due (#3328)."""
+    sums: dict[tuple[str, str], float] = {}
+    for tag, body in ((facts.get("facts") or {}).get("us-gaap") or {}).items():
+        if tag.startswith(DUE):
+            facts_of = (body.get("units") or {}).get("USD") or []
+            for end, accn, value in {(f.get("end"), f.get("accn"), f.get("val")) for f in facts_of}:
+                if end and value:
+                    sums[(end, accn)] = sums.get((end, accn), 0) + value
+    due: dict[str, list[float]] = {}
+    for (end, _), total in sums.items():
+        due.setdefault(end, []).append(total)
+    return due
+
+
 def _within_liabilities(terms: list[dict], index: _Index) -> list[dict]:
     """``terms``, unless their sum is more than everything the filer owes that day (#3187).
 
     One debt under two tags is counted once. A line goes that is the sum of the others, or that repeats one of them
     within ``NEARLY``, because one of the two is often the face value; the long-term line stays. NEOGEN's 774.2 m of loans stand under the current debt
-    too, as 780 m. Every other total that is too large is unknown: the limit of a credit line (RCT), the 1 bn a lender
-    may lend Invivyd, or a real debt tagged at its face value (InterGroup, Focus Universal). No smaller line takes its
-    place: it was the debt in some of these sheets and a small part of it in others, and neither the notes' discount
-    nor a second tag of one amount tells the two apart (they answer 5 and 11 of 236 sheets, 3 of the 5 wrongly).
+    too, as 780 m. A total the filer's table of due years adds up to is a debt at its face value and stays (#3328, up to
+    ``FACE_VALUE``: NXRT 2025). Every other total that is too large is unknown: the limit of a credit line (RCT), the
+    1 bn a lender may lend Invivyd, payments with their interest (Focus Universal, Harrow), or a real debt further above
+    the bound (InterGroup). No smaller line takes its place: it was the debt in some of these sheets and a small part of
+    it in others, and neither the notes' discount nor a second tag of one amount tells the two apart (they answer 5 and
+    11 of 236 sheets, 3 of the 5 wrongly).
     Counted on every listed filer, 29 Dec 2026: of 169,462 totals 61 are smaller, 350 unknown."""
     def total(lines: list[dict]) -> float:
         return sum(r["value"] for r in lines)
@@ -1620,12 +1734,15 @@ def _within_liabilities(terms: list[dict], index: _Index) -> list[dict]:
     def repeats(line: dict, kept: list[dict]) -> bool:
         return _closes(line["value"], total(kept)) or any(abs(line["value"] - r["value"]) <= NEARLY * r["value"] for r in kept)
 
-    most = index.owed.get(max(r["period_end"] for r in terms).isoformat(), 0) * (1 + CLOSES) if terms else 0
+    day = max(r["period_end"] for r in terms).isoformat() if terms else ""
+    most = index.owed.get(day, 0) * (1 + CLOSES)
     if not most or total(terms) <= most:
         return terms
     subsets = ([terms[0], *others] for n in range(len(terms)) for others in itertools.combinations(terms[1:], n))
-    return max((kept for kept in subsets if total(kept) <= most and all(repeats(r, kept) for r in terms if r not in kept)),
-               key=total, default=[])
+    whole = [kept for kept in subsets if all(repeats(r, kept) for r in terms if r not in kept)]
+    at_face = [kept for kept in whole if total(kept) <= FACE_VALUE * most
+               and any(_closes(total(kept), due) for due in index.due.get(day, ()))]
+    return max([kept for kept in whole if total(kept) <= most] or at_face, key=total, default=[])
 
 
 def _with_parts_left_out(terms: list[dict], index: _Index) -> list[dict]:
@@ -2013,7 +2130,7 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None, sic: str | None = N
     accession; ``share_units``, share counts whose unit was put right.
     """
     counts: dict[str, int] = {}
-    facts = _drop_neighbour_years(_drop_wrong_tags(facts))
+    facts = _drop_neighbour_years(_drop_taxes_as_interest(_drop_wrong_tags(facts), cik))
     # Both read from the filer's own facts, before ``as_gaap`` keeps only the mapped concepts (the 16 Nov review:
     # 60 IFRS filers got ``is_us`` NULL off the forms of 17 concepts). ``us_gaap`` False: the statements are read
     # from ifrs-full (no us-gaap facts, or a mover), so the board does not infer debt from absent tags (#737, #946).
@@ -2050,6 +2167,7 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None, sic: str | None = N
         elif r["field"] == "total_debt" and own["fallback"] and not (r["fallback"] or r["withheld"]) and r["value"] > own["value"]:
             own.update(r)               # as ``_year_end_debt`` does with a yearly sheet of the same day (KalVista 2025)
     _widen_year_da(rows, index)
+    rows = _drop_narrow_quarters(rows, index)
     in_usd = not ifrs and reporting_currency(as_filed) is None
     rows = _year_end_debt(rows, index.owed, as_filed if in_usd else None)
     rows += _ytd_rows(quarterly, index, counts)
