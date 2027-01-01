@@ -2204,10 +2204,15 @@ liabilities, or its assets less its equity, the largest any report gives) counts
 (NEOGEN), and is unknown, never 0, in every other case (#3187: the limit of a credit line under a debt tag); the lines keep
 their own fields. A year's figures that a later annual report copied from the year beside it are left out, so the earlier report
 serves that year again (#3246). Before any of this a quarter that a filer tagged with another period's flow or the wrong sign is
-replaced by the difference of its cumulative figures, or left out (#3120), and `Revenues` gives way to the whole revenue
-where the filer's figures show it is only a side line of it (#2992), and `Revenues` in place of the revenue from
+replaced by the difference of its cumulative figures, or left out (#3120; with the whole table of a report that dates
+three such quarters a year off, #3248: the newest figure of another report under any tag of the field takes the place), and `Revenues` gives way to the whole revenue
+where the filer's figures show it is only a side line of it (#2992; before 2018 the whole stands under a sales tag,
+#3392), and `Revenues` in place of the revenue from
 contracts with customers from the first fiscal year in which it stands beside every one of those, a bank's gross interest income
-excepted (#3213). A bank's revenue is its net interest income plus its noninterest income, both from one report, and its own
+excepted (#3213). A quarter that a later report gives anew under another tag is served from there where that figure alone
+makes the four quarters the year (#3300). A 10-Q that the SEC's figures stamp as a year gives its quarter, a balance of
+a day after an annual report's year is not served, and a whole balance sheet with such a day gets the year's end (#3398).
+A bank's revenue is its net interest income plus its noninterest income, both from one report, and its own
 total where that says the same; a small tag or a total that still holds the interest it pays is not served, and a bank
 has no gross profit (`bank_revenue.py`, #3222; it reverses option B of #54). A bank is a company with an SIC code of
 6000 to 6199, or with deposits of at least a tenth of its balance sheet (Goldman Sachs). The tags of

@@ -605,3 +605,42 @@ def test_a_year_that_moved_with_the_old_quarters_does_not_speak_for_a_later_corr
         rows.append(_f(NINE_MONTHS, sum(quarters), filed[2], form, "Q3"))
     later = _f(ENDS[0], -8.007, "2028-04-01", "10-K", "FY")
     assert _served("ebit", OperatingIncomeLoss=[*rows, later]) == [-4.624, -0.836, -1.026, -0.992]
+
+
+def test_a_10ks_quarter_a_day_off_is_the_same_quarter_where_the_year_says_so():
+    """Twin Disc's 10-K of September 2026 gives December 2025 14.909 m from 28 September on, its 10-Q 22.371 m from 27."""
+    spans = [("2025-07-01", "2025-09-26"), ("2025-09-27", "2025-12-26"), ("2025-12-27", "2026-03-27")]
+    rows = [_f(span, value, day, fp=f"Q{i}") for i, (span, value, day) in enumerate(zip(
+        spans, (-0.518, 22.371, 3.325), ("2025-11-05", "2026-02-04", "2026-05-06")), 1)]
+    rows += [_f(("2025-07-01", "2026-03-27"), 25.178, "2026-05-06", fp="Q3"),
+             *(_f(span, value, "2026-09-04", "10-K", "FY") for span, value in (
+                 (("2025-07-01", "2026-06-30"), 27.077), (("2026-03-28", "2026-06-30"), 9.36)))]
+    a_day_off = _f(("2025-09-28", "2025-12-26"), 14.909, "2026-09-04", "10-K", "FY")
+    assert _served("ebit", OperatingIncomeLoss=[*rows, a_day_off]) == [-0.518, 14.909, 3.325, 9.36]
+    # Invented: a figure that does not make the year is another span's.
+    a_day_off["val"] = 18.0 * M
+    assert _served("ebit", OperatingIncomeLoss=[*rows, a_day_off])[1] == 22.371
+
+
+def test_a_gross_profit_above_the_revenue_is_the_larger_group_its_own_report_has():
+    """DuPont, June 2018: 6,271 m of the group before the split, beside the 5,857 m of today's."""
+    june = ("2018-04-01", "2018-06-30")
+    revenue = [_f(june, 24245.0, "2019-02-11", "10-K", "FY"), _f(june, 5857.0, "2019-08-06", fp="Q2")]
+    gross = [_f(june, 6271.0, "2019-02-11", "10-K", "FY")]
+    assert _served("gross_profit", SalesRevenueNet=[_f(june, 24245.0, "2018-08-03", fp="Q2")], Revenues=revenue,
+                   GrossProfit=gross) == [None]
+    # Invented: a cost above the revenue says that the revenue is one line of the sales, not the gross profit too much.
+    cost = [_f(june, 17974.0, "2019-08-06", fp="Q2")]
+    assert _served("gross_profit", Revenues=revenue, GrossProfit=gross, CostOfRevenue=cost) == [6271.0]
+
+
+def test_the_gross_profit_of_the_older_larger_group_gives_way_to_the_difference_of_the_newer_report():
+    """Honeywell, September 2025: the 10-K's 3,233 m belongs to its revenue of 9,437 m; the 10-Q a year later restates
+    the quarter without the business spun off, 4,929 m less a cost of 3,155 m. Without that cost nothing is served."""
+    quarter = ("2025-07-01", "2025-09-30")
+    tags = {REV: [_f(quarter, 10408.0, "2025-10-23", fp="Q3"), _f(quarter, 9437.0, "2026-02-17", "10-K", "FY"),
+                  _f(quarter, 4929.0, "2026-10-22", fp="Q3")],
+            "GrossProfit": [_f(quarter, 3233.0, "2026-02-17", "10-K", "FY")]}
+    cost = [_f(quarter, 6861.0, "2025-10-23", fp="Q3"), _f(quarter, 3155.0, "2026-10-22", fp="Q3")]
+    assert _served("gross_profit", **tags, CostOfGoodsAndServicesSold=cost) == [1774.0]
+    assert _served("gross_profit", **tags) == [None]

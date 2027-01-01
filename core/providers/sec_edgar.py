@@ -626,7 +626,16 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 # 25: a tax, a cash flow or a profit whose sign the statement itself proves wrong is served with the right one
 #    (``turned_lines.py``, #3354; Crown Castle's tax, GoodRx 2021), and a year older than a corrected quarter goes with
 #    the quarters of before (Onto Innovation, June and December 2018).
-EXTRACT_VERSION = 25
+# 26: old years whose ``Revenues`` are only a side line get the revenue (#3392; Hasbro 2015: 4,447.5 m, not 1,971.9 m),
+#    and a report whose table of quarters stands a year off loses the whole table (#3248; Chesapeake Utilities 2020).
+#    A 10-K's quarter that begins up to three days off the 10-Q's is the same one where only it makes the year, and a
+#    gross profit of the larger group leaves the smaller one's revenue (#3300; Twin Disc December 2025, Honeywell
+#    September 2025).
+# 27: a quarter that a later report gives anew under another tag, where that figure makes the four quarters the year
+#    (#3300; Kinetik March 2024: 11.55 m, not 233.559 m).
+# 28: a balance is a year's only where its report's own year ends (#3398; BXP's June 2026 was a year, and its quarter
+#    had no balance), and a balance sheet with a wrong day gets the right one (HeartSciences, 30 April 2026).
+EXTRACT_VERSION = 28
 
 
 _CIK_MAP_CACHE: list[dict] = []          # one slot; get_fundamentals asks per ticker, on a thread pool
@@ -1364,6 +1373,17 @@ def _flow_quarters(units: list[dict], moved=(), found: set[tuple[str, str]] | No
         states.setdefault(span, []).extend(
             state for state in known if any(_equal(state[1], val * scale) for val in given for scale in (1, 1e3)))
     quarters = {k: v for k, v in latest.items() if _months_of(v[2]) == 3}
+    # A 10-K may date a quarter's first day up to three days off the 10-Q's. It is the same quarter where only its
+    # figure makes the four quarters the year (Twin Disc, December 2025: 14.909 m from 28 September, not 22.371 m).
+    fits = lambda row, year: abs(sum(row) - year) <= _FOUR_QUARTERS_TOL * abs(year)
+    for span in noted.keys() - said.keys():
+        note = max(noted[span], key=lambda note: note[0][1:])
+        for twin in [k for k in said if k[1] == span[1] and abs(_span_days(k[0], span[0]) or 0) <= 3]:
+            if any(_months_of(_span_days(*year)) == 12 and twin in row
+                   and fits([note[1] if k == twin else quarters[k][1] for k in row], latest[year][1])
+                   and not fits([quarters[k][1] for k in row], latest[year][1])
+                   for year in cumulative for row in _adjoining(year, 4, quarters)):
+                noted.setdefault(twin, []).append(note)
     corrected = _corrections(quarters, {k: sorted(v, key=lambda note: note[0][1:]) for k, v in noted.items()}, cumulative,
                              latest, {k: len(said.get(k, {}).get(quarters[k][1], ())) > 1 for k in noted},
                              amended, longer)
@@ -1590,7 +1610,7 @@ def _quarterly_facts(facts: dict, concepts: list[str], unit: str,
         if non_usd is not None and unit == "USD" and not units:
             non_usd.update(set(tagged) - {unit})      # #46: the same rule as the annual path
         by_end: dict[str, tuple[str, float, str, str]] = {}
-        flow = []
+        flow, stamped = [], set()
         for f in units:
             if unit == "USD" and f.get("start"):
                 flow.append(f)
@@ -1609,18 +1629,22 @@ def _quarterly_facts(facts: dict, concepts: list[str], unit: str,
                         continue
                 except ValueError:
                     pass
+            if not f.get("restamped"):
+                stamped.add(end)
             filed = f.get("filed") or ""
             cur = by_end.get(end)
             if cur is None or filed > cur[0]:
                 by_end[end] = (filed, val, f.get("accn") or "", start)
-        out = {e: _Fact(v, e, {"filed": fl, "accn": ac, "start": st or None, "derived": False, "ytd": None})
+        out = {e: _Fact(v, e, {"filed": fl, "accn": ac, "start": st or None, "derived": False, "ytd": None,
+                               **({} if e in stamped else {"v1": False})})
                for e, (fl, v, ac, st) in by_end.items()}
         out.update(_flow_quarters(flow, facts.get("moved_reports", ()),
                                   never_negative=any(concept in CONCEPTS[f][0] for f in _NON_NEGATIVE_FLOWS)))
         return out
 
     # The series is picked on the periods the pre-#158 extraction counted (``v1``: a reported fp Q1-Q4
-    # quarter), never on derived ones, so a filer with two tags keeps the tag it had and v2 only ADDS
+    # quarter), never on derived ones or on those of a 10-Q stamped as a year (``restamped``, #3398), so a filer with
+    # two tags keeps the tag it had and v2 only ADDS
     # quarters. A field with no reported quarter at all (a cash flow filed as YTD only) is ranked on
     # everything it has.
     def _core(series, only_reported):
@@ -2494,8 +2518,11 @@ def _keep_one_group(facts: dict, series: dict[str, dict[str, float]], infos: dic
     - **Left out:** a gross profit beside a revenue that a later report corrected without it. Jacobs' 10-K of 2024
       restates December 2022 without the business it spun off, 2,549 m for 3,799 m, and the 815 m of the larger group
       would show a margin of 32 % for 21 %. Where that report gives a gross profit it is served (CBIZ, March 2012), and
-      one whose own report has the served revenue stays (Nocera, September 2019). A last quarter that is the recast year
-      less such quarters is left out too (Jacobs, September 2023), and the year to date of the later ones."""
+      one whose own report has the served revenue stays (Nocera, September 2019). So is one whose own
+      report has another revenue, where the served one is a later report's or smaller than it (Honeywell's 3,233 m of
+      September 2025 beside today's 4,929 m, #3300), unless the cost says that this revenue is itself one line of the
+      sales. A report with the served revenue and the served cost then gives the difference. A last quarter that is the
+      recast year less such quarters is left out too (Jacobs, September 2023), and the year to date of those after."""
     values, revenues, about, grosses = (series["gross_profit"], series["revenue"], infos["revenue"], infos["gross_profit"])
 
     def another(period: str, reports: set[str]) -> bool | None:
@@ -2524,6 +2551,10 @@ def _keep_one_group(facts: dict, series: dict[str, dict[str, float]], infos: dic
         elif (_corrected_alone(revenue, info) and another(period, {info["accn"]}) is not False
               and abs(revenues[period] - revenue["uncorrected"]) > _SAME_MARGIN_TOL * abs(revenues[period])):
             out.add(period)
+        elif ((values[period] > revenues[period] * (1 + _SAME_MARGIN_TOL) or info["filed"] < revenue.get("filed", ""))
+              and revenues[period] > 0 and another(period, {info["accn"]}) and not revenue.get("derived")
+              and (series["cost_of_revenue"].get(period) or 0) <= revenues[period]):
+            out.add(period)
     for end, info in list(grosses.items()):
         year = info["ytd"] or {}
         if year.get("months") != 12:
@@ -2549,7 +2580,9 @@ def _keep_one_group(facts: dict, series: dict[str, dict[str, float]], infos: dic
         filed, accn = info["was_from"] or (info["filed"], info["accn"])
         values[period], grosses[period] = info["uncorrected"], {**info, "filed": filed, "accn": accn, "uncorrected": None}
     for period in out:
-        theirs = their_own(period, (about.get(period) or {}).get("by") or set()) if revenues.get(period) else None
+        theirs = their_own(period, (about.get(period) or {}).get("by") or {
+            f["accn"] for f in _flow_facts(facts, "revenue", period, 3) if f["val"] == revenues[period]
+            }) if revenues.get(period) else None
         if theirs:
             values[period] = to_float(theirs["val"])
             grosses[period] = {**grosses[period], "filed": theirs["filed"], "accn": theirs["accn"], "ytd": None,
@@ -2560,7 +2593,13 @@ def _keep_one_group(facts: dict, series: dict[str, dict[str, float]], infos: dic
         year = info["ytd"] or {}
         if year.get("months", 12) < 12 and any(year["start"] < p <= period for p in out):
             grosses[period] = {**info, "ytd": None}
-    return {period for period in out if period not in values}
+
+    def of_one_report(period: str) -> bool:
+        """Whether one report gives the served revenue and the served cost: their difference is that group's."""
+        return bool(set.intersection(*({f["accn"] for f in _flow_facts(facts, field, period, 3)
+                                        if f["val"] == series[field].get(period)}
+                                       for field in ("revenue", "cost_of_revenue"))))
+    return {period for period in out if period not in values and not of_one_report(period)}
 
 
 def _is_us_filer(facts: dict) -> bool | None:
