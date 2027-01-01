@@ -127,6 +127,10 @@ def _price(chain: list[dict], center: float, width: float, spot: float) -> dict:
     }
 
 
+#: The signal as the page writes it (#3150); looked up at render time, because a stored day holds the code word.
+SIGNAL_LABELS = {"PIN": "Pin", "BEARISH_BREAKOUT": "Bearish breakout", "BULLISH_ACCEL": "Bullish acceleration"}
+
+
 def signal_recommendation(snapshot: dict, center: float | None) -> dict:
     """Live stance: HOLD PIN inside the consolidation band, else directional breakout.
 
@@ -188,10 +192,11 @@ def build_iron_butterfly(snapshot: dict) -> dict | None:
     if spot is None or not chain or pin is None:
         return None
 
-    strikes = {r["strike"] for r in chain if r.get("strike") is not None}
+    calls, puts = ({r["strike"] for r in chain if r.get("type") == side and r.get("strike") is not None} for side in "CP")
+    strikes = calls & puts or calls | puts        # the centre sells both sides, so a strike with both comes first (#3402)
     # The pin is often not a chain strike (equilibrium fallback, spot rounded to 5): centre on the strike nearest the
     # pin, not spot (M3 5-C, 12.1-F3).
-    center = pin if pin in strikes else min(strikes, key=lambda s: abs(s - pin))
+    center = min(strikes, key=lambda s: (abs(s - pin), s))
     w = wing_width(em.get("points"))
     if w is None:
         w = IB_CANDIDATE_WINGS[1] if IB_CANDIDATE_WINGS else 50.0

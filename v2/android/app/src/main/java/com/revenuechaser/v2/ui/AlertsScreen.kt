@@ -35,12 +35,15 @@ import com.revenuechaser.v2.alerts.AlertLine
 import com.revenuechaser.v2.alerts.AlertMessage
 import com.revenuechaser.v2.alerts.BoardAlert
 import com.revenuechaser.v2.alerts.Kept
+import com.revenuechaser.v2.alerts.MuteFor
 import com.revenuechaser.v2.alerts.PriceAlert
 import com.revenuechaser.v2.alerts.Tone
 import com.revenuechaser.v2.alerts.atLastRun
 import com.revenuechaser.v2.alerts.distance
 import com.revenuechaser.v2.alerts.fires
 import com.revenuechaser.v2.alerts.money
+import com.revenuechaser.v2.alerts.muteChoices
+import com.revenuechaser.v2.alerts.muteWords
 import com.revenuechaser.v2.alerts.phoneLine
 import com.revenuechaser.v2.alerts.pointsFrom
 import com.revenuechaser.v2.alerts.priceFrom
@@ -97,6 +100,13 @@ fun AlertsScreen(
     /** True while Android stops the app whenever it is closed. */
     restricted: Boolean = false,
     onRestricted: () -> Unit = {},
+    /** True while only the price alerts are turned off in Android's settings. */
+    priceOff: Boolean = false,
+    onPriceOff: () -> Unit = {},
+    /** When the sound of price alerts comes back; null while it is on. */
+    mutedUntil: Long? = null,
+    /** Null turns the sound on. */
+    onMute: (MuteFor?) -> Unit = {},
 ) {
     val c = LocalRc.current
     var watchFor by remember { mutableStateOf<String?>(null) }
@@ -105,11 +115,14 @@ fun AlertsScreen(
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Spacer(Modifier.height(0.dp)) }
         if (!canShow) item { RcNotice("Notifications are off for this app, so no message can reach you.", "Turn on", onNotifications) }
+        else if (priceOff) item { RcNotice("Price alerts are turned off in Android's settings, so none reaches you. Board alerts still come.", "Open settings", onPriceOff) }
         else if (restricted) item { RcNotice("Android stops this app when it is closed, so no message can reach you then. Allow background activity under Battery usage.", "Open settings", onRestricted) }
         else if (saving) item { RcNotice("Android's battery saving can hold a message back for 15 minutes or more. Allow this app to run in the background.", "Allow", onBattery) }
         view.note?.let { item { RcBanner(it, c.neg, c.negSoft) } }
         view.keptWhy?.let { item { RcBanner("The alerts could not be read ($it). Press Refresh to try again.", c.neg, c.negSoft) } }
         item { NewAlert(ui, names, view.busy, asks) }
+        // Before the alerts are read: it is a setting of this phone, and works without the door.
+        if (canShow && !priceOff) item { MutePanel(mutedUntil, view.watch?.let { (it.close * 1000).toLong() }, nowMs, onMute) }
         if (kept == null) {
             if (view.keptWhy == null) item { CoPanel { RcSkeletonRows(listOf(1f, 1.4f, 1f), rows = 4) } }
             return@LazyColumn
@@ -155,6 +168,21 @@ fun AlertsScreen(
 private fun Said(line: AlertLine) {
     val c = LocalRc.current
     Text(line.text, color = when (line.tone) { Tone.Pos -> c.pos; Tone.Amber -> c.amber; Tone.Neutral -> c.muted }, fontSize = 12.5.sp, lineHeight = 17.sp)
+}
+
+/** For how long price alerts come without a sound; "More…" under a notification leads here. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MutePanel(mutedUntil: Long?, closeMs: Long?, nowMs: Long, onMute: (MuteFor?) -> Unit) = CoPanel {
+    if (mutedUntil != null) {
+        Text("${muteWords(mutedUntil, nowMs)}. Price alerts come silently.", color = LocalRc.current.amber, fontSize = 12.5.sp, lineHeight = 17.sp)
+        RcButton("Unmute", { onMute(null) }, Modifier.semantics { contentDescription = "Unmute price alerts" })
+    } else {
+        CoQuiet("Mute price alerts")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            muteChoices(closeMs, nowMs).forEach { m -> RcButton(m.words, { onMute(m) }, Modifier.semantics { contentDescription = "Mute price alerts: ${m.words}" }) }
+        }
+    }
 }
 
 /** The ticker box with its suggestions, for both kinds of alert. */
@@ -246,19 +274,26 @@ private fun idOf(id: String) = JsonObject(mapOf("id" to JsonPrimitive(id)))
 private fun Remove(a: PriceAlert, busy: Boolean, asks: AlertsAsks) =
     RcButton("Delete", { asks.press("delete", idOf(a.id)) {} }, Modifier.semantics { contentDescription = "Delete ${a.ticker} ${fires(a.above)} ${money(a.price)}" }, enabled = !busy)
 
+/** Two texts at the ends of one line; the left one takes what the right one leaves. */
+@Composable
+private fun Ends(left: @Composable (Modifier) -> Unit, right: @Composable () -> Unit) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    left(Modifier.weight(1f))
+    right()
+}
+
 @Composable
 private fun Armed(a: PriceAlert, view: AlertsView, nowMs: Long, onList: Boolean, asks: AlertsAsks, onWatch: () -> Unit) = CoPanel {
     val c = LocalRc.current
     val quote = view.watch?.quotes?.get(a.ticker)
+    // Line by line, so a long figure takes the room its own line has left and never the ticker's: "NVD/A" (31 Dec 2026).
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         RcSymbolTile(a.ticker, onList = onList, onOpen = onWatch)
-        Column(Modifier.weight(1f)) {
-            Text(a.ticker, color = c.bright, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            Text("${fires(a.above)} ${money(a.price)}", color = c.fg, fontSize = 12.5.sp, style = Tabular)
-        }
-        Column(horizontalAlignment = Alignment.End) {
-            Text(quote?.let { money(it.last) } ?: DASH, color = c.fg, fontSize = 12.5.sp, style = Tabular)
-            quote?.let { CoQuiet(listOfNotNull(distance(a, it.last), "last quote ${stamp((it.ts * 1000).toLong(), nowMs)}").joinToString(" · ")) }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Ends({ Text(a.ticker, color = c.bright, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, style = Tabular, modifier = it) }) {
+                Text(quote?.let { priceText(it.last, "$", null) } ?: DASH, color = c.fg, fontSize = 13.sp, style = Tabular, maxLines = 1)
+            }
+            Ends({ Text("${fires(a.above)} $${money(a.price)}", color = c.fg, fontSize = 12.5.sp, style = Tabular, modifier = it) }) { CoQuiet(distance(a, quote?.last).orEmpty()) }
+            quote?.let { CoQuiet("last quote ${stamp((it.ts * 1000).toLong(), nowMs)}") }
         }
         Remove(a, view.busy, asks)
     }

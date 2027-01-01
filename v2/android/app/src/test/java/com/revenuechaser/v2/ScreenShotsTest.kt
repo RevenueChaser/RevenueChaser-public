@@ -25,6 +25,7 @@ import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.foundation.background
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
@@ -102,6 +103,7 @@ import com.revenuechaser.v2.ui.LeapsUiState
 import com.revenuechaser.v2.ui.LiveScreen
 import com.revenuechaser.v2.ui.NewsNames
 import com.revenuechaser.v2.ui.RotAnswer
+import com.revenuechaser.v2.ui.RotHeatAnswer
 import com.revenuechaser.v2.ui.RotFundSheet
 import com.revenuechaser.v2.ui.RotOpened
 import com.revenuechaser.v2.ui.RotPlace
@@ -186,6 +188,7 @@ import com.revenuechaser.v2.ui.parseScreener
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import com.revenuechaser.v2.repo.JobEnd
 import com.revenuechaser.v2.repo.Applied
@@ -217,6 +220,11 @@ import com.revenuechaser.v2.ui.JobSaid
 import com.revenuechaser.v2.ui.JobStrip
 import com.revenuechaser.v2.ui.RcStatusLine
 import com.revenuechaser.v2.ui.RcBottomBar
+import com.revenuechaser.v2.alerts.AlertQuote
+import com.revenuechaser.v2.alerts.PriceAlert
+import com.revenuechaser.v2.ui.RcTopBar
+import com.revenuechaser.v2.ui.RcScreenToolbar
+import com.revenuechaser.v2.ui.ViewsUi
 import com.revenuechaser.v2.ui.AlertsScreen
 import com.revenuechaser.v2.ui.AlertsAsks
 import com.revenuechaser.v2.ui.AlertsUiState
@@ -259,6 +267,9 @@ class ScreenShotsTest {
     private val board = parseScreener(body, now)!!
     private val head = parsePart(fixture("fund-head.json"))
     private val countries = parsePart(fixture("fund-countries.json"))
+
+    /** The owner's phone writes at 1.15 (measured on a photo of it, 31 Dec 2026): at 1.0 no picture showed what is seen there. */
+    @Before fun phoneLetters() = RuntimeEnvironment.setFontScale(1.15f)
 
     @Before
     fun fixClock() {
@@ -743,11 +754,11 @@ class ScreenShotsTest {
     }
 
     // Sector Rotation, on the web's invented week.
-    private fun rotationShot(place: RotPlace = RotPlace(), focus: String? = null, at: Int = 0, whole: Boolean = true, answer: RotAnswer = rotAnswer()) {
+    private fun rotationShot(place: RotPlace = RotPlace(), focus: String? = null, at: Int = 0, whole: Boolean = true, answer: RotAnswer = rotAnswer(), heat: RotHeatAnswer = rotHeat()) {
         shot {
             RotationScreen(
                 RotRun(
-                    Snapshot("{}".toByteArray(), null), answer, if (whole) rotExtras() else null, Snapshot(null, null), if (whole) rotHeat() else null, Snapshot(null, null),
+                    Snapshot("{}".toByteArray(), null), answer, if (whole) rotExtras() else null, Snapshot(null, null), if (whole) heat else null, Snapshot(null, null),
                     if (place.page == "trail") RotTrailRead("t", rotTrail()) else null,
                 ),
                 coNow, remember { RotationUiState().apply { this.place = place; this.focus = focus } }, lists = listOf(WatchList("c", "Core", listOf("SEDD", "HMAA"))),
@@ -764,6 +775,12 @@ class ScreenShotsTest {
     @Test fun rotationMap() {
         rotationShot(focus = "SEBB", at = 6)
         compose.onNodeWithText("position in leading, held by the band").assertExists()
+        capture()
+    }
+
+    /** The phone's own map of 31 Dec 2026 had seven names on top of each other (#3446). */
+    @Test fun rotationMapCrowded() {
+        rotationShot(at = 5, answer = rotAnswerCrowded())
         capture()
     }
 
@@ -800,6 +817,12 @@ class ScreenShotsTest {
 
     @Test fun rotationHeatmap() {
         rotationShot(at = 17)
+        capture()
+    }
+
+    /** The phone broke "Energ/y" and "Utilit/ies" (#3446). */
+    @Test fun rotationHeatmapElevenSectors() {
+        rotationShot(at = 17, heat = rotHeatSectors())
         capture()
     }
 
@@ -887,7 +910,7 @@ class ScreenShotsTest {
     @Test fun newsEarningsCall() {
         newsShot(NewsPlace("heads"), NewsStock("AAAA", newsStored("AAAA"), newsCall("AAAA")))
         scrollTo("Earnings call 2026Q4")
-        compose.onNodeWithText("T3").performClick()
+        compose.onNodeWithText("T3").performScrollTo().performClick()
         compose.onNodeWithText("T3: margin in the mid twenties").assertExists()
         capture()
     }
@@ -1829,6 +1852,23 @@ class ScreenShotsTest {
     }
 
     @Test fun welcomeDay() { welcome(); capture() }
+    /** Every column of a Welcome table is whole at the owner's letter size; only a long name is cut (#3446). */
+    @Test fun welcomeTables() {
+        fun table(cols: List<Pair<String, String>>, vararg rows: List<String>) = com.revenuechaser.v2.ui.WBody(
+            cols = cols.map { (label, kind) -> com.revenuechaser.v2.ui.Col(label, label, kind) },
+            rows = rows.mapIndexed { i, row -> com.revenuechaser.v2.ui.WRow("$i", cols.map { it.first }.zip(row).toMap()) },
+        )
+        val growth = table(
+            listOf("Name" to "text", "Points" to "num", "Rev growth" to "percent", "P/S" to "num", "Market cap" to "money"),
+            listOf("Sample Therapeutics, Inc.", "7", "+187.3%", "115.7", "$491.2B"), listOf("Contoso Ltd.", "7", "+27.8%", "24.2", "$15.5B"),
+        )
+        val stress = table(listOf("Leg" to "text", "Stress z" to "num", "Regime" to "text", "Positions" to "text"), listOf("Composite", "1.40", "High", "28 Dec 2026"))
+        val day = Snapshot(null, dayNow, null, checked = true)
+        shot { com.revenuechaser.v2.ui.WelcomeScreen(listOf(com.revenuechaser.v2.ui.WIDGETS[0] to growth, com.revenuechaser.v2.ui.STRESS_WIDGET to stress).map { (w, b) -> w to com.revenuechaser.v2.ui.PanelState(b, day, "2026-12-28", null) }, dayNow) }
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(1)
+        capture()
+    }
+
     @Test fun welcomeHeadlines() { welcome(); scrollTo("Boreal Quarry and Cinder Quay"); capture() }
     @Test fun welcomeEarnings() { welcome(); scrollTo("± = the move the options price in"); capture() }
     @Test fun welcomeFiles() { welcome(); scrollTo("Built from stored data"); compose.onNodeWithText("Built from stored data", substring = true).performClick(); scrollTo("The day in short"); capture() }
@@ -2261,6 +2301,46 @@ class ScreenShotsTest {
         capture()
     }
 
+    /** The longest names with the state, count and buttons they have live; "Financials" read "F..." on the phone (31 Dec 2026). */
+    @Test fun toolbarsKeepTheirNames() {
+        val bars = listOf(
+            Triple("Implied Probability", "as of 30 Dec", 512), Triple("Credit Report", "report of 18 Dec", 118), Triple("SPX Gamma", "as of 30 Dec", 204),
+            Triple("Financials", "as of 30 Dec", 5423), Triple("News", "Economic calendar and headlines", 236), Triple("Sector Rotation", "30 Dec", 64), Triple("Asymmetric Growth", "Refreshing", null),
+        )
+        val views = ViewsUi(emptyMap(), null, "Default", false, "", emptyList(), null, null, {}, {}, {}, {}, {}, {}, {}, {}, {})
+        shot { Column { bars.forEach { (name, state, count) -> RcScreenToolbar(name, state, count, "Refreshing…", {}, views) } } }
+        bars.forEach { (name) ->
+            val drawn = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            compose.onNodeWithText(name).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(drawn)
+            assertTrue("$name is whole", !drawn.single().isLineEllipsized(0))
+        }
+        capture()
+    }
+
+    /** The app's own frame round the longest figures a real alert has: a far price, a five-letter ticker, a price in the hundred thousands. */
+    @Test fun alertsLongFigures() {
+        val armed = listOf(
+            PriceAlert("l1", "NVDA", true, 9999.0, "test", true, null),
+            PriceAlert("l2", "BRK-A", false, 700_000.0, "buy back below the August low, half the size", true, null),
+            PriceAlert("l3", "GOOGL", true, 312.125, "", true, null),
+        )
+        val quotes = mapOf("NVDA" to 134.7604, "BRK-A" to 748_212.5, "GOOGL" to 298.0301).mapValues { AlertQuote(it.value, ALERTS_WATCH.at) }
+        val kept = ALERTS_KEPT.copy(alerts = armed)
+        shot {
+            Column {
+                RcTopBar(LocalRc.current.pos, "Dark", {}, {}, {})
+                RcScreenToolbar("Alerts", "armed", 3, "Refresh", {})
+                Box(Modifier.weight(1f)) { AlertsScreen(AlertsView(kept, watch = ALERTS_WATCH.copy(tickers = armed.map { it.ticker }, quotes = quotes, notLive = emptyMap()), readAtMs = ALERTS_NOW), emptyList(), true, false, ALERTS_NOW) }
+                RcStatusLine("Door · checked just now")
+                RcBottomBar(BAR_GROUPS, "module_welcome", {})
+            }
+        }
+        // The owner's phone, 31 Dec 2026: "NVD/A" on two lines, and Refresh short of the page's edge.
+        assertTrue("the ticker stands on one line", compose.onNodeWithText("NVDA").getUnclippedBoundsInRoot().run { bottom - top } < 28.dp)
+        assertEquals("Refresh ends where the page does", 411f - 12f, compose.onNodeWithText("Refresh").getUnclippedBoundsInRoot().right.value, 1f)
+        capture()
+    }
+
     @Test fun alertsOnABoard() {
         val ui = AlertsUiState().apply { board = "module_asymmetric_growth"; cond = "points"; points = "7"; boardTicker = "EEE" }
         val sent = mutableListOf<String>()
@@ -2273,6 +2353,21 @@ class ScreenShotsTest {
     @Test fun alertsNotWatchedAndNotificationsOff() {
         alerts(AlertsView(ALERTS_KEPT.copy(fired = emptyList()), watchWhy = "no live lane", readAtMs = ALERTS_NOW, note = "Not done: NOPE is not a ticker we hold prices for."), canShow = false)
         compose.onNodeWithText("Turn on").assertExists()
+        capture()
+    }
+
+    /** The choices for Mute are in alertsArmedAndFired. */
+    @Test fun alertsMuted() {
+        val pressed = mutableListOf<Any?>()
+        shot { AlertsScreen(AlertsView(ALERTS_KEPT, watch = ALERTS_WATCH, readAtMs = ALERTS_NOW), emptyList(), true, false, ALERTS_NOW, mutedUntil = ALERTS_NOW + 3_600_000, onMute = { pressed += it }) }
+        capture()
+        compose.onNodeWithContentDescription("Unmute price alerts").performScrollTo().performClick()
+        assertEquals(listOf<Any?>(null), pressed)
+    }
+
+    @Test fun alertsPricesTurnedOff() {
+        shot { AlertsScreen(AlertsView(ALERTS_KEPT, watch = ALERTS_WATCH, readAtMs = ALERTS_NOW), emptyList(), true, false, ALERTS_NOW, priceOff = true) }
+        compose.onNodeWithText("Mute price alerts").assertDoesNotExist()
         capture()
     }
 

@@ -321,47 +321,84 @@ def reports_already_filed(rows, today: date) -> dict[tuple[str, date], tuple[dat
 
 #: How far apart two sources may put the end of one quarter: a 52-week company's ends on a weekday near the month's end.
 SAME_QUARTER_DAYS = 15
-#: The answers of :func:`estimate_quarters` beside a sentence.
-RIGHT, UNDATED = "right", "undated"
+#: Up to this far apart the ends are two labels of one quarter where the store shows neither as reported (HOVR, NTRP and PKE, 16 to 31
+#: days, #3314). The next quarter ends about 90 days away.
+ONE_QUARTER_DAYS = 45
+#: The answers of :func:`estimate_quarters` beside a sentence. ``UNDATED``: a day is missing. ``OPEN``: no source confirms the quarter,
+#: and none speaks against it.
+RIGHT, UNDATED, OPEN = "right", "undated", "not confirmed"
 #: How the sentence begins where the store could not be asked: no fault of the estimate.
 UNKNOWN = "no data: nothing says whether"
+#: How far before a quarter's end the store is searched for any report of the company: its yearly one lies in it.
+KNOWN_DAYS = 400
 
 
-def _already_reported(cik: str, end: date) -> bool:
-    """Whether the store shows the company's quarter to ``end`` as reported: a believable result of it, or its 10-Q, 10-K, 20-F or 40-F."""
-    def same(day) -> bool:
-        return (day := _as_date(day)) is not None and abs((day - end).days) <= SAME_QUARTER_DAYS
-    return any(same(r.get("period_end")) for r in _believable_results({cik}, end).get(cik, ())) or any(
-        same(f.get("report_date")) for form in PERIODIC_FORMS for f in market_read.filing_items({cik}, form, end))
+def _quarters_out(asked: dict) -> dict[str, bool | None]:
+    """``{ticker: whether the store shows the quarter as reported}`` for ``{ticker: (cik, the ends it is known by)}``. True: a believable result of it that
+    came at least ``OWN_REPORT_DAYS`` after its end (a nearer one is the quarter before under a wrong label) and not with a filing of
+    another period (a 10-Q or 10-K: IPST's late 10-Q of June, stored as a result of September, #3330), or its 10-Q, 10-K, 20-F or 40-F. None where the
+    store cannot tell: it holds no report of the company at all, or a company without 10-Qs and 10-Ks filed a 6-K since, which can be
+    the report and names no period."""
+    from .shown import OWN_REPORT_DAYS
+    ciks = {cik for cik, _ in asked.values()}
+    since = min(min(ends) for _, ends in asked.values()) - timedelta(days=KNOWN_DAYS)
+    results = _believable_results(ciks, since)
+    papers: dict[str, list[tuple[str, date | None, date | None]]] = {}
+    for form in (*PERIODIC_FORMS, "6-K"):
+        for f in market_read.filing_items(ciks, form, since):
+            papers.setdefault(str(f["cik"]), []).append((form, _as_date(f.get("filing_date")), _as_date(f.get("report_date"))))
+    out = {}
+    for ticker, (cik, ends) in asked.items():
+        first = min(ends) - timedelta(days=KNOWN_DAYS)          # each card's own, so that no answer hangs on the cards beside it
+        own = [(day, _as_date(r.get("period_end"))) for r in results.get(cik, ()) if (day := _as_date(r["report_date"])) >= first]
+        filed = [paper for paper in papers.get(cik, ()) if paper[1] and paper[1] >= first]
+        named = [(form, day, period) for form, day, period in filed if form in PERIODIC_FORMS and period]
+        reported = [(period, None) for _, _, period in named] + [          # a 20-F or 40-F can come beside the next quarter's own results
+            (period, day) for day, period in own if period and not any(
+                abs((f - day).days) <= WITH_REPORT_DAYS and not _of_period({p}, period) for form, f, p in named if form in US_FORMS)]
+        periodic = {form for form, _, _ in filed} - {"6-K"}
+        if any(abs((period - end).days) <= SAME_QUARTER_DAYS and (day is None or (day - end).days >= OWN_REPORT_DAYS)
+               for period, day in reported for end in ends):          # each against the end it matches
+            out[ticker] = True
+        elif not own and not periodic or periodic.isdisjoint(US_FORMS) and any(form == "6-K" and day > min(ends) for form, day, _ in filed):
+            out[ticker] = None
+        else:
+            out[ticker] = False
+    return out
 
 
 def estimate_quarters(cards: dict) -> dict[str, str]:
-    """``{ticker: RIGHT, UNDATED or the sentence why not}``: whether the stored current-quarter estimate is about the report of the card
-    (#3183). ``cards`` is ``{ticker: (cik, report day, awaited period's end, estimate's quarter end)}``, each None where unknown.
+    """``{ticker: RIGHT, UNDATED, OPEN or the sentence why not}``: whether the stored current-quarter estimate is about the report of the card
+    (#3183, #3314). ``cards`` is ``{ticker: (cik, report day, awaited period's end, estimate's quarter end)}``, each None where unknown.
 
-    Up to ``SAME_PERIOD_DAYS`` after the estimate's quarter end the period the calendar names decides, and without one the quarter is
-    right. Beyond that the calendar has to name it too, and the store has to show that it is not out yet: both labels can be old."""
-    out = {}
+    The period the calendar names decides alone where it is the estimate's within ``SAME_QUARTER_DAYS`` and the report comes at most
+    ``SAME_PERIOD_DAYS`` after it. Otherwise the store is asked too, because both labels can be old, two labels up to ``ONE_QUARTER_DAYS``
+    apart can be one quarter, and a calendar can name none: a quarter it shows as reported, under either label, is not the card's. Without a named
+    period the quarter is ``OPEN`` at best, and beyond ``SAME_PERIOD_DAYS`` it is another one."""
+    out, ask = {}, {}
     for ticker, (cik, day, awaited, end) in cards.items():
         if day is None or end is None:
             out[ticker] = UNDATED
             continue
-        late = (day - end).days > SAME_PERIOD_DAYS
-        named = awaited is not None and abs((awaited - end).days) <= SAME_QUARTER_DAYS
-        if end >= day or not named and (late or awaited is not None):
+        late, apart = (day - end).days > SAME_PERIOD_DAYS, None if awaited is None else abs((awaited - end).days)
+        if end >= day or (late if apart is None else apart > ONE_QUARTER_DAYS):
             out[ticker] = f"no data: the stored estimate is of the quarter to {end}, not of this report"
-            continue
-        out[ticker] = RIGHT
-        if late:
-            try:
-                reported = _already_reported(str(cik), end) if cik else None
-            except Exception as exc:  # noqa: BLE001 - no score then; R1 has no weight
-                _note_once("the reports of an estimate's quarter", exc)
-                reported = None
-            if reported is None:
-                out[ticker] = f"{UNKNOWN} the quarter to {end}, which the estimate is of, is already reported"
-            elif reported:
-                out[ticker] = "no data: the estimates are of a quarter that is already reported"
+        elif apart is not None and apart <= SAME_QUARTER_DAYS and not late:
+            out[ticker] = RIGHT
+        else:           # what stands where the store cannot be asked: no score, but where nothing is against the quarter
+            out[ticker] = OPEN if apart is None else f"{UNKNOWN} the quarter to {end}, which the estimate is of, is already reported"
+            if cik:
+                ask[ticker] = (str(cik), (end, awaited) if apart is not None and apart > SAME_QUARTER_DAYS else (end,))
+    try:
+        answers = _quarters_out(ask) if ask else {}
+    except Exception as exc:  # noqa: BLE001 - the answers above stand then; R1 has no weight
+        _note_once("the reports of an estimate's quarter", exc)
+        answers = {}
+    for ticker, reported in answers.items():
+        if reported:
+            out[ticker] = "no data: the estimates are of a quarter that is already reported"
+        else:
+            out[ticker] = RIGHT if reported is False and cards[ticker][2] is not None else OPEN
     return out
 
 
@@ -817,8 +854,9 @@ def confirmed_reports(report_days: dict) -> dict[str, list[str]]:
 def release_times(reported: dict) -> dict[str, list[datetime]]:
     """``{ticker: UTC times}``, oldest first: when EDGAR accepted each 8-K with results (item 2.02) of the companies of
     ``reported`` (``store_reads.reported_quarters``), back to the reports Edge reads (#2825). A company that filed none in that
-    time is absent; one whose 8-Ks carry no stored time has an empty list. Shown only; a failed read, or one that finds no 8-K
-    of anybody, gives every name an empty list, so no card calls a company foreign because of it."""
+    time is absent; one whose 8-Ks carry no stored time has an empty list. Shown, and R6's beta leaves the reaction days
+    out by it. A failed read, or one that finds no 8-K of anybody, gives every name an empty list, so no card calls a company foreign
+    because of it, and R6 drops no day; ``input_sources["release_times"]`` then counts none."""
     from .shown import EDGE_REPORTS, OWN_REPORT_DAYS
     today, cik_of, days = calendar.today_ny(), {}, []
     for ticker, rows in (reported or {}).items():
@@ -833,7 +871,7 @@ def release_times(reported: dict) -> dict[str, list[datetime]]:
         for r in market_read.filing_items(set(cik_of.values()), "8-K", min(days) - timedelta(days=OWN_REPORT_DAYS)):
             if r.get("item") == "2.02":
                 filed.setdefault(str(r["cik"]), []).append(r.get("accepted_at"))
-    except Exception as exc:  # noqa: BLE001 - shown only; the cards stand without it
+    except Exception as exc:  # noqa: BLE001 - the cards stand without it
         _note_once("filing_item 8-K times", exc)
         filed = {}
     if not filed:

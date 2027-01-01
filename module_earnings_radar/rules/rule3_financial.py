@@ -332,6 +332,16 @@ def _zdivergence(vals_q: list[float], ref_q: list[float]) -> Optional[float]:
     return (v_deltas[-1] - mu_v) / std_v - (r_deltas[-1] - mu_r) / std_r
 
 
+def _year_revenue(history: list[dict]) -> Optional[float]:
+    """The revenue of the last four quarters in a row, None when one of them is missing. ``history`` is newest first."""
+    rows = history[:4]
+    revenue = [_get(r, "revenue") for r in rows]
+    ends = [_parse_date(_get(r, "fiscal_date")) for r in rows]
+    if len(rows) < 4 or None in revenue or None in ends or not 250 <= (ends[0] - ends[3]).days <= 300:
+        return None
+    return float(sum(revenue)) if sum(revenue) > 0 else None
+
+
 def _score_saas(latest: dict, history: list[dict]) -> Tuple[float, list, list, int, int]:
     s, r, f, a, t = 0.0, [], [], 0, 3
     prior = _yoy_prior(history)
@@ -410,9 +420,11 @@ def _score_hardware(latest: dict, history: list[dict]) -> Tuple[float, list, lis
     inv_now = _get(latest, "inventory")
     if inv_now is not None and rev is not None and rev != 0:
         a += 1
-        ratio = inv_now / rev
-        if ratio > 0.40: s -= 15; f.append("high_inventory_to_revenue"); r.append(Minus(f"inventory is {ratio:.0%} of the quarter's revenue"))
-        elif ratio < 0.10: s += 10
+        # A normal stock is worth more than 40% of one quarter's sales at two companies of three, so the minus compares
+        # it with the year's (avo, 31 Dec 2026). The plus stays on the quarter: it was not asked to move.
+        year = _year_revenue(history)
+        if year and inv_now / year > 0.40: s -= 15; f.append("high_inventory_to_revenue"); r.append(Minus(f"inventory is {inv_now / year:.0%} of the year's revenue"))
+        elif inv_now / rev < 0.10: s += 10
 
     return s, r, f, a, t
 

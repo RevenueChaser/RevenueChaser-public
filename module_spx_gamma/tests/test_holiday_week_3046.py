@@ -144,6 +144,13 @@ def test_the_prediction_reads_what_expires_by_the_next_session(session, by):
     assert _snapshot(session, [later])["prediction"]["active_pin"] is None, "a later expiry is no 0-1 DTE row"
 
 
+@pytest.mark.parametrize("asof", ["2026-12-18", "2099-12-18"])       # the second has no known next session: the ``dte`` decides
+def test_a_row_that_expired_before_the_day_is_no_pin(asof):
+    """#3150: every expiry before the next session counted, so one of yesterday's could become the pin."""
+    rows = [{"expiry": f"{asof[:8]}17", "dte": -1, "strike": SPOT, "net_gamma": 5.0}]
+    assert scenario_extraction({"asof_date": asof, "current_level": SPOT, "strike_expiry_rows": rows})["active_pin"] is None
+
+
 @pytest.mark.parametrize("next_net, after_net, flips", [(-2.0, 9.0, True), (2.0, -9.0, False)])
 def test_the_pin_flips_on_the_next_sessions_expiry(next_net, after_net, flips):
     rows = [{"expiry": e, "dte": d, "strike": SPOT, "net_gamma": n}

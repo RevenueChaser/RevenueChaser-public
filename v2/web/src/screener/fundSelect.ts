@@ -96,8 +96,9 @@ function flagCells(c: Payload): Row['cells'] {
     ...(event === null ? [] : (c.corporate_event as { items: unknown[] }).items.map((i) => EVENT_WORDS[String(i)] ?? `8-K ${String(i)}`)),
   ];
   const all = [...face, ...audit.filter((b) => !face.includes(b.split(' · ')[0])), ...(newer === null ? [] : [newer])];
-  // A badge alone fills both lines: its name, then its month or quarter.
-  const [first, ...rest] = face.length ? all : all.flatMap((b, i) => (i > 0 ? [b] : b === newer ? ['Newer 10-Q', b.slice(11)] : b.split(' · ')));
+  // A badge alone fills both lines: its name, then its month or quarter. With more, each line is a badge's name (#3379).
+  const named = (b: string) => (b === newer ? ['Newer 10-Q', b.slice(11)] : b.split(' · '));
+  const [first, ...rest] = all.length === 1 ? named(all[0]) : all.map((b) => named(b)[0]);
   if (first === undefined) return { flags: null };
   const title = plainDays([
     ...(c.old_period ? [oldTitle(c)] : []),
@@ -106,7 +107,7 @@ function flagCells(c: Payload): Row['cells'] {
     ...(audit.length ? [`${audit.join(', ')}. ${AUDIT_TITLE}`] : []),
     ...(newer === null ? [] : [latestQuarterLine(c) ?? newer]),
   ].join('\n'));
-  return { flags: first, _flags: rest.length ? `${rest[0] === newer ? 'Newer 10-Q' : rest[0].split(' · ')[0]}${rest.length > 1 ? ` +${rest.length - 1}` : ''}` : null, 'title.flags': title, 'title._flags': title };
+  return { flags: first, _flags: rest.length ? `${rest[0]}${rest.length > 1 ? ` +${rest.length - 1}` : ''}` : null, 'title.flags': title, 'title._flags': title };
 }
 const DISTORTED_TITLE = 'Distorted: figures that need a manual look';
 function oldTitle(c: Payload): string {
@@ -237,11 +238,12 @@ function rowCells(c: Payload, drawn: Row['cells'], from: string | undefined, now
   if (c.old_period) cells['title.period'] = oldTitle(c);
   if (c.distorted) cells['title.rev_growth_ttm'] = DISTORTED_TITLE;
   if (from === 'rows') Object.assign(cells, flagCells(c));
-  // #2175 M5: on an "FY EBITDA" card the scan's `fcf_margin` is the EBITDA margin that stood in: shown as v1 shows it,
-  // and named for what it is.
+  // #2175 M5: on an EBITDA card the scan's `fcf_margin` is the EBITDA margin that stood in: shown as v1 shows it, named
+  // for what it is, and not ranked among the FCF margins (#3379).
   if (!isMissing(drawn.fcf_margin as Value) && String(c.ro40_basis ?? '').includes('EBITDA')) {
     cells._ebitda = 'EBITDA';
-    cells['title._ebitda'] = 'The EBITDA margin: it stood in for the FCF margin in the Rule of 40';
+    cells['title._ebitda'] = 'The EBITDA margin: it stood in for the FCF margin in the Rule of 40, and sorts as missing here';
+    cells['sort.fcf_margin'] = null;
   }
   if (c.commodity) cells.commodity = COMMODITY;
   const gates = c.gates as Record<string, Gate> | undefined;
