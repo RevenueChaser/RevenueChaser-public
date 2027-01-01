@@ -151,8 +151,8 @@ def _week(c: dict) -> dict | None:
         {"kind": "zones", "rows": zones}, _note(w["rule"], "foot")]}
 
 
-def _butterfly(b: dict, historical: bool, from_chain: bool) -> dict:
-    card = {"title": "Iron Butterfly — Pin Harvest", "tag": b["signal"].get("signal") or "N/A", "legs": [], "blocks": []}
+def _butterfly(b: dict, signal: str, historical: bool, from_chain: bool) -> dict:
+    card = {"title": "Iron Butterfly — Pin Harvest", "tag": signal, "legs": [], "blocks": []}
     if historical:
         card["blocks"] = [_note("n/a (historical): The option chain was fetched in a later session than this day.")]
         return card
@@ -203,7 +203,7 @@ def _structures(c: dict) -> dict | None:
     if na and not b:
         blocks.append(_note(f"Iron Butterfly n/a: {na}."))
     if b:
-        blocks.append({"kind": "cards", "cards": [_butterfly(b, bool(c["historical"].get("iron_butterfly")), c["from_chain"])]})
+        blocks.append({"kind": "cards", "cards": [_butterfly(b, c["iron_butterfly_signal"], bool(c["historical"].get("iron_butterfly")), c["from_chain"])]})
     return {"id": "g6", "title": "Trade structures" + (f" ({s['expiry']})" if s else ""),
             "label": s["label"] if s else "report structure · not advice", "blocks": blocks}
 
@@ -305,7 +305,7 @@ def _greeks(c: dict) -> dict:
             "title": x["title"], "tag": x["tag"], "legs": [],
             "badges": ([{"t": x["delta_text"], "tone": _sign(delta), "title": "vs previous report"}]
                        if delta is not None else []) + [{"t": x["signal"]["label"], "tone": _tone(x["signal"]["tone"])}],
-            "blocks": [_note(x["narrative"]), _table(["Metric", "Current", "1D Δ", "1W Δ", "Context"], [
+            "blocks": [_note(x["narrative"]), _table(["Metric", "Current", "1D\u00a0Δ", "1W\u00a0Δ", "Context"], [
                 [label, value, *(_cell(m["t"], _tone(m["tone"])) for m in moved), note]
                 for (label, value, note), moved in zip(x["rows"], x["moved"])])]})
     blocks = [_head("Summary"), {"kind": "cards", "cards": cards}]

@@ -38,13 +38,12 @@ class TestRule5Positioning:
 
     def test_weight_config_is_consistent(self):
         assert RULE_WEIGHTS["rule1_drivers"] == 0.0
-        # R5 is a TAG (no direction vote); R2 has no vote since #1980, R3 and R7 none since 23 Dec 2026. Only R8 votes.
-        assert {name for name, w in RULE_WEIGHTS.items() if w > 0} == {"rule8_sentiment"}
+        # R5 is a TAG (no direction vote); R2, R3, R7 and R8 have no vote either until one passes its test.
+        assert {name for name, w in RULE_WEIGHTS.items() if w > 0} == set()
 
     def test_positioning_weight_is_zero_tag(self):
         # R5 no longer votes direction; its read is a drawer tag.
         assert RULE_WEIGHTS["rule5_positioning"] == 0.0
-        assert RULE_WEIGHTS["rule8_sentiment"] == 0.10
 
 
 class TestInstitutionalFlowScale:

@@ -317,6 +317,7 @@ export default function ValueChainScreen() {
   const footer = {
     source: 'SEC filings, Compustat · Value Chain job',
     asof: env?.data_asof ?? null,
+    dated: true,
     nowMs,
     build: env ? `build ${env.run_id.slice(0, 8)}` : 'build —',
   };

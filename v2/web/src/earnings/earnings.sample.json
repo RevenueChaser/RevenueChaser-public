@@ -432,20 +432,20 @@
        "cov": {
         "t": "62%",
         "tone": "pos",
-        "tip": "Coverage = the weight of the voting rules that returned data (each × its own coverage) ÷ a fixed 0.45. Only R8 votes now, so it cannot pass 22%. NOT a hit rate.",
+        "tip": "Coverage = the weight of the voting rules that returned data (each × its own coverage) ÷ a fixed 0.45. No rule votes now, so it is 0%. NOT a hit rate.",
         "fill": 62.0
        },
        "bias": {
         "t": "BULLISH_LEAN",
         "tone": "pos",
-        "tip": "Direction lean from the R8 vote (R2, R3, R5 and R7 do not vote).",
+        "tip": "Direction lean of the rules that vote. No rule votes now, so there is no lean.",
         "badge": true
        },
        "action": {
-        "t": "OPTIONS_BULL",
+        "t": "TRADE_BULL",
         "tone": "pos",
-        "tip": "R4 vol-edge 55 ≥ 50 AND |dir| ≥ 25 (R8) -> options vehicle.",
-        "sub": "dir +34 ≥25 · R4 55 ≥50",
+        "tip": "|dir| ≥ 18 and coverage ≥ 50%. Options or shares is not said: no test showed a way to choose.",
+        "sub": "dir +34 ≥18",
         "badge": true
        },
        "expMove": {
@@ -454,7 +454,7 @@
        "edge": {
         "t": "1.27x",
         "tone": "pos",
-        "tip": "1.27x — display only, NOT the R4 vol-edge. Median historical 1-day move (8.1%) is 1.27× the current implied move (6.4%). >1.0x means realized typically exceeds implied.",
+        "tip": "1.27x — display only. Median historical 1-day move (8.1%) is 1.27× the current implied move (6.4%). >1.0x means realized typically exceeds implied.",
         "sub": "real 8.1% / imp 6.4%"
        },
        "surprises": {
@@ -687,9 +687,9 @@
        "tiles": [
         {
          "label": "Action",
-         "value": "OPTIONS_BULL",
+         "value": "TRADE_BULL",
          "tone": "pos",
-         "note": "Direction +34 with an options edge"
+         "note": "Direction +34 on 62% coverage"
         },
         {
          "label": "Direction",
@@ -719,8 +719,8 @@
         },
         {
          "rule": "R4",
-         "role": "vehicle 0%",
-         "tone": "pos",
+         "role": "option figures, no score",
+         "tone": "",
          "why": "Implied move 6.4% vs median realized 8.1%"
         },
         {
@@ -743,7 +743,7 @@
         },
         {
          "rule": "R8",
-         "role": "momentum 10%",
+         "role": "no vote (0%)",
          "tone": "pos",
          "why": "Retail call share 71%"
         }
@@ -756,10 +756,6 @@
         {
          "label": "R3 +12",
          "v": 0.12
-        },
-        {
-         "label": "R4 +55",
-         "v": 0.55
         },
         {
          "label": "R5 tag",
@@ -1136,19 +1132,19 @@
        "cov": {
         "t": "28%",
         "tone": "amber",
-        "tip": "Coverage = the weight of the voting rules that returned data (each × its own coverage) ÷ a fixed 0.45. Only R8 votes now, so it cannot pass 22%. NOT a hit rate.",
+        "tip": "Coverage = the weight of the voting rules that returned data (each × its own coverage) ÷ a fixed 0.45. No rule votes now, so it is 0%. NOT a hit rate.",
         "fill": 28.0
        },
        "bias": {
         "t": "BULLISH_LEAN",
         "tone": "pos",
-        "tip": "Direction lean from the R8 vote (R2, R3, R5 and R7 do not vote).",
+        "tip": "Direction lean of the rules that vote. No rule votes now, so there is no lean.",
         "badge": true
        },
        "action": {
         "t": "DIRECTIONAL_WATCH",
         "tone": "amber",
-        "tip": "Directional but |dir| is 12–18 — not yet the options/shares tier.",
+        "tip": "Directional but |dir| is 12–18 — not yet a trade call.",
         "sub": "|dir| 14 12–18",
         "badge": true
        },
@@ -1158,7 +1154,7 @@
        "edge": {
         "t": "1.00x",
         "tone": "muted",
-        "tip": "1.00x — display only, NOT the R4 vol-edge. Median historical 1-day move (6.4%) is 1.00× the current implied move (6.4%). >1.0x means realized typically exceeds implied.",
+        "tip": "1.00x — display only. Median historical 1-day move (6.4%) is 1.00× the current implied move (6.4%). >1.0x means realized typically exceeds implied.",
         "sub": "real 6.4% / imp 6.4%"
        },
        "surprises": {
@@ -1354,7 +1350,7 @@
        "rules": [
         {
          "rule": "R8",
-         "role": "momentum 10%",
+         "role": "no vote (0%)",
          "tone": "pos",
          "why": "Retail call share 66%"
         }
@@ -1643,19 +1639,19 @@
        "cov": {
         "t": "0%",
         "tone": "neg",
-        "tip": "Coverage = the weight of the voting rules that returned data (each × its own coverage) ÷ a fixed 0.45. Only R8 votes now, so it cannot pass 22%. NOT a hit rate.",
+        "tip": "Coverage = the weight of the voting rules that returned data (each × its own coverage) ÷ a fixed 0.45. No rule votes now, so it is 0%. NOT a hit rate.",
         "fill": 0.0
        },
        "bias": {
         "t": "NEUTRAL",
         "tone": "amber",
-        "tip": "Direction lean from the R8 vote (R2, R3, R5 and R7 do not vote).",
+        "tip": "Direction lean of the rules that vote. No rule votes now, so there is no lean.",
         "badge": true
        },
        "action": {
         "t": "WATCH",
         "tone": "amber",
-        "tip": "Composite direction |dir| < 12 (R8) — no edge.",
+        "tip": "Composite direction |dir| < 12 — no edge. No rule votes now, so no card has a direction.",
         "sub": "|dir| < 12",
         "badge": true
        },
@@ -1888,19 +1884,19 @@
        "cov": {
         "t": "22%",
         "tone": "neg",
-        "tip": "Coverage = the weight of the voting rules that returned data (each × its own coverage) ÷ a fixed 0.45. Only R8 votes now, so it cannot pass 22%. NOT a hit rate.",
+        "tip": "Coverage = the weight of the voting rules that returned data (each × its own coverage) ÷ a fixed 0.45. No rule votes now, so it is 0%. NOT a hit rate.",
         "fill": 22.0
        },
        "bias": {
         "t": "NEUTRAL",
         "tone": "amber",
-        "tip": "Direction lean from the R8 vote (R2, R3, R5 and R7 do not vote).",
+        "tip": "Direction lean of the rules that vote. No rule votes now, so there is no lean.",
         "badge": true
        },
        "action": {
         "t": "WATCH_LOW_COVERAGE",
         "tone": "amber",
-        "tip": "Weighted rule coverage < 50% (only R8 votes). Coverage is not a hit rate.",
+        "tip": "Weighted rule coverage < 50%. Coverage is not a hit rate.",
         "sub": "coverage 22 <50",
         "badge": true
        },
@@ -2007,7 +2003,7 @@
         },
         {
          "rule": "R8",
-         "role": "momentum 10%",
+         "role": "no vote (0%)",
          "tone": "pos",
          "why": "Retail call share 52%"
         }
@@ -2259,19 +2255,19 @@
        "cov": {
         "t": "0%",
         "tone": "neg",
-        "tip": "Coverage = the weight of the voting rules that returned data (each × its own coverage) ÷ a fixed 0.45. Only R8 votes now, so it cannot pass 22%. NOT a hit rate.",
+        "tip": "Coverage = the weight of the voting rules that returned data (each × its own coverage) ÷ a fixed 0.45. No rule votes now, so it is 0%. NOT a hit rate.",
         "fill": 0.0
        },
        "bias": {
         "t": "NEUTRAL",
         "tone": "amber",
-        "tip": "Direction lean from the R8 vote (R2, R3, R5 and R7 do not vote).",
+        "tip": "Direction lean of the rules that vote. No rule votes now, so there is no lean.",
         "badge": true
        },
        "action": {
         "t": "WATCH",
         "tone": "amber",
-        "tip": "Composite direction |dir| < 12 (R8) — no edge.",
+        "tip": "Composite direction |dir| < 12 — no edge. No rule votes now, so no card has a direction.",
         "sub": "|dir| < 12",
         "badge": true
        },
@@ -2542,20 +2538,20 @@
        "cov": {
         "t": "33%",
         "tone": "amber",
-        "tip": "Coverage = the weight of the voting rules that returned data (each × its own coverage) ÷ a fixed 0.45. Only R8 votes now, so it cannot pass 22%. NOT a hit rate.",
+        "tip": "Coverage = the weight of the voting rules that returned data (each × its own coverage) ÷ a fixed 0.45. No rule votes now, so it is 0%. NOT a hit rate.",
         "fill": 33.0
        },
        "bias": {
         "t": "BEARISH_LEAN",
         "tone": "neg",
-        "tip": "Direction lean from the R8 vote (R2, R3, R5 and R7 do not vote).",
+        "tip": "Direction lean of the rules that vote. No rule votes now, so there is no lean.",
         "badge": true
        },
        "action": {
-        "t": "SHARES_BEAR",
+        "t": "TRADE_BEAR",
         "tone": "neg",
-        "tip": "|dir| ≥ 18 but R4 vol-edge 31 < 50 (small EM / long gamma / no edge) -> shares or defined risk.",
-        "sub": "dir -21 ≥18 · R4 31 <50",
+        "tip": "|dir| ≥ 18 and coverage ≥ 50%. Options or shares is not said: no test showed a way to choose.",
+        "sub": "dir -21 ≥18",
         "badge": true
        },
        "expMove": {
@@ -2564,7 +2560,7 @@
        "edge": {
         "t": "0.74x",
         "tone": "neg",
-        "tip": "0.74x — display only, NOT the R4 vol-edge. Median historical 1-day move (4.7%) is 0.74× the current implied move (6.4%). >1.0x means realized typically exceeds implied.",
+        "tip": "0.74x — display only. Median historical 1-day move (4.7%) is 0.74× the current implied move (6.4%). >1.0x means realized typically exceeds implied.",
         "sub": "real 4.7% / imp 6.4%"
        },
        "surprises": {
@@ -2772,7 +2768,7 @@
        "tiles": [
         {
          "label": "Action",
-         "value": "SHARES_BEAR",
+         "value": "TRADE_BEAR",
          "tone": "neg",
          "note": "Defined risk only"
         },
@@ -2792,7 +2788,7 @@
        "rules": [
         {
          "rule": "R8",
-         "role": "momentum 10%",
+         "role": "no vote (0%)",
          "tone": "neg",
          "why": "Put demand"
         }
@@ -3054,7 +3050,7 @@
         "R0 · Composite lean",
         "25%",
         "Mapped from v1 direction score (not raw revenue growth)",
-        "50 + 0.5 × direction"
+        "50 + 0.5 × direction: 50 on every card while no rule votes, so Tier A is out of reach"
        ],
        [
         "R0 · Growth Acceleration",
@@ -3121,8 +3117,8 @@
        ],
        [
         "R4 · Volatility",
-        "vehicle 0%",
-        "Expected-move box, volume-book GEX regime, last-4 straddle",
+        "option figures, no score",
+        "Expected-move box, volume-book GEX regime, last-4 straddle; no score and no choice of options or shares, because no test showed that they help",
         "The stored evening options set (GEX levels, strikes, term structure) and stored IV history; a name the nightly option chain does not hold has none"
        ],
        [
@@ -3134,7 +3130,7 @@
        [
         "R6 · Macro",
         "warning 0%",
-        "Warning on extreme 10Y rate beta; names an FOMC/CPI day beside the report, never blocks",
+        "Warns when the share moved with the 10-year yield in the last 60 sessions; names an FOMC/CPI day beside the report, never blocks",
         "FRED DGS10 (stored)"
        ],
        [
@@ -3145,8 +3141,8 @@
        ],
        [
         "R8 · Sentiment",
-        "momentum 10%",
-        "Retail call share > 65% → +20; no call premium → unavailable",
+        "no vote (0%)",
+        "Retail call share > 65% → +20; no call premium → unavailable; no vote until a test shows an edge",
         "None since 9 Dec 2026 (no stored option tape): unavailable, waiting for ThetaData (#2018 flow)"
        ]
       ]
@@ -3154,7 +3150,7 @@
      {
       "kind": "note",
       "lines": [
-       "Direction comes from the R8 retail-call momentum alone; R2, R3 and R7 have no vote (0%), R5 is a tag (never a vote), R4 picks the vehicle and R6 only warns. Unavailable rules drop out of the direction score (no 0 fill), but they still count against Coverage %."
+       "No rule votes now, so no card has a direction: R2, R3, R7 and R8 have no vote (0%), R5 is a tag (never a vote), R4 shows option figures and R6 only warns. Once a rule votes again, unavailable rules drop out of the direction score (no 0 fill), but they still count against Coverage %."
       ]
      },
      {
@@ -3165,9 +3161,9 @@
       "kind": "note",
       "lines": [
        "Coverage = 100 × (Σ weight × rule coverage) / 0.45",
-       "The sum on top runs over the voting rules that returned data. The denominator is fixed: the weights of R3, R7 and R8 while all three voted. Since 23 Dec 2026 only R8 (0.10) votes, so with R8 fully covered Coverage = 0.10 / 0.45 = 22.2%, never 100%, and one rule alone calls no trade.",
-       "This is not a hit rate. A 22 does not mean “right 22% of the time.” It means R8 returned data.",
-       "A trade call needs ≥50%, so until another rule earns a vote a card with a direction reads WATCH_LOW_COVERAGE."
+       "The sum on top runs over the voting rules that returned data. The denominator is fixed: the weights of R3, R7 and R8 while all three voted. Today no rule votes, so Coverage is 0% on every card. A vote returns only to a rule that passed its test.",
+       "This is not a hit rate. It says how much of the voting weight returned data.",
+       "A trade call needs a direction and ≥50%, so until a rule earns a vote no card calls a trade."
       ]
      },
      {
@@ -3574,7 +3570,7 @@
         "R0 · Composite lean",
         "25%",
         "Mapped from v1 direction score (not raw revenue growth)",
-        "50 + 0.5 × direction"
+        "50 + 0.5 × direction: 50 on every card while no rule votes, so Tier A is out of reach"
        ],
        [
         "R0 · Growth Acceleration",
@@ -3641,8 +3637,8 @@
        ],
        [
         "R4 · Volatility",
-        "vehicle 0%",
-        "Expected-move box, volume-book GEX regime, last-4 straddle",
+        "option figures, no score",
+        "Expected-move box, volume-book GEX regime, last-4 straddle; no score and no choice of options or shares, because no test showed that they help",
         "The stored evening options set (GEX levels, strikes, term structure) and stored IV history; a name the nightly option chain does not hold has none"
        ],
        [
@@ -3654,7 +3650,7 @@
        [
         "R6 · Macro",
         "warning 0%",
-        "Warning on extreme 10Y rate beta; names an FOMC/CPI day beside the report, never blocks",
+        "Warns when the share moved with the 10-year yield in the last 60 sessions; names an FOMC/CPI day beside the report, never blocks",
         "FRED DGS10 (stored)"
        ],
        [
@@ -3665,8 +3661,8 @@
        ],
        [
         "R8 · Sentiment",
-        "momentum 10%",
-        "Retail call share > 65% → +20; no call premium → unavailable",
+        "no vote (0%)",
+        "Retail call share > 65% → +20; no call premium → unavailable; no vote until a test shows an edge",
         "None since 9 Dec 2026 (no stored option tape): unavailable, waiting for ThetaData (#2018 flow)"
        ]
       ]
@@ -3674,7 +3670,7 @@
      {
       "kind": "note",
       "lines": [
-       "Direction comes from the R8 retail-call momentum alone; R2, R3 and R7 have no vote (0%), R5 is a tag (never a vote), R4 picks the vehicle and R6 only warns. Unavailable rules drop out of the direction score (no 0 fill), but they still count against Coverage %."
+       "No rule votes now, so no card has a direction: R2, R3, R7 and R8 have no vote (0%), R5 is a tag (never a vote), R4 shows option figures and R6 only warns. Once a rule votes again, unavailable rules drop out of the direction score (no 0 fill), but they still count against Coverage %."
       ]
      },
      {
@@ -3685,9 +3681,9 @@
       "kind": "note",
       "lines": [
        "Coverage = 100 × (Σ weight × rule coverage) / 0.45",
-       "The sum on top runs over the voting rules that returned data. The denominator is fixed: the weights of R3, R7 and R8 while all three voted. Since 23 Dec 2026 only R8 (0.10) votes, so with R8 fully covered Coverage = 0.10 / 0.45 = 22.2%, never 100%, and one rule alone calls no trade.",
-       "This is not a hit rate. A 22 does not mean “right 22% of the time.” It means R8 returned data.",
-       "A trade call needs ≥50%, so until another rule earns a vote a card with a direction reads WATCH_LOW_COVERAGE."
+       "The sum on top runs over the voting rules that returned data. The denominator is fixed: the weights of R3, R7 and R8 while all three voted. Today no rule votes, so Coverage is 0% on every card. A vote returns only to a rule that passed its test.",
+       "This is not a hit rate. It says how much of the voting weight returned data.",
+       "A trade call needs a direction and ≥50%, so until a rule earns a vote no card calls a trade."
       ]
      },
      {

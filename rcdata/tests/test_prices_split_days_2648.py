@@ -118,6 +118,22 @@ def test_one_split_under_two_ratios_is_applied_once():
 
 # ── Through the build ─────────────────────────────────────────────────────────────────────────────────────────
 
+@pytest.mark.parametrize("splits, others, want", [
+    ([(-2, 10.0), (0, 10.0)], (), {0: None}),       # one split under two days, the first on the weekend before
+    ([(0, 10.0), (3, 3.0)], (), {3: None}),         # a second ratio some days later, which the half move fits
+    ([(0, 10.0)], [(-2, 2.4)], {0: None}),          # an unjudged split is applied whatever is said here: it has the move
+    ([(0, 10.0)], (), {}),                          # alone it stands, as before
+])
+def test_a_split_that_stands_on_half_its_move_has_taken_it(splits, others, want):
+    """#3421: the price goes from 1 to 3 at a 1-for-10. Both records were applied, 100 for 10."""
+    assert _decide(splits, [(-4, 1.0), (-3, 1.0), (0, 3.0), (1, 3.0), (4, 3.0), (5, 3.0)], others=others) == want
+
+
+def test_two_splits_over_a_gap_that_shows_neither_stand_as_before():
+    """#3421: a gap without the move proves nothing, so neither record takes it."""
+    assert _decide([(0, 50.0), (2, 20.0)], [(-90, 1.0), (4, 1.1), (5, 1.0)]) == {}
+
+
 def _clock(day: date) -> None:
     """22:00 UTC: the world's own 21:00 is the closing bell itself in winter time, so the day is not complete yet."""
     calendar._now = lambda: datetime(day.year, day.month, day.day, 22, 0, tzinfo=timezone.utc)

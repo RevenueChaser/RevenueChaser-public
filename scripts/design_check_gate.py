@@ -4,7 +4,7 @@ The skills were there and nothing checked that they were used: v2's screens came
 and nothing that leads (claude-coordinator ``repos/claude-coordinator/notes/2026-12-28_2119_ux-skills-research.md``; avo 28 Dec
 2026 23:45 Amsterdam, "Zorunlu olsun, Earnings Radar'la başla").
 
-In scope: a non-test file that draws a v2 screen, on the web (``.tsx``, ``.css``) or on the phone (its ``ui`` package), is
+In scope: a non-test file that draws a v2 screen, on the web (``.tsx``, ``.css``) or on the phone (``PHONE_SCREENS``), is
 added, changed or removed (``draws``). Such a pull request passes when its body has one of these lines:
 
   Design check: impeccable + refactoring-ui + financial-ui, <N> found, <N> fixed
@@ -29,27 +29,31 @@ import re
 import subprocess
 import sys
 
-SKILLS = ("impeccable", "refactoring-ui", "financial-ui")
-PHONE = "v2/android/app/src/main/java/com/revenuechaser/v2/ui/"
+if __package__:
+    from . import pr_body
+else:                   # run as a script: this folder is on the path
+    import pr_body
 
-LINE = re.compile(r"^\s*(?:[-*]\s*)?\**Design check\**\s*:\**\s*(.+?)\s*$", re.I | re.M)
+SKILLS = ("impeccable", "refactoring-ui", "financial-ui")
+PHONE = "v2/android/app/src/main/java/com/revenuechaser/v2/"
+PHONE_SCREENS = (f"{PHONE}ui/", f"{PHONE}MainActivity.kt", f"{PHONE}update/UpdateBanner.kt")
+
 READ = re.compile(r",\s*\d+\s+found\s*,\s*\d+\s+fixed\b", re.I)
-NA = re.compile(r"^n/?a\s*[-:–—]\s*(?!<[^>]*>\W*$)\S", re.I)   # "<reason>" copied from the help is no reason
 
 
 def draws(path: str) -> bool:
     """Whether this file decides how a v2 screen looks."""
     if path.startswith("v2/web/src/"):
         return path.endswith((".tsx", ".css")) and not path.endswith(".test.tsx")
-    return path.startswith(PHONE) and path.endswith(".kt")
+    return path.startswith(PHONE_SCREENS) and path.endswith(".kt")
 
 
 def verdict(files: list[str], body: str) -> dict:
     if not files:
         return {"design": "skipped", "note": "no screen changed"}
-    values = LINE.findall(body or "")
+    values = pr_body.lines("Design check", body)
     for value in values:
-        if NA.match(value) or (READ.search(value) and all(skill in value.lower() for skill in SKILLS)):
+        if pr_body.reason(value) or (READ.search(value) and all(skill in value.lower() for skill in SKILLS)):
             return {"design": "pass", "note": value}
     problem = "the 'Design check:' line is not in the form asked for" if values else "no 'Design check:' line in the PR body"
     named = ", ".join(files[:3]) + (f" and {len(files) - 3} more" if len(files) > 3 else "")
@@ -59,8 +63,8 @@ def verdict(files: list[str], body: str) -> dict:
 
 
 def from_checkout(base_ref: str, body: str) -> dict:
-    # --no-renames: a moved screen file shows under its old and its new name.
-    diff = subprocess.run(["git", "diff", "--name-only", "--no-renames", f"{base_ref}...HEAD"],
+    # --no-renames: a moved screen file shows under its old and its new name. quotePath: without it git writes é.css in quotes.
+    diff = subprocess.run(["git", "-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", f"{base_ref}...HEAD"],
                           capture_output=True, text=True, check=True)
     return verdict([path for path in diff.stdout.splitlines() if draws(path)], body)
 
@@ -73,7 +77,7 @@ def main(argv: list[str]) -> int:
         result = from_checkout(argv[0], os.environ.get("PR_BODY", ""))
     except Exception as error:  # the gate must never hide the test results of the same run
         result = {"design": "fail", "note": f"design_check_gate.py could not read the diff: {error}"}
-    print(json.dumps(result))
+    pr_body.say(json.dumps(result))
     note = " ".join(result["note"].split())
     for name, text in (("GITHUB_OUTPUT", f"design={result['design']}\ndesign_note={note}\n"),
                        ("GITHUB_STEP_SUMMARY", f"\n**Design check: {result['design']}** - {note}\n")):

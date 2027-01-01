@@ -15,8 +15,10 @@ import json
 from datetime import date, timedelta
 
 from revenuechaser.core import calendar
-from revenuechaser.rcdata import ops
+from revenuechaser.module_spx_gamma.dealer_book import bs_greeks
+from revenuechaser.rcdata import ops, serving
 from revenuechaser.rcdata.build import base, market_series as ms, uw_greek_expiry_strike as uwg, uw_spot_expiry_strike as uw
+from revenuechaser.rcdata.build.options import ibkr_spx_chain, tables
 
 SESSIONS = (date(2026, 10, 20), date(2026, 10, 21), date(2026, 10, 22), date(2026, 10, 23), date(2026, 10, 26))
 FRIDAY = date(2026, 10, 23)
@@ -180,6 +182,34 @@ def serve(*, spx: dict[date, list[dict]] | None = None, symbols=VIX_SYMBOLS + ("
     if check:
         for name in (uw.NAME, uwg.NAME, ms.NAME):
             ops.record_check(name, check, run_id=RUN_ID, source_as_of=series_end.isoformat())
+
+
+def chain_contracts(session: date) -> list[dict]:
+    """An invented evening SPXW chain of ``session``: four expiries after its own, with most calls at 6,900 and most puts
+    at 6,700, so those two are the walls."""
+    rows = []
+    for expiry in (session, calendar.next_trading_day(session), date(2026, 10, 30), date(2026, 11, 20), date(2027, 1, 15)):
+        years = (expiry - session).days / 365
+        for strike in range(6400, 7225, 25):
+            for right, peak in (("C", 6900), ("P", 6700)):
+                iv = 0.16 + (SPOT - strike) * 0.0001
+                greeks = bs_greeks(SPOT, strike, years, iv, right) or {}
+                rows.append({"expiry": expiry, "strike": float(strike), "right": right, "trading_class": "SPXW",
+                             "open_interest": 9000 if strike == peak else 500, "volume": 40, "iv": iv if greeks else None,
+                             "gamma": greeks.get("gamma"), "delta": greeks.get("delta")})
+    return rows
+
+
+def serve_chain(*sessions: date) -> None:
+    """Type the evening ThetaData chain of ``sessions`` to Parquet and swap in an ``options`` serving file with it."""
+    table = tables.SPX_CHAIN_EXPIRY_STRIKE
+    for session in sessions:
+        prov = {"source": "thetadata", "source_as_of": session, "fetched_at": 1_761_600_000.0, "run_id": RUN_ID, "observed": True,
+                "oi_date": calendar.previous_trading_day(session - timedelta(days=1))}
+        tables.upsert(tables.THETADATA_SPX_CHAIN_SOURCE, table, ibkr_spx_chain.strike_rows(session, chain_contracts(session), SPOT, prov))
+    with serving.build("options") as b:
+        b.swap(tables.build_tables(b.con, [table.name]))
+    ops.record_check(tables.THETADATA_SPX_CHAIN_SOURCE, "changed", run_id=RUN_ID, source_as_of=max(sessions).isoformat())
 
 
 def sessions_back(day: date, n: int) -> date:

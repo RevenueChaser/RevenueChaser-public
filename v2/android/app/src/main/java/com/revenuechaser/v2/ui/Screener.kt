@@ -163,7 +163,7 @@ private val FACE_KINDS = setOf("percent", "currency", "number")
 /** Each face figure's share of the card's second line: the room its longest text on this list needs, so a figure is whole and
  * stands in the same place on every card. A label letter is about 6 dp wide, a figure's 7.5, and 12 dp part two of them. */
 fun faceShares(rows: List<ScreenRow>): List<Float> = List(rows.firstOrNull()?.face?.size ?: 0) { i ->
-    rows.maxOf { r -> r.face[i].let { it.label.length * 6f + (it.value.ifEmpty { DASH }.length + if (it.partial) it.detail.orEmpty().length else 0) * 7.5f + 12f } }
+    rows.maxOf { r -> r.face[i].let { it.label.length * 6f + (it.value.ifEmpty { DASH }.length + if (it.partial && it.key == "score") it.detail.orEmpty().length else 0) * 7.5f + 12f } }
 }
 
 /** The card's second-line columns: the kit's own, else read from the layout's order and kinds. */

@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from revenuechaser.core import fundamentals_layer
+from revenuechaser.core.config import RULE_WEIGHTS
 from revenuechaser.core.providers import sec_edgar
 from revenuechaser.module_earnings_radar import financials, pipeline, store_reads
 from revenuechaser.module_earnings_radar.models import RuleResult
@@ -343,7 +344,8 @@ def test_one_company_with_broken_records_costs_only_itself_and_its_card_stands(m
 
 
 def test_r3_and_r7_scores_move_nothing_on_the_card_while_their_weight_is_0(monkeypatch):
-    """Both rules negative against a positive R8: with a vote they would turn the direction, coverage and NRC."""
+    """Both rules negative against a positive R8 that votes: with a vote they would turn the direction, coverage and NRC."""
+    monkeypatch.setitem(RULE_WEIGHTS, "rule8_sentiment", 0.10)
     rows = [{"fiscal_date": end, "revenue": 1e9, "gross_margin": 0.3, "operating_margin": margin, "operating_income": margin * 1e9,
              "net_income": 3e8, "cash_from_operations": 0.0, "total_assets": 1e9, "receivables": None, "inventory": None}
             for end, margin in (("2026-09-30", 0.0), ("2026-06-30", 0.2), ("2026-03-31", 0.2), ("2025-12-31", 0.2),

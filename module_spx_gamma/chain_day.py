@@ -178,28 +178,31 @@ def max_pain(rows: list[dict]) -> float | None:
 def _contracts(rows: list[dict], expiry: date) -> dict:
     """One contract per strike and side of ``expiry`` in UW's option-contract shape (no quote: priced as modeled).
 
-    It is priced as the SPXW it is named, on SPXW's own IV where there is one (#3015); on an expiry it shares with SPX
-    its delta follows from that IV, because the stored one is the mean of both. ``book_iv`` is the IV of the open
-    interest it carries, which is both classes': the dealer book sums that."""
-    from ..rcdata.build.options.ibkr_spx_chain import R, occ_symbol
+    It is priced as the SPXW it is named, on SPXW's own IV where there is one (#3015). Its delta is the
+    stored one, except where that is the mean of both classes or leaves out a contract without greeks whose open
+    interest still counts (#3115): there it follows from the IV it carries. ``book_iv`` is the IV of the open interest
+    it carries, which is both classes': the dealer book sums that. A strike SPXW has an IV for is there without open
+    interest too, as a leg that can be priced (#3402: a fifth of the sides in December 2026); open interest without an
+    IV of its own is not carried, so neither kind enters the book."""
+    from ..rcdata.build.options.ibkr_spx_chain import R, occ_symbol, years_to
 
     data = []
     for r in rows:
         if _day(r["expiry"]) != expiry:
             continue
         for side, right in (("call", "C"), ("put", "P")):
-            oi, iv = r.get(f"{side}_oi"), r.get(f"{side}_iv")
-            if not oi or not iv:
+            oi, iv, pm = r.get(f"{side}_oi"), r.get(f"{side}_iv"), r.get(f"{side}_pm_iv")
+            if not pm and not (oi and iv):
                 continue
-            pm, delta = r.get(f"{side}_pm_iv"), _f(r.get(f"{side}_delta")) / (oi * 100)
-            if pm and not math.isclose(pm, iv, rel_tol=1e-6):
-                years = r["dte_days"] / 365
-                own = bs_greeks(float(r["spot"]) * math.exp(R * years), float(r["strike"]), years, pm, right)
-                delta = own["delta"] if own else delta
+            own_iv, delta = pm or iv, _f(r.get(f"{side}_delta")) / (oi * 100) if oi else None
+            if not (oi and iv) or r.get("with_greeks") != r.get("contracts") or not math.isclose(own_iv, iv, rel_tol=1e-6):
+                # the store's clock: from the quote to the expiry's close, each day's own (``alpaca_chain.ours``)
+                years = years_to(expiry - timedelta(days=r["dte_days"]), expiry) - SNAPSHOT_AFTER / timedelta(days=365)
+                own = bs_greeks(float(r["spot"]) * math.exp(R * years), float(r["strike"]), years, own_iv, right)
+                delta = own and own["delta"]
             data.append({"option_symbol": occ_symbol("SPXW", expiry.strftime("%Y%m%d"), right, float(r["strike"])),
-                         "implied_volatility": pm or iv, "book_iv": iv, "open_interest": oi,
-                         "volume": r.get(f"{side}_volume"),
-                         "delta": delta})
+                         "implied_volatility": own_iv, "book_iv": iv, "open_interest": oi if iv else None,
+                         "volume": r.get(f"{side}_volume"), "delta": delta})
     return {"data": data}
 
 

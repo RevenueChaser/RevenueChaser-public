@@ -257,6 +257,8 @@ def _radar(con):
         proofs.setdefault(cik, []).append((_session(day, late), day))
     for cik, filed in con.execute("""SELECT cik, filed FROM fundamentals.fundamental_fact
                                      WHERE form IN ('10-Q', '10-K', '10-QT', '10-KT') AND filed >= $since
+                                     UNION SELECT cik, filing_date FROM fundamentals.filing_item      -- its figures can come later
+                                     WHERE form IN ('10-Q', '10-K', '10-QT', '10-KT') AND filing_date >= $since
                                      UNION SELECT cik, report_date FROM fundamentals.earnings_reported WHERE report_date >= $since""",
                                   {"since": min(day for day, *_ in cards.values()) - timedelta(days=10)}).fetchall():
         if cik in proofs:
@@ -311,7 +313,7 @@ class Truth(NamedTuple):
 
 TRUTHS = (
     Truth("market_cap", "All boards", "Market cap", _market_cap, ("prices", "spine"), .01, .10, 2400, 5),
-    Truth("year", "Fundamentals", "Year against its quarters", _year, ("fundamentals", "spine"), .05, .5, 200, None, open_issue=2992),
+    Truth("year", "Fundamentals", "Year against its quarters", _year, ("fundamentals", "spine"), .05, .5, 200, None, open_issue=3442),
     # No age: the page is drawn when somebody opens it, and until then these are the numbers it shows.
     Truth("price_delta", "SEC 13F", "Price Δ", _price_delta, ("ownership",), 10, .05, PRICE_DELTAS, None),
     Truth("spx", "SPX Gamma", "One-day range", _spx, (), .10, 1, 1, 5),
