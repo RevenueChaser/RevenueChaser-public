@@ -62,7 +62,8 @@ def dealer_book(chain_rows: list[dict], spot: float | None, asof_date: str) -> d
                 "speed": 0.0} for k in ("a", "b")}
     used, expiries, seen = 0, set(), set()
     for r in chain_rows or []:
-        oi, iv, k, cp, e = r.get("open_interest"), r.get("iv"), r.get("strike"), r.get("type"), r.get("expiry")
+        oi, k, cp, e = r.get("open_interest"), r.get("strike"), r.get("type"), r.get("expiry")
+        iv = r.get("book_iv") or r.get("iv")     # the IV of this open interest: SPX and SPXW on a third Friday (#3015)
         if not oi or not iv or not k or cp not in ("C", "P") or not e:
             continue
         if (e, k, cp) in seen:

@@ -506,7 +506,7 @@ def test_a_crsp_year_without_its_link_columns_is_a_run_issue(monkeypatch, col):
     wrds.reset()
     _backfill()
     n, issues = ops.open_issues(wrds_history.NAME)
-    assert f"dsf.{col}" in {i["key"] for i in issues}
+    assert f"dsf.{col} 2025" in {i["key"] for i in issues}
     wrds.reset()
 
 
@@ -1029,6 +1029,36 @@ def test_the_age_of_the_prices_is_the_newest_priced_day_and_a_missed_session_aft
     evening = datetime(2026, 10, 27, 22, 0, tzinfo=timezone.utc)
     assert newdata._missed("daily", check, evening) == 1
     assert newdata._missed("daily", check, evening + timedelta(days=1)) == 2
+
+
+def _typed_on(day: str) -> set[str]:
+    """One daily fetch of ``day`` with its Parquet step; the keys of the ``wrds_column_empty`` rows open after it."""
+    ctx = base.RunContext(run_id=f"t-{day}", dataset=wrds_history.NAME, as_of=date.fromisoformat(day))
+    prices = wrds_history.WrdsPrices()
+    prices.to_parquet_all(ctx, prices.fetch(ctx, ctx.as_of))
+    return {i["key"] for i in ops.open_issues_of_kind(wrds_history.NAME, "wrds_column_empty", 50)}
+
+
+def test_a_new_year_without_a_session_yet_is_no_empty_column(fake):
+    """#3485: on 1 Jan 2027 the answer for 2027 held 849 rows for days to come and no price: four false issues."""
+    data = fake[0].data
+    data["comp.secd"] += [_placeholder("001690", "01", d, "AAPL") for d in ("2027-01-04", "2027-02-08", "2027-12-15")]
+    assert _typed_on("2027-01-01") == set()
+    assert _typed_on("2027-01-04") == set(), "the first session has not ended"
+    # The morning after it a year without a price is a fault again.
+    assert "secd.prccd 2027" in _typed_on("2027-01-05")
+
+
+def test_an_empty_column_closes_when_a_later_answer_has_it_and_only_for_its_own_year(fake):
+    """#3485: nothing closed a ``wrds_column_empty`` row. One of before, without the year in its key, closes too."""
+    data = fake[0].data
+    ops.record_issue(wrds_history.NAME, "wrds_column_empty", "secd.prccd", "comp.secd answered 849 row(s) and no prccd")
+    data["comp.secd"] += [_placeholder("001690", "01", "2027-01-04", "AAPL")]
+    empty = {f"secd.{c} 2027" for c in ("prccd", "trfd", "cshoc")}
+    assert _typed_on("2027-01-05") == empty, "2026 has its prices and closes the old row, not those of 2027"
+    data["comp.secd"] = [r for r in data["comp.secd"] if r["datadate"] != "2027-01-04"]
+    data["comp.secd"] += [_secd("001690", "01", "2027-01-04", "AAPL", 203.0)]
+    assert _typed_on("2027-01-06") == set()
 
 
 def test_a_row_with_no_price_that_gets_one_or_goes_is_no_revision(built):

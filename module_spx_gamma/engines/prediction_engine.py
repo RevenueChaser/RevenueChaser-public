@@ -45,19 +45,21 @@ def _rows(snapshot: dict, key: str) -> list[dict]:
     return snapshot.get(key) or []
 
 
-def _expires_by_next_session(row: dict, by: str | None) -> bool:
+def _expires_by_next_session(row: dict, day: str, by: str | None) -> bool:
     """0-1 DTE counted in sessions (#3106): over a weekend or a holiday the next session is three or four days away. A row
-    without an expiry, or a day without a known next session, falls back to the calendar ``dte`` (None is the 0DTE bucket)."""
+    without an expiry, or a day without a known next session, falls back to the calendar ``dte`` (None is the 0DTE bucket).
+    A row that expired before ``day`` is neither (#3150)."""
     if by and row.get("expiry"):
-        return str(row["expiry"]) <= by
-    return (row.get("dte") or 0.0) <= 1.0
+        return day <= str(row["expiry"]) <= by
+    return 0.0 <= (row.get("dte") or 0.0) <= 1.0
 
 
 def _near_dte_rows(snapshot: dict) -> list[dict]:
     """Grid rows that expire by the next session (0DTE + 1DTE for pin/trigger geometry)."""
-    by = next_session(snapshot.get("asof_date"))
+    day = snapshot.get("asof_date")
+    by = next_session(day)
     return [r for r in _rows(snapshot, "strike_expiry_rows")
-            if r.get("net_gamma") is not None and _expires_by_next_session(r, by)]
+            if r.get("net_gamma") is not None and _expires_by_next_session(r, day, by)]
 
 
 def _sum_above(rows: list[dict], spot: float, field: str, abs_sum: bool = False) -> float:

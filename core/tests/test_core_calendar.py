@@ -99,6 +99,15 @@ def test_market_close_is_1300_new_york_on_a_half_day_and_1600_on_any_other():
     assert cal.session_close(date(2026, 12, 24)) == _utc(2026, 12, 24, 21, 0)   # the stores' close does not move
 
 
+def test_day_close_is_the_real_close_and_1600_where_the_table_does_not_say():
+    assert cal.day_close(date(2026, 12, 24)) == _utc(2026, 12, 24, 18, 0)
+    assert cal.day_close(date(2026, 12, 23)) == _utc(2026, 12, 23, 21, 0)
+    assert cal.day_close(date(2025, 7, 3)) == _utc(2025, 7, 3, 17, 0)          # a half day in summer time
+    assert cal.day_close(date(2026, 12, 26)) == _utc(2026, 12, 26, 21, 0)      # a Saturday
+    assert cal.day_close(date(2024, 12, 24)) == _utc(2024, 12, 24, 21, 0)      # before the half-day table
+    assert cal.day_close(date(2031, 1, 17)) == _utc(2031, 1, 17, 21, 0)        # a LEAPS expiry past every table
+
+
 def test_market_close_never_guesses():
     with pytest.raises(ValueError):
         cal.market_close(date(2027, 12, 24))      # Christmas observed: no session at all

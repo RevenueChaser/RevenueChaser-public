@@ -50,16 +50,15 @@ def market_roots(tmp_path, monkeypatch):
     return ssd, hdd
 
 
-def _board(tmp_path, e2e_env, market_roots, *, stored: bool, now: str = NOW):
+def _board(tmp_path, e2e_env, market_roots, *, stored: bool, source: str = "uw", now: str = NOW):
     if stored:
         from revenuechaser.module_spx_gamma.tests import rcdata_fixture
         rcdata_fixture.serve()
     ssd, hdd = market_roots
     env = {**e2e_env, "RC_MARKET_DIR": str(ssd), "RC_MARKET_RAW_DIR": str(hdd),
            "RC_E2E_NOW": now,
-           # shortcut: these tests drive the old UW fetch against the mock (run.FETCH_SOURCE); the chain path is
-           # covered by module_spx_gamma/tests/test_chain_day.py until a chain fixture exists here.
-           "RC_SPX_FETCH_SOURCE": "uw"}
+           # "uw" drives the old UW fetch against the mock (run.FETCH_SOURCE); it goes with that fetch code.
+           "RC_SPX_FETCH_SOURCE": source}
     store, cache = tmp_path / ".store", tmp_path / ".cache"
     store.mkdir()
     cache.mkdir()
@@ -97,6 +96,29 @@ def test_a_fetch_queues_the_two_datasets_and_renders_from_the_store(tmp_path, e2
         assert refreshed.status_code == 200 and "VIX family of 2026-10-26" in refreshed.text
         assert provider_routes.request_count == before, "Refresh asked a provider"
         assert dash.yf_calls() == []
+
+
+def test_todays_fetch_builds_the_day_from_the_stored_chain_and_asks_no_provider(tmp_path, e2e_env, provider_routes, market_roots):
+    """#3081: the Fetch the page has had since 11 Dec 2026, which every other test here replaces with the UW one."""
+    from revenuechaser.module_spx_gamma.tests import rcdata_fixture
+    rcdata_fixture.serve_chain(rcdata_fixture.FRIDAY, rcdata_fixture.LAST)
+    before = provider_routes.request_count
+    with _board(tmp_path, e2e_env, market_roots, stored=True, source="chain") as dash:
+        job = dash.run_job("/run/spxgamma", date="2026-10-27")       # the 27th has no chain yet: the newest day is the 26th
+        assert job.ok, job
+        latest = dash.get("/api/spxgamma/latest").json()
+        assert latest["effective_date"] == DAY
+        html = dash.view(TAB).text
+        assert "ThetaData evening chain" in html and "Unusual Whales API" not in html
+        parsed = json.loads((tmp_path / "spx_gamma" / "parsed" / DAY / "snapshot.json").read_text(encoding="utf-8"))
+        assert parsed["current_level"] == rcdata_fixture.SPOT
+        assert (parsed["levels"]["upper_resistance_band"], parsed["levels"]["lower_support_band"]) == (6900.0, 6700.0)
+        assert parsed["zero_one_dte"]["label"].startswith(f"0-1 DTE from the {DAY} evening (ThetaData)")
+        assert "<th>2026-10-26</th><th>2026-10-23</th>" in html, "compared with the session before"
+
+        refreshed = dash.view(TAB, refresh=True)
+        assert refreshed.status_code == 200 and "ThetaData evening chain" in refreshed.text
+        assert provider_routes.request_count == before and dash.yf_calls() == [], "the Fetch and the Refresh read the store alone"
 
 
 def test_the_rendered_scenario_set_is_the_pinned_reports_table(tmp_path, e2e_env, provider_routes, market_roots):

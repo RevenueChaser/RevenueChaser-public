@@ -143,7 +143,7 @@ private fun PositionLines(row: PfRow, under: Boolean, onList: Boolean, onWatch: 
         F13Columns(3, line) { f ->
             CoQuiet(f.label)
             Text(f.text, color = c.of(f.tone), fontSize = 13.sp, fontWeight = FontWeight.Medium, style = Tabular)
-            f.note?.let { CoQuiet(it, if (f.noteTone == "sky") c.sky else c.of(f.noteTone)) }
+            f.note?.let { CoQuiet(wholeDays(it), if (f.noteTone == "sky") c.sky else c.of(f.noteTone)) }
         }
     }
     row.boards?.let { CoQuiet(it) }

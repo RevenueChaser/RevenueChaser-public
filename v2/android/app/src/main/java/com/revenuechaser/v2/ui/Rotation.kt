@@ -314,7 +314,7 @@ fun rotList(d: RotBoard, p: RotPlace, sort: Sort?, money: (String) -> RotMoney):
 /** The figures of a row, in the web's two sets of columns: label, text, tone. */
 fun rotFigures(f: RotFund, m: RotMoney, tab: String): List<Triple<String, String, String>> {
     fun axis(label: String, v: Double?) = Triple(label, v?.let { rotFixed(it, 1) } ?: DASH, rotTone(v?.minus(100)))
-    if (tab == "rotation") return listOf("RS 1W", "RS 1M", "RS 3M").mapIndexed { i, label -> Triple(label, rotSigned(f.rs[i]), rotTone(f.rs[i])) } + axis("RS-Ratio", f.ratio) + axis("RS-Momentum", f.momentum)
+    if (tab == "rotation") return listOf("RS 1W", "RS 1M", "RS 3M").mapIndexed { i, label -> Triple(label, rotSigned(f.rs[i]), rotTone(f.rs[i])) } + axis("RS-Ratio", f.ratio) + axis("RS-Mom.", f.momentum)
     return listOf(
         Triple("Price", f.price, "zero"), Triple("Flow 1W", m.flow1w.text, rotTone(m.flow1w.n)), Triple("Flow 4W", m.flow4w.text, rotTone(m.flow4w.n)),
         Triple("Holders", m.holders.text, "zero"), Triple("$ held", m.held.text, "zero"),
