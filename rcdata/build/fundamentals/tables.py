@@ -18,8 +18,8 @@ from .. import dirty as dirty_set
 from .. import ticker_history
 from ..spine import iso3166
 from . import (KIND, av_earnings, av_estimates, cik_moves, common, companyfacts, differences, earnings, estimates, facts, filings,
-               finnhub_earnings, fsds, fx_rates, partial_cost, recommendation, segment_split, transcripts,
-               uw_frozen, wrds_fund, yf_earnings)
+               finnhub_earnings, fsds, fx_rates, partial_cost, recommendation, sec_releases, segment_split,
+               transcripts, uw_frozen, wrds_fund, yf_earnings, yf_upgrades)
 
 NAME = "fundamentals/tables"
 #: ``ctx.pending`` key: the tickers this build serves no annual figure (for ``annual_figures_lost``).
@@ -150,6 +150,23 @@ RECOMMENDATION = ([("cik", "TEXT NOT NULL"), ("ticker", "TEXT NOT NULL"), ("peri
                   + [("source", "TEXT NOT NULL"), ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"),
                      ("run_id", "TEXT")])
 
+# One row per dated analyst action of a company (``yf_upgrades.py``, #3449): the firm, the grade before and after and the
+# price target before and after. ``source_as_of`` is the day this store first saw the row as it stands, not a day of Yahoo's.
+# ``graded_at`` is UTC, ``graded_on`` its day in New York.
+# ``ticker`` is NULL for a company that left our list and whose ticker is another company's now.
+ANALYST_ACTION = ([("cik", "TEXT NOT NULL"), ("ticker", "TEXT"), ("graded_at", "TIMESTAMP NOT NULL"),
+                   ("graded_on", "DATE NOT NULL")]
+                  + [(c, "TEXT") for c in yf_upgrades.TEXTS] + [(c, "DOUBLE") for c in yf_upgrades.TARGETS]
+                  + [("source", "TEXT NOT NULL"), ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")])
+
+# One row per 8-K or 8-K/A with item 2.02 of any company the SEC ever had (``sec_releases.py``, #3449): the day and the
+# second its results were public on EDGAR, in UTC and in New York. ``ticker`` is NULL for a company not on our list; one
+# that left the market is found by its CIK (``delisted_security.cik``).
+EARNINGS_RELEASE = [("cik", "TEXT NOT NULL"), ("company_name", "TEXT"), ("ticker", "TEXT"),
+                    ("accession", "TEXT NOT NULL"), ("form", "TEXT"), ("filing_date", "DATE"), ("report_date", "DATE"),
+                    ("accepted_at", "TIMESTAMP"), ("accepted_ny", "TIMESTAMP"), ("source", "TEXT NOT NULL"),
+                    ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
+
 # The newest analyst estimates per company, ticker and period (``av_estimates.py``, else ``estimates.py``; the snapshots stay in Parquet).
 ESTIMATE = [(c, "TEXT NOT NULL" if c in ("cik", "ticker", "period") else t) for c, t in estimates.schema()] + [
     ("source", "TEXT NOT NULL")]
@@ -177,6 +194,8 @@ SCHEMAS: dict[str, list[tuple[str, str]]] = {
     "customer_share": CUSTOMER_SHARE,
     "estimate_latest": ESTIMATE,
     "recommendation_trend": RECOMMENDATION,
+    "analyst_action": ANALYST_ACTION,
+    "earnings_release": EARNINGS_RELEASE,
     "peer_group": PEER_GROUP,
     "source_difference": differences.SCHEMA,
 }
@@ -206,6 +225,8 @@ TABLE_KEYS: dict[str, tuple[str, ...]] = {
     "source_difference": ("cik", "source", "field", "period_type", "period_end"),
     "estimate_latest": ("cik", "ticker", "period"),
     "recommendation_trend": ("cik", "period", "source"),
+    "analyst_action": ("cik", "graded_at", "firm"),
+    "earnings_release": ("cik", "accession"),
 }
 VIEWS = ("fundamental_quarter", "edgar_financials", "sec_submissions", "earnings_calendar", "estimate_snapshots")
 
@@ -226,6 +247,8 @@ STAGED: dict[str, list[tuple[str, str]]] = {
     estimates.STAGING: estimates.schema(),
     av_estimates.STAGING: av_estimates.SCHEMA,
     recommendation.STAGING: recommendation.SCHEMA,
+    yf_upgrades.STAGING: yf_upgrades.SCHEMA,
+    sec_releases.STAGING: sec_releases.SCHEMA,
     fsds.STAGING: fsds.SCHEMA,
     filings.STAGING["segments"]: filings.SEGMENT,
     filings.STAGING["customers"]: filings.CUSTOMER,
@@ -991,6 +1014,67 @@ def _recommendations(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     return common.count(con, "recommendation_trend")
 
 
+def _new_york(column: str) -> str:
+    """The New York clock time of a UTC ``TIMESTAMP`` column."""
+    return f"(({column} AT TIME ZONE 'UTC') AT TIME ZONE 'America/New_York')"
+
+
+def _analyst_actions(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
+    """``analyst_action``: each company's dated analyst actions, named by :func:`_company_ticker`'s ticker. Where Yahoo
+    later sent a firm's action of the same second with other values, the newest it sent. A company that moved to a new
+    SEC number keeps under the old one only what was not answered under the new one."""
+    _clear(con, "analyst_action", ciks, "true")
+    _company_ticker(con)
+    values = ", ".join(f'e."{c}"' for c in yf_upgrades.TEXTS + yf_upgrades.TARGETS)
+    con.execute(f"""
+        INSERT INTO analyst_action
+        SELECT e.cik, coalesce(t.ticker, e.ticker) AS ticker, e.graded_at,
+               CAST({_new_york('e.graded_at')} AS DATE), {values}, '{yf_upgrades.NAME}',
+               e.source_as_of, e.fetched_at, e.run_id
+        FROM {yf_upgrades.STAGING} e LEFT JOIN {COMPANY_TICKER} t ON t.cik = e.cik
+        WHERE e.cik IS NOT NULL AND e.graded_at IS NOT NULL
+        QUALIFY row_number() OVER (PARTITION BY e.cik, e.graded_at, e.firm
+                                   ORDER BY e.source_as_of DESC, e.fetched_at DESC, {values}) = 1""")
+    con.execute("""DELETE FROM analyst_action WHERE cik NOT IN (SELECT cik FROM fundamental_company)
+                   AND (ticker, graded_at, coalesce(firm, '')) IN (
+                       SELECT (c.ticker, n.graded_at, coalesce(n.firm, '')) FROM analyst_action n
+                       JOIN fundamental_company c ON c.cik = n.cik)""")
+    # What is left under a number not on our list and a ticker of our list: the company's own older number, or another
+    # company that had the ticker before, which must not be read as this one's.
+    ours = sorted({pre for pres in common.predecessor_ciks().values() for pre in pres})
+    con.execute("""UPDATE analyst_action SET ticker = NULL WHERE cik NOT IN (SELECT cik FROM fundamental_company)
+                   AND ticker IN (SELECT ticker FROM fundamental_company) AND NOT list_contains(?::VARCHAR[], cik)""", [ours])
+    return common.count(con, "analyst_action")
+
+
+def _earnings_releases(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
+    """``earnings_release``: the SEC's own list of every filer, and what ``filing_item`` has that it has not: the
+    releases since that list was read, and a predecessor's under its successor's CIK (:func:`_predecessor_filings`)."""
+    _clear(con, "earnings_release", ciks, "true")
+    _company_ticker(con)
+    forms = ", ".join(f"'{f}'" for f in sec_releases.FORMS)
+    con.execute(f"""
+        INSERT INTO earnings_release
+        WITH r AS (
+            SELECT cik, accession, form, filing_date, report_date, accepted_at, '{sec_releases.NAME}' AS source,
+                   source_as_of, fetched_at, run_id FROM {sec_releases.STAGING}
+            UNION ALL
+            SELECT cik, accession, form, filing_date, report_date, accepted_at, source, source_as_of, fetched_at, run_id
+            FROM filing_item f
+            WHERE item = '{EARNINGS_8K_ITEM}' AND form IN ({forms})
+              AND NOT EXISTS (SELECT 1 FROM {sec_releases.STAGING} b WHERE b.cik = f.cik AND b.accession = f.accession)
+            QUALIFY row_number() OVER (PARTITION BY cik, accession ORDER BY source_as_of DESC, fetched_at DESC) = 1),
+        names AS (SELECT cik, max(name) AS name FROM (
+            SELECT cik, company_name AS name FROM {sec_releases.STAGING}
+            UNION ALL SELECT cik, coalesce(entity_name, name) FROM fundamental_company
+            WHERE cik NOT IN (SELECT cik FROM {sec_releases.STAGING})) GROUP BY cik)
+        SELECT r.cik, n.name, t.ticker, r.accession, r.form, r.filing_date, r.report_date, r.accepted_at,
+               {_new_york('r.accepted_at')}, r.source, r.source_as_of,
+               r.fetched_at, r.run_id
+        FROM r LEFT JOIN names n ON n.cik = r.cik LEFT JOIN {COMPANY_TICKER} t ON t.cik = r.cik""")
+    return common.count(con, "earnings_release")
+
+
 def _estimate_view(con: duckdb.DuckDBPyConnection) -> None:
     # The old ``estimate_snapshots`` shape (Earnings Radar's D14), one row per ticker and period: the newest.
     values = ", ".join(f'"{c}"' for c in estimates.value_columns())
@@ -1347,6 +1431,8 @@ class FundamentalsTables:
         counts["customer_share"] = _customers(con, ciks)
         counts["estimate_latest"] = _estimates(con, ciks)
         counts["recommendation_trend"] = _recommendations(con, ciks)
+        counts["analyst_action"] = _analyst_actions(con, ciks)
+        counts["earnings_release"] = _earnings_releases(con, ciks)
         counts["peer_group"] = _peers(con, run_id=ctx.run_id, ciks=ciks)
         counts["source_difference"] = _differences(con, ciks)
         _views(con)
