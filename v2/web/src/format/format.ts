@@ -191,8 +191,8 @@ export function asofText(asof: string | null, nowMs: number): string {
 }
 
 /** `source · as of 23:36 · 44m ago · build 1f2c9ab` — contract §7, in that exact order; a day-only as-of prints
- * `as of 10 Dec · 1d ago`, one nobody knows says so once. `dated`
- * puts the day before a clock time too. */
+ * `as of 10 Dec · 1d ago`, one nobody knows says so once. `dated` puts the day before
+ * a clock time too. */
 export function footerLine(spec: FooterSpec): string {
   const ms = parseAsof(spec.asof);
   return [
