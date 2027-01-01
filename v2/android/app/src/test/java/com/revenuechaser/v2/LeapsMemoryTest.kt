@@ -11,8 +11,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
-import java.lang.management.ManagementFactory
-import java.lang.management.MemoryType
 import java.util.concurrent.TimeUnit
 
 /** The contracts of the session that closed the app on 1 Jan 2027: 191 of the 192 MB a phone gave it (#3499). */
@@ -29,8 +27,9 @@ fun main(args: Array<String>) {
     val older = parseLeaps(File(args[0]).readBytes()).session!!
     val second = cards(older)
     check(first.size == CONTRACTS && second.size == CONTRACTS && first[0].con == second[0].con && body.isNotEmpty())
-    val peak = ManagementFactory.getMemoryPoolMXBeans().filter { it.type == MemoryType.HEAP }.sumOf { it.peakUsage.used } shr 20
-    println("${body.size shr 20} MB of bytes, at most $peak MB of heap with what was not collected yet")
+    System.gc()
+    val held = Runtime.getRuntime().let { it.totalMemory() - it.freeMemory() }
+    println("${body.size shr 20} MB of bytes, ${held shr 20} MB held with both days on screen: ${first[0].con}, ${second[0].con}, ${body[0]}")
 }
 
 class LeapsMemoryTest {
