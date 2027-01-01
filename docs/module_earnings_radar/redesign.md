@@ -21,7 +21,7 @@ layout changes all live here; every rule and GUI item is implemented.
 Date: 2026-09. Status: shipped. `R8_SIGN` changed from `-1` (fade crowded retail,
 PEAD) to `+1` (**retail call share is momentum**). `retail_call_share > 0.65`
 now scores **+20** instead of −20; the threshold (`R8_RETAIL_FADE = 0.65`),
-weight (`0.10`) and magnitude (`20`) are unchanged. The R8 section below is the
+weight (`0.10`, 0 since `SELECTION_VERSION` 13: no vote until a test shows an edge) and magnitude (`20`) are unchanged. The R8 section below is the
 original fade spec — **its polarity is superseded by this entry**; every
 `fade 10%` / `−20` label in this file should read `momentum 10%` / `+20`.
 `R8_SIGN` remains the tunable; the v2 calibration sign sweep was removed with
@@ -535,8 +535,8 @@ Earnings-gap days are dropped from β.
 
 ### Badge ≠ veto_flag
 
-The two cuts written as 4 and 2 below are `R6_RATE_VETO` / `R6_RATE_HIGH`,
-recalibrated to **26 / 22** on 21 Nov 2026 (#635): measured over a run's cards,
+The cut written as 4 below is `R6_RATE_VETO`; the one written as 2 is gone (avo, 31 Dec 2026).
+They were recalibrated to **26 / 22** on 21 Nov 2026 (#635): measured over a run's cards,
 4 and 2 marked 82% and 100% of the names. The shape of the rule is unchanged —
 see `r6_macro.md` for the distribution and the current numbers.
 

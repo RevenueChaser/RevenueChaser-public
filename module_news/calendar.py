@@ -203,16 +203,19 @@ def build(now: float | None = None, run_id: str | None = None) -> dict:
 
 #: The figure the market watches among the releases of one minute, first one first (#3043; payrolls before the jobless rate:
 #: avo, 27 Dec 2026; the rate before the meeting, whose own row has no figures). A name counts when it starts with one of
-#: these; side series and index levels are not listed.
+#: these; side series and index levels are not listed, and a name that goes on as one of ``_SIDE`` does not count (#3150).
 _HEADLINES = (
     "non farm payrolls", "nonfarm payrolls", "interest rate", "fomc meeting", "inflation rate yoy", "inflation rate mom",
     "core pce price index", "gdp growth rate", "retail sales mom", "ism manufacturing pmi", "ism services pmi", "ppi mom",
     "initial jobless claims", "jolts job openings", "michigan consumer sentiment", "housing starts",
 )
+_SIDE = (" private ", " projection ", " reserve balances ")
 
 
 def _headline_rank(name) -> int:
     words = econ_importance._words(name)
+    if any(side in words for side in _SIDE):
+        return len(_HEADLINES)
     return next((i for i, head in enumerate(_HEADLINES) if words.startswith(f" {head} ")), len(_HEADLINES))
 
 
@@ -252,8 +255,9 @@ _MEANS = (
     (("pce",), "The inflation measure the Fed targets: the personal consumption expenditures price index."),
     (("ppi",), "Measures the change in producer prices; read as a leading indicator of consumer inflation."),
     (("payrolls", "revision"), "The yearly correction of the payrolls count; it rewrites how many jobs the past year added."),
-    (("nonfarm",), "The monthly change in non-farm payrolls; the most important gauge of the labour market."),
-    (("non farm",), "The monthly change in non-farm payrolls; the most important gauge of the labour market."),
+    (("payrolls", "private"), "The monthly change in jobs at private employers; one part of the payrolls report."),
+    (("nonfarm", "payrolls"), "The monthly change in non-farm payrolls; the most important gauge of the labour market."),
+    (("non farm", "payrolls"), "The monthly change in non-farm payrolls; the most important gauge of the labour market."),
     (("employment", "report"), "The monthly employment report: new jobs, the unemployment rate and wages."),
     (("employment", "situation"), "The monthly employment report: new jobs, the unemployment rate and wages."),
     (("jobless", "claims"), "Weekly initial jobless claims; an early read on sudden shifts in the labour market."),
@@ -267,6 +271,8 @@ _MEANS = (
     (("housing", "starts"), "New housing starts; a gauge of the rate-sensitive housing market."),
     (("fomc", "minutes"), "The minutes of the Fed's last meeting: how officials saw rates then. No decision is made today."),
     (("fomc",), "The Fed's rate decision; it can set the direction of every market."),
+    (("interest rate projection",), "Where Fed officials expect the policy rate to be; a projection, not the decision."),
+    (("interest rate on reserve balances",), "The rate the Fed pays banks on their reserves; it moves with the Fed's rate decision."),
     (("interest rate",), "The Fed's rate decision; it can set the direction of every market."),
     (("rate", "decision"), "The Fed's rate decision; it can set the direction of every market."),
 )

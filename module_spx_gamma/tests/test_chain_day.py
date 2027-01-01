@@ -94,11 +94,33 @@ def test_max_pain_is_the_strike_that_pays_holders_least():
                                {"strike": 80.0, "call_oi": 0, "put_oi": 0}]) == 90.0
 
 
-def test_contracts_carry_the_mean_delta_and_no_quote():
-    chain = chain_day.raw(SESSION, ROWS)["target_chain"]["data"]
-    call = next(c for c in chain if c["option_symbol"].endswith("C06900000"))
-    assert call["delta"] == pytest.approx(0.5) and call["open_interest"] == 500
+def test_contracts_carry_the_delta_of_their_own_volatility_and_no_quote():
+    """#3115: 800 of the 1,000 contracts at 6,800 have no greeks, so the stored delta sum over all of them read 0.1."""
+    part = {**row(NEXT, 6800.0, 1000, 1000, 4e9, -4e9, call_delta=0.5 * 200 * 100, put_delta=-0.5 * 200 * 100),
+            "contracts": 4, "with_greeks": 2}
+    chain = chain_day.raw(SESSION, [*ROWS[:2], part, *ROWS[3:]])["target_chain"]["data"]
+    call, put = (next(c for c in chain if c["option_symbol"].endswith(k)) for k in ("C06800000", "P06800000"))
+    assert (call["delta"], put["delta"]) == (pytest.approx(0.5, abs=0.02), pytest.approx(-0.5, abs=0.02))
+    assert call["open_interest"] == 1000
     assert "nbbo_bid" not in call, "no quote on this table: the price is modeled"
+
+
+@pytest.mark.parametrize("session, expiry", [(SESSION, NEXT), (date(2026, 12, 23), date(2026, 12, 24)),
+                                             (date(2026, 12, 24), date(2026, 12, 28))],
+                         ids=["full day", "expiry on a half day", "quoted on a half day"])
+def test_a_contracts_delta_is_the_stored_one_or_the_same_solved_again(session, expiry):
+    """#3115: every delta solved again on a 24-hour clock moved the 25-delta put of 21 Dec 2026 one strike."""
+    from revenuechaser.rcdata.build.options import alpaca_chain, thetadata_spx_chain
+    solved, _ = alpaca_chain.ours(SPOT, 6850.0, expiry, "C", 12.0, thetadata_spx_chain.quote_at(session))
+
+    def delta(with_greeks, stored):
+        r = {**row(expiry, 6850.0, 100, 100, 1e9, -1e9, call_iv=solved["iv"], call_delta=stored * 100 * 100),
+             "session_date": session, "dte_days": (expiry - session).days, "contracts": 4, "with_greeks": with_greeks}
+        chain = chain_day.raw(session, [r])["option_chain"]["data"]
+        return next(c["delta"] for c in chain if c["option_symbol"].endswith("C06850000"))
+
+    assert delta(4, 0.31) == pytest.approx(0.31), "every contract has greeks: the stored delta as it is"
+    assert delta(2, 0.31) == pytest.approx(solved["delta"], abs=1e-6), "one without: the store's own clock"
 
 
 def test_a_session_with_no_live_expiry_is_no_day():

@@ -486,13 +486,13 @@ WIDER = {**{name: 1_000 for name in BOOK}, **NEW, "S": 1_000}
     pytest.param([BOOK, {"A": 30_000, "B": 30_000}], [0, 1], id="two of the names"),
     pytest.param([BOOK, {n: 15_000 for n in "ABCD"}], [0, 1], id="too few names in the second"),
     pytest.param([{n: 15_000 for n in "ABCD"}, BOOK], [0, 1], id="too few names in the first"),
-    pytest.param([{f"{n}0": 100 for n in BOOK}, {f"{n}0": 200 for n in BOOK}], [0, 1], id="no values"),
+    pytest.param([{n: (100, 0) for n in BOOK}, {n: (200, 0) for n in BOOK}], [0, 1], id="no values"),
     pytest.param([{**BOOK, "G CALL": 9_000}, MORE], [0, 1], id="the calls are gone"),
     pytest.param([{**BOOK, "G CALL": 10}, MORE], [1], id="a few calls are gone"),
     pytest.param([{**BOOK, "G CALL": 10}, {**MORE, "G CALL": 11}], [1], id="other counts, calls too"),
     pytest.param([{**{n: 1_000 for n in BOOK}, "G CALL": 54_000}, {**BOOK, "G CALL": 1_000}], [0, 1],
                  id="the total is near by its calls only"),
-    pytest.param([{**BOOK, "G CALL": 10}, {**MORE, "G CALL": 90_000}], [1], id="the calls again, many more"),
+    pytest.param([{**BOOK, "G CALL": 9_000}, {**MORE, "G CALL": 90_000}], [1], id="the calls again, many more"),
     pytest.param([{**BOOK, **_calls("GHIJKLST")}, {**WIDER, **_calls("GHIJKLST", 11_000)}], [0, 1],
                  id="the calls again and many new shares"),
     pytest.param([{**WIDER, **_calls("GHIJKLST")}, {**BOOK, **_calls("GHIJKLST", 11_000)}], [0, 1],
@@ -504,13 +504,32 @@ WIDER = {**{name: 1_000 for name in BOOK}, **NEW, "S": 1_000}
     pytest.param([{**BOOK, **_calls("GHIJKL")}, {**{n: 10_000 for n in "GHIJKL"}, **_calls("ABCDEF")}], [0, 1],
                  id="calls on the shares, shares of the calls"),
     pytest.param([BOOK, NEW, MORE], [1, 2], id="an addition between the two stays"),
-    pytest.param([BOOK, MORE, BOOK], [1], id="the first report back"),
+    pytest.param([BOOK, MORE, BOOK], [2], id="the first report back"),
     pytest.param([BOOK, {**BOOK, "A": 11_000, **NEW}, BOOK], [1], id="a longer repeat, then the first report back"),
     pytest.param([BOOK, {**BOOK, "A": 11_000}, BOOK], [2], id="never none of the three"),
     pytest.param([BOOK, {**BOOK, "A": 11_000}, BOOK, {"M": 1_000}], [2, 3], id="never none of the three, with an addition"),
     pytest.param([BOOK, {**BOOK, "A": 11_000}, BOOK, {"A": 11_000}], [2], id="never none of the three, and one of their lines"),
     pytest.param([{n: 10_000 for n in "ABCD"}, {**{n: 10_000 for n in "ABC"}, "D": 11_000}, {n: 10_000 for n in "ABCD"}],
                  [2], id="never none of the three, four names each"),
+    pytest.param([BOOK, {n: (10_000, 10) for n in BOOK}, BOOK], [2], id="the first report back after one at wrong values"),
+    pytest.param([{**BOOK, "M": 10_000}, {**BOOK, "G": 10_000}, {"M": 10_000}], [1, 2],
+                 id="the line that the second left out is added"),
+    pytest.param([{**BOOK, "M": 10_000}, MORE, {"M": 10_000}], [1, 2], id="the name that other counts left out is added"),
+    pytest.param([BOOK, {**{n: 9_000 for n in BOOK}, "G": 3_000, "H": 3_000},
+                  {**{n: 9_000 for n in "ABCD"}, "G": 3_000, "H": 3_000, "I": 6_000, "J": 6_000, "K": 6_000}], [2],
+                 id="again with other counts, then line by line"),
+    pytest.param([{n: (100, 200) for n in "ABCD"}, {n: (100, 400) for n in "ABCD"}], [1], id="the same lines, other values"),
+    pytest.param([{"A": 100}, {"A": 100, "A#2": 100, "A#3": 100}], [1], id="one line three times"),
+    pytest.param([{**{f"{n}{i}": 10_000 for n in "ABCD" for i in ("", "#2", "#3")}, "N": 10_000},
+                  {n: 10_000 for n in "ABCDM"}, {"N": 10_000}], [1, 2], id="each line three times, then once, one of them later"),
+    pytest.param([BOOK, {"M": 10_000, "N": 10_000}, {n: 10_000 for n in "GHIJKLSMN"},
+                  {**{n: 10_000 for n in "GHIJKL"}, "S": 11_000}], [0, 1, 3],
+                 id="the addition comes back when the report that gave it again goes"),
+    pytest.param([{**BOOK, "M": 10_000}, {n: 10_000 for n in "CDE"}, {**BOOK, "F": 11_000}, {n: 10_000 for n in "CDE"},
+                  {"M": 10_000}], [2, 4], id="a part of the report once more, after the corrected one, replaces nothing"),
+    pytest.param([{n: 10_000 for n in "MNP"}, {"M": 11_000, "N": 10_000, "P": 10_000},
+                  {"M": 11_000, **{n: 10_000 for n in "NPGHIJKL"}}, {n: 10_000 for n in "GHIJKLS"}], [1, 3],
+                 id="the newest of two such additions comes back"),
     pytest.param([BOOK, {n: 13_000 for n in BOOK}], [0, 1], id="a third more"),
     pytest.param([{**BOOK, **{n: 10 for n in "MNOPQRST"}}, MORE], [0, 1], id="the money again, few of the names"),
     pytest.param([BOOK, {**MORE, **{n: 10 for n in "MNOPQRST"}}], [0, 1], id="the money again among many new names"),
@@ -533,15 +552,16 @@ WIDER = {**{name: 1_000 for name in BOOK}, **NEW, "S": 1_000}
                   {"A": 11_000, "B": 11_000, **_calls("GHIJK", 11_000)}],
                  [0, 1], id="too few shares, enough calls")])
 def test_which_reports_of_a_filers_quarter_count(tmp_path, reports, kept):
-    """#3327: ``_repeated`` over invented reports of one filer and quarter, each ``{name: count}`` at $1 a share (a
-    name with 0 at its end has no value). What is not surely the same report again counts beside it, and one report at
+    """#3327: ``_repeated`` over invented reports of one filer and quarter, each ``{name: count}`` at $1 a share, or
+    ``{name: (count, value)}``; ``A#2`` is a second line of A. What is not surely the same report again counts beside it, and one report at
     least always counts."""
     con = duckdb.connect()
     con.execute("CREATE TABLE h (accession TEXT, cusip TEXT, shares DOUBLE, sh_type TEXT, put_call TEXT, "
                 "value_usd DOUBLE)")
     con.executemany("INSERT INTO h VALUES (?, ?, ?, 'SH', ?, ?)", [
-        (str(i), name.split()[0], count, "Call" if " " in name else None, 0 if name.endswith("0") else count)
-        for i, report in enumerate(reports) for name, count in report.items()])
+        (str(i), name.split()[0].split("#")[0], line[0], "Call" if " " in name else None, line[1])
+        for i, report in enumerate(reports) for name, count in report.items()
+        for line in [count if isinstance(count, tuple) else (count, count)]])
     con.execute(f"COPY h TO '{tmp_path / 'h.parquet'}' (FORMAT parquet)")
     rows = [(str(i), "1", date(2026, 9, 30)) for i in range(len(reports))]
     out = serve._repeated(con, [tmp_path / "h.parquet"], rows, [r[0] for r in rows])
