@@ -2356,6 +2356,21 @@ class ScreenShotsTest {
         capture()
     }
 
+    /** The choices for Mute are in alertsArmedAndFired. */
+    @Test fun alertsMuted() {
+        val pressed = mutableListOf<Any?>()
+        shot { AlertsScreen(AlertsView(ALERTS_KEPT, watch = ALERTS_WATCH, readAtMs = ALERTS_NOW), emptyList(), true, false, ALERTS_NOW, mutedUntil = ALERTS_NOW + 3_600_000, onMute = { pressed += it }) }
+        capture()
+        compose.onNodeWithContentDescription("Unmute price alerts").performScrollTo().performClick()
+        assertEquals(listOf<Any?>(null), pressed)
+    }
+
+    @Test fun alertsPricesTurnedOff() {
+        shot { AlertsScreen(AlertsView(ALERTS_KEPT, watch = ALERTS_WATCH, readAtMs = ALERTS_NOW), emptyList(), true, false, ALERTS_NOW, priceOff = true) }
+        compose.onNodeWithText("Mute price alerts").assertDoesNotExist()
+        capture()
+    }
+
     @Test fun alertsTyping() {
         val ui = AlertsUiState().apply { ticker = "NV"; price = "150" }
         alerts(AlertsView(ALERTS_KEPT.copy(alerts = emptyList(), fired = emptyList()), watch = ALERTS_WATCH), saving = true, ui = ui, names = listOf(FilterRow("NVDA", "NVIDIA Corporation"), FilterRow("NVO", "Novo Nordisk")))
