@@ -18,7 +18,8 @@
   names do and the totals are equal. So do its other lines (calls, puts, principal), at any total, but for
   ``ASIDE`` of its value. An addition with the same names seldom has the same total too: none was found on the live
   store (30 Dec 2026). An addition left out as given again comes back when no report that counts has a name of it: the
-  one that gave it again was itself replaced (UBS O'Connor 2021 Q2).
+  one that gave it again was itself replaced (UBS O'Connor 2021 Q2). The first report filed once more after a corrected
+  one is the filer's newest word, and replaces it.
 - *Long equity only*: ``sh_type`` ``SH`` and no put or call. Principal amounts and options stay in Parquet.
 - *The period is the calendar quarter*: a report period that is not a quarter end (a filer writes 09-29 or 10-01
   for the September quarter) counts in the nearest quarter end (``common.quarter_end``); the filing keeps the
@@ -572,20 +573,20 @@ def _repeated(con: duckdb.DuckDBPyConnection, files, rows, active: list[str]) ->
     # Line by line (#2957): most of the old report's lines stand in the new one, or all of the new one's in the old one.
     # A line the old report writes twice stands again when the new one writes it once (Price Capital, 2020 Q1), but not the
     # other way round. The same lines at other values are a correction.
-    inside = set()
-    for old, new, most, whole in con.execute(f"""
+    inside = {}                                                     # (old, new) -> the two are equal
+    for old, new, most, whole, equal in con.execute(f"""
         WITH n AS (SELECT accession, sum(n) AS n, sum(usd) AS usd FROM _twice_line GROUP BY ALL),
              b AS (SELECT t.old, t.new, sum(o.n) AS again, sum(least(o.n, w.n)) AS both FROM _twice t
                    JOIN _twice_line o ON o.accession = t.old
                    JOIN _twice_line w ON w.accession = t.new AND w.cusip = o.cusip AND w.shares = o.shares
                                      AND w.kind = o.kind GROUP BY ALL)
         SELECT b.old, b.new, b.again > {REPEATED!r} * od.n,
-               b.both = nw.n AND (b.both < od.n OR nw.usd IS NOT DISTINCT FROM od.usd)
+               b.both = nw.n AND (b.both < od.n OR nw.usd IS NOT DISTINCT FROM od.usd), b.both = od.n
         FROM b JOIN n od ON od.accession = b.old JOIN n nw ON nw.accession = b.new""").fetchall():
         if most:
             again.add((old, new))
         if whole:
-            inside.add((old, new))
+            inside[old, new] = equal
     shared = {(old, new): whole for old, new, whole in con.execute("""
         SELECT t.old, t.new, count(*) = count(o.cusip) FROM _twice t JOIN _twice_name w ON w.accession = t.new
         LEFT JOIN _twice_name o ON o.accession = t.old AND o.cusip = w.cusip AND o.kind = w.kind
@@ -594,15 +595,19 @@ def _repeated(con: duckdb.DuckDBPyConnection, files, rows, active: list[str]) ->
     for reports in sets.values():
         kept: list[str] = []
         for i, new in enumerate(reports):
+            # an earlier report filed once more, after another had replaced it: the newest word, it replaces that one
+            back = any(inside.get((old, new)) for old in reports[:i] if old in out) and any(
+                (old, new) in again and (old, new) not in inside for old in kept)
             # nothing new: its lines stood in an earlier report, and no name of them went with that one
-            if any((old, new) in inside for old in reports[:i]) and any(shared.get((old, new)) for old in kept):
+            if not back and any((old, new) in inside for old in reports[:i]) and any(
+                    shared.get((old, new)) for old in kept):
                 out.add(new)
                 continue
             out |= {old for old in kept if (old, new) in again}
             kept = [old for old in kept if old not in out] + [new]
         # An addition whose names stand in nothing that counts: the report that gave it again went for one without it
         # (UBS O'Connor, 2021 Q2).
-        for acc in reports:
+        for acc in reversed(reports):
             if acc in out and not any((acc, k) in shared or (k, acc) in shared for k in kept):
                 out.discard(acc)
                 kept.append(acc)
