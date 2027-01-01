@@ -1006,7 +1006,7 @@ def api_earnings_around():
         return jsonify(ok=False, error="bad ticker"), 400
     try:
         card = around.card_of(_earnings_answer(False), ticker)
-        answer = _memo_render("module_earnings_radar_around", (ticker, *(card or {}).values()), lambda: around.answer(ticker, card))
+        answer = _memo_whole("module_earnings_radar_around", (ticker, *(card or {}).values()), lambda: around.answer(ticker, card), around.whole)
     except Exception as exc:  # noqa: BLE001 - one part of the panel: it says so, and nothing is kept
         logger.warning("moves around earnings of %s failed: %s: %s", ticker, type(exc).__name__, exc)
         return jsonify(ok=False, error="the stored prices or reports could not be read"), 503

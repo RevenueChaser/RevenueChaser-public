@@ -8,6 +8,9 @@ what happened before: no rule, gate or order of the cards reads it.
 The day a report was traded is the one Edge uses (``shown.reaction_session``); where the filing times do not decide it, the
 path leaves the report day's own close out, as the card's two-day "Report move" does. So the first figure after a report is
 always one the card shows too.
+
+Under it, for the reports that have them: the big option trades of the ten sessions before a report, bullish and bearish
+dollars a session, short-dated and LEAPS apart (``rcdata.read.report_option_days``, loaded once from a finished file).
 """
 from __future__ import annotations
 
@@ -158,6 +161,46 @@ def _other_days(cik: str, since: date) -> dict[str, date]:
             for r in read.earnings_report_history(cik, since)}
 
 
+def _flow(ticker: str, frames: list[tuple[str, str]]) -> dict | None:
+    """The option days of the reports in ``frames`` (``(report day, last untouched close)``), or None when the store holds none.
+    A report's places run from its first stored session to the last untouched close, which for a report after the close is
+    the report day itself and is never stored. ``why`` says what kept a session from being read; a read session in which
+    nothing was counted has None for its dollars. The files go by Compustat's report day, which may lie a session beside ours."""
+    frames = list(dict.fromkeys(frames))              # two quarters reported on one day are one report here
+    held = read.security_ids([ticker]).get(ticker) if frames else None
+    days = [date.fromisoformat(day) for day, _ in frames]
+    stored: dict[date, dict[date, dict]] = {}
+    for r in read.report_option_days(held, _before(min(days)), calendar.next_trading_day(max(days))) if held else []:
+        stored.setdefault(_as_date(r["report_day"]), {})[_as_date(r["session_date"])] = r
+    out = []
+    for day, (said, day0) in zip(days, frames):
+        near = [d for d in stored if _before(day) <= d <= calendar.next_trading_day(day)]
+        rows = stored[min(near, key=lambda d: abs(d - day))] if near else {}
+        places, here = [], min(rows, default=None)
+        while here is not None and here <= date.fromisoformat(day0):
+            r = rows.get(here) or {"read": False, "reason": "the stored sessions end before the report day"}
+            places.append({"day": here.isoformat(), "why": "" if r["read"] else r["reason"],
+                           **{g: [float(r[f"{g}_{c}"]) for c in ("up", "down")] if r["read"] and r[f"{g}_up"] is not None else None
+                              for g in ("short", "leaps")}})
+            here = calendar.next_trading_day(here)
+        if any(not p["why"] for p in places):
+            out.append({"day": said, "places": places})
+    return {"reports": out, "failed": False} if stored else None
+
+
+def _flow_or_word(ticker: str, frames: list[tuple[str, str]]) -> dict | None:
+    """``_flow``; a read that fails takes only this part of the panel with it, and ``whole`` keeps the answer from being kept."""
+    try:
+        return _flow(ticker, frames)
+    except Exception as exc:  # noqa: BLE001 - the prices and reports above it were read
+        logger.warning("option days of %s failed: %s: %s", ticker, type(exc).__name__, exc)
+        return {"reports": [], "failed": True}
+
+
+def whole(answer: dict) -> bool:
+    return not (answer.get("flow") or {}).get("failed")
+
+
 # ── the answer ───────────────────────────────────────────────────────────────
 
 def _view(closes: Closes, fund: Closes | None, days: list[date]) -> dict:
@@ -205,7 +248,7 @@ def _implied(pct: float, line: list | None) -> dict | None:
 
 def answer(ticker: str, card: dict | None, today: date | None = None) -> dict:
     """What the panel draws of ``ticker``. ``card``: ``{day, session, implied, unconfirmed}`` of its row on the Radar's page, None when it
-    has none. A read that fails raises, so a half answer is never kept."""
+    has none. A read that fails raises, so a half answer is never kept; only the option days may fail alone (``whole``)."""
     today = today or calendar.today_ny()
     cik = next((str(r["cik"]) for r in read.fundamental_companies([ticker]) if r.get("cik")), None)
     rows = shown.past_reports(results.believable(read.earnings_reported(cik)) if cik else [], [], today)[:max(WINDOWS)]
@@ -255,7 +298,7 @@ def answer(ticker: str, card: dict | None, today: date | None = None) -> dict:
         "reports": reports, "coming": coming, "why": why,
         "implied": _implied(card["implied"], lead["own"]["line"]) if coming or stored else None,
         "windows": {str(n): {basis: average(reports[:n], basis) for basis in ("own", "rel")} for n in WINDOWS},
-        "flow": None,                                             # option buying and selling per day: the second step of C47
+        "flow": _flow_or_word(ticker, [(r["day"], r["day0"]) for r in reports]),
     }
 
 
