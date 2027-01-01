@@ -13,7 +13,7 @@ not used. Raw ``raw/thetadata/iv_history/<ROOT>/<YYYY-MM>_{eod,stock}.csv.gz`` (
 ``STOCK_FROM``, whose spot is our price store's close); a month is held
 when its answers exist, so a pass stopped by ``RUN_BUDGET_S`` goes on where it stopped.
 
-**The rows**: per root and session, our IV (``alpaca_chain.ours``, Black-76 on the closing mid at the 16:00 close)
+**The rows**: per root and session, our IV (``alpaca_chain.ours``, Black-76 on the closing mid at the day's close)
 of the strikes nearest the close, in the expiries 2 to ``REACH`` days out, then the 30-day IV by the evening chain's
 own rule (``thetadata_option_chain.iv30``). ``iv_daily`` rows of source ``thetadata``, the evening chain's: one series.
 The evening rows of the same session win (the newest ``fetched_at``); ``LAST`` is the day before the chain's first.
@@ -21,8 +21,6 @@ Terms: individual use (F38); no ThetaData row in this public repository.
 """
 from __future__ import annotations
 
-import csv
-import io
 import functools
 import threading
 import time
@@ -34,6 +32,7 @@ import duckdb
 
 from ....core import calendar
 from .. import base, thetadata
+from ..thetadata import positive as _num, stored_rows as _rows
 from . import KIND, alpaca_chain, tables
 from . import thetadata_option_chain as chain
 
@@ -104,19 +103,6 @@ def store_closes(ticker: str) -> dict[str, float]:
     from ... import read
     bars = read.ticker_bars([ticker], start=FIRST, end=min(STOCK_FROM - timedelta(days=1), LAST), basis="nominal")
     return {f"{d:%Y-%m-%d}": x for d, c in zip(bars["session_date"], bars["close"]) if (x := _num(c))}
-
-
-def _rows(path: Path) -> list[dict[str, str]]:
-    text = base.read_raw(path).decode("utf-8") if path.exists() else ""
-    return list(csv.DictReader(io.StringIO(text))) if text.strip() else []
-
-
-def _num(v) -> float | None:
-    try:
-        x = float(v)
-    except (TypeError, ValueError):
-        return None
-    return x if x > 0 else None
 
 
 def day_ivs(day: date, spot: float, contracts: list[dict]) -> float | None:

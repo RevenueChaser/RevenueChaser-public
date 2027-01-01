@@ -82,11 +82,11 @@ fun RcPanelHeader(title: String, scope: String?, count: Int?) {
         RcTitle(title, if (scope == null) Modifier.weight(1f) else Modifier.alignByBaseline(), maxLines = if (scope == null) 2 else 1)
         if (scope != null) Text(
             " · $scope", color = c.muted, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).alignByBaseline(),
+            modifier = Modifier.weight(1f).alignByBaseline().padding(end = 6.dp),
         )
         if (count != null) {
             Box(Modifier.clip(RoundedCornerShape(999.dp)).background(c.accentSoft).padding(horizontal = 8.dp, vertical = 2.dp)) {
-                Text("$count", color = c.accent, fontSize = 11.sp, style = Tabular)
+                Text(coWhole(count), color = c.accent, fontSize = 11.sp, style = Tabular)
             }
         }
     }
@@ -173,7 +173,7 @@ fun RowScope.Cell(weight: Float, place: Place, content: @Composable () -> Unit) 
 
 /** The footer line (contract §7): `source · as of … · age · build id`. */
 @Composable
-fun RcFooter(text: String, maxLines: Int = 2) {
+fun RcFooter(text: String, maxLines: Int = 3) {
     Text(
         text, color = LocalRc.current.muted, fontSize = 11.sp, style = Tabular, maxLines = maxLines,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),

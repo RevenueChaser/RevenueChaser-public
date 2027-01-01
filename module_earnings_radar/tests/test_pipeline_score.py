@@ -217,7 +217,7 @@ class TestR6YieldBetaWiring:
         audit = (card.rule_audit or {}).get("rule6_macro", {})
         assert audit.get("available") is True
         assert audit.get("flags") == []
-        assert any("extreme rate sensitivity" in x for x in audit.get("reasons") or [])
+        assert any("with the 10-year yield in the last 60 sessions" in x for x in audit.get("reasons") or [])
 
     def test_no_dgs10_leaves_r6_unavailable(self):
         p = _make_pipeline({}, {"AAPL": {"earnings_date": "2026-08-14",

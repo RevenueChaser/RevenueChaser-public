@@ -390,13 +390,14 @@ private fun LazyListScope.drawn(id: String, rows: List<F13Drawn>, l: Listing, to
     }
 }
 
-/** A choice of many: a button with the pick, and the list under it. Each option says whether it can be taken. */
+/** A choice of many: a button with the pick, and the list under it. Each option says whether it can be taken.
+ * [shown] is what the closed button says where the picked line is too long for one. */
 @Composable
-internal fun F13Menu(options: List<Triple<String, String, Boolean>>, picked: String, onPick: (String) -> Unit) {
+internal fun F13Menu(options: List<Triple<String, String, Boolean>>, picked: String, shown: String? = null, onPick: (String) -> Unit) {
     val c = LocalRc.current
     var open by remember { mutableStateOf(false) }
     Box {
-        RcButton("${options.firstOrNull { it.first == picked }?.second ?: picked} ▾", { open = true })
+        RcButton("${shown ?: options.firstOrNull { it.first == picked }?.second ?: picked} ▾", { open = true })
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = c.card) {
             options.forEach { (key, label, can) ->
                 DropdownMenuItem(text = { Text(label, color = if (key == picked) c.accent else if (can) c.fg else c.muted, fontSize = 12.5.sp) }, onClick = { open = false; onPick(key) }, enabled = can)

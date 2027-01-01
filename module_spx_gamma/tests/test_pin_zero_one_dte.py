@@ -99,6 +99,8 @@ def test_a_friday_sums_the_monday_expiry_as_1_dte_into_the_pin(after_monday_clos
 
 def _raw_on(day: str, zero_one: dict) -> dict:
     raw = make_raw()
+    own = raw["strike_expiry"]["2026-08-14"]["data"]
+    raw["strike_expiry"] = {day: {"data": [{**r, "expiry": day} for r in own]}}      # the page's own expiry, not August's (#3150)
     raw["zero_one_dte"] = zero_one
     raw["store_inputs"] = {"zero_one_dte": {k: v for k, v in zero_one.items() if k != "dollars"}}
     return raw

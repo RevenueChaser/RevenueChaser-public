@@ -97,7 +97,9 @@ from .options import thetadata_spx_chain as _options_thetadata_spx_chain  # noqa
 from .options import thetadata_vix_chain as _options_thetadata_vix_chain  # noqa: E402
 from .options import thetadata_far_contracts as _options_thetadata_far_contracts  # noqa: E402
 from .options import thetadata_option_chain as _options_thetadata_option_chain  # noqa: E402
+from .options import thetadata_option_trades as _options_thetadata_option_trades  # noqa: E402
 from .options import thetadata_iv_history as _options_thetadata_iv_history  # noqa: E402
+from .options import report_option_days as _options_report_option_days  # noqa: E402
 from .options import uw_screener as _options_uw_screener  # noqa: E402
 
 DATASETS.update({d.name: d for d in (_options_uw_list.DATASET, _options_uw_screener.DATASET,
@@ -108,7 +110,9 @@ DATASETS.update({d.name: d for d in (_options_uw_list.DATASET, _options_uw_scree
                                      _options_alpaca_chain.DATASET, _options_thetadata_spx_chain.DATASET,
                                      _options_thetadata_far_contracts.DATASET,
                                      _options_thetadata_option_chain.DATASET,
+                                     _options_thetadata_option_trades.DATASET,
                                      _options_thetadata_iv_history.DATASET,
+                                     _options_report_option_days.DATASET,
                                      _options_thetadata_vix_chain.DATASET)})
 
 # The SEC form reader (#757, serving kind ``sec_forms``): one dataset, cutting what ``sec/filings`` already stored.

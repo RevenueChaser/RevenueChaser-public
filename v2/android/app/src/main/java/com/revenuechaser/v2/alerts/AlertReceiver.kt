@@ -18,11 +18,17 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Android calls this when Tailscale is back after a look that found it off, after a restart of the phone and after an
- * update of the app. The looks around New York's hours are [AlertWatch]'s own.
+ * update of the app; and a notification's Mute and Unmute call it. The looks around New York's hours are [AlertWatch]'s own.
  */
 class AlertReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val ctx = context.applicationContext
+        if (intent.action == MUTE) {
+            val now = System.currentTimeMillis()
+            var end = MuteFor("", intent.getLongExtra(SPAN, 0), intent.getLongExtra(UNTIL, 0)).end(now)
+            if (end in 1..now) end = ((AlertNotices.known(ctx)?.close ?: 0.0) * 1000).toLong() // yesterday's button: today's close
+            return Mute.set(ctx, end.takeIf { it > 0 })
+        }
         val back = intent.action == BACK
         AlertNotices.channels(ctx)
         // Before any look: Android lets a restart start the line only for the first seconds.
@@ -51,9 +57,19 @@ class AlertReceiver : BroadcastReceiver() {
 
     companion object {
         const val BACK = "com.revenuechaser.v2.alerts.BACK"
+        const val MUTE = "com.revenuechaser.v2.alerts.MUTE"
+        private const val SPAN = "span"
+        private const val UNTIL = "until"
         private const val LOOK_MS = 20_000L
         private const val SETTLE_MS = 5_000L
         private const val AGAIN_MS = 60_000L
+
+        /** What a notification's button does; [choice] null turns the sound on. */
+        fun mute(ctx: Context, choice: MuteFor?): PendingIntent = PendingIntent.getBroadcast(
+            ctx, if (choice == null) 1 else if (choice.spanMs > 0) 2 else 3, // Android tells intents apart by this number, not by their extras
+            Intent(MUTE, null, ctx, AlertReceiver::class.java).putExtra(SPAN, choice?.spanMs ?: 0L).putExtra(UNTIL, choice?.untilMs ?: 0L),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
 
         /** Asks Android for one call when a VPN network is up, also while the app is closed. Up already, it calls at once.
          * Android forgets the request 5 s after the call, so a look that finds no VPN asks again. */

@@ -153,7 +153,7 @@ for (const theme of ['light', 'dark'] as const) {
   test(`live screen, ${theme}: prices, candles, another ticker, no scroll, no CSP refusal`, async ({ page }) => {
     mkdirSync(SHOTS, { recursive: true });
     const errors = await open(page, theme);
-    await expect(page.locator('tr[data-sym="CCC"]')).toContainText('close 22 Dec · line cap');
+    await expect(page.locator('tr[data-sym="CCC"]')).toContainText(/close 22 Dec( 2026)? · line cap/); // the page names a year that is over
 
     const chart = page.locator('.rc-live-chart');
     await expect(chart.locator('[data-rc="candle-last"]')).toBeVisible();

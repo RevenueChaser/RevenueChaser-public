@@ -33,6 +33,14 @@ def test_an_expiry_sums_its_calls_and_puts_and_prices_its_premium_at_the_vwap():
     assert by[E2]["put_premium"] == 300.0 and by[E2]["call_volume"] == 0
 
 
+def test_a_side_without_any_open_interest_stays_empty_and_a_known_zero_stays_zero():
+    rows = [_c(E1, "C", 100, vol=5, oi=None), _c(E1, "C", 105, oi=None), _c(E1, "P", 100, oi=0),
+            _c(E2, "C", 100, oi=None), _c(E2, "C", 105, oi=7)]
+    one, two = alpaca_chain.expiry_rows(rows)
+    assert (one["call_open_interest"], one["put_open_interest"], one["call_volume"]) == (None, 0, 5)
+    assert (two["call_open_interest"], two["put_open_interest"]) == (7, None), "what is known is summed"
+
+
 def test_the_at_the_money_pair_is_the_strike_nearest_the_spot_with_both_mids():
     rows = [_c(E1, "C", 100, mid=3.0), _c(E1, "P", 100, mid=None),          # nearest, but no put mid
             _c(E1, "C", 102, mid=2.0), _c(E1, "P", 102, mid=3.5),

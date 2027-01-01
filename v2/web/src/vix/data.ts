@@ -111,7 +111,7 @@ export function termSentences(
   const { expiries } = data.term;
   const { sessions, front_call_oi, vix_close } = data.history;
   const front = expiries[0];
-  // The chart's legend prints the last point; naming its expiry keeps the two figures from reading as a contradiction.
+  // Each figure with its expiry: the legend gives none, for its last point is the farthest expiry (#3452).
   const far = expiries.filter((expiry) => atmPercent(expiry.atm_iv) !== null).at(-1);
   const farLabel = far === expiries.at(-1) ? 'farthest expiry' : 'farthest expiry with an IV';
   const farText = far && far !== front ? ` · ${farLabel} ${shortExpiry(far.expiry)}: ${percentLabel(far.atm_iv)}` : '';
