@@ -192,7 +192,8 @@ def build_iron_butterfly(snapshot: dict) -> dict | None:
     if spot is None or not chain or pin is None:
         return None
 
-    strikes = {r["strike"] for r in chain if r.get("strike") is not None}
+    calls, puts = ({r["strike"] for r in chain if r.get("type") == side and r.get("strike") is not None} for side in "CP")
+    strikes = calls & puts or calls | puts        # the centre sells both sides, so a strike with both comes first (#3402)
     # The pin is often not a chain strike (equilibrium fallback, spot rounded to 5): centre on the strike nearest the
     # pin, not spot (M3 5-C, 12.1-F3).
     center = pin if pin in strikes else min(strikes, key=lambda s: abs(s - pin))

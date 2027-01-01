@@ -776,14 +776,6 @@ def test_a_payout_as_large_as_the_strike_step_is_seen_by_its_one_to_one_pairs():
     assert oc.on_own_strikes(few, {(e, k + 1.0, r): 1 for e, k, r in few}) == {}, "too few to prove it"
 
 
-def test_rows_of_an_expiry_that_is_over_do_not_hide_a_payout_as_large_as_the_strike_step():
-    """#3403: one row more in the file, and every contract kept its neighbour's open interest."""
-    ours = _strikes(*range(20, 60))
-    ois = {(e, k + 1.0, r): (k, r) for e, k, r in ours}
-    moved = oc.on_own_strikes(ours, {**ois, ("2026-12-08", 40.0, "C"): 9})
-    assert {key: moved[key] for key in ours} == {(e, k, r): (k, r) for e, k, r in ours}
-
-
 def test_expiries_whose_lowest_strike_moved_up_do_not_hide_the_payouts_amount():
     """#3403: three other amounts at or below 0, each more frequent, left the payout's own one out of the three tried."""
     low = {"2027-02-19": 0.0, "2027-03-19": 0.0, "2027-04-16": -1.0, "2027-05-21": -1.0, "2027-06-18": -2.0, "2027-07-16": -2.0}

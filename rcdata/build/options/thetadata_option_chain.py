@@ -336,11 +336,9 @@ def on_own_strikes(contracts, ois: dict) -> dict:
     gaps = Counter(by for g, low in ours.items() if g in theirs and (by := round(theirs[g] - low, 3)) > 0)
     fit, by = max(((share(by), by) for by, _ in gaps.most_common(3)), default=(0.0, 0.0))
     sure = as_is >= SHIFT_DOUBT
-    expiries = {exp for exp, _, _ in contracts}
-    held = sum(exp in expiries for exp, _, _ in ois)             # an expiry that is over pairs with nothing
-    if fit <= as_is or (sure and held > len(contracts)):         # the day after, the file holds both strike sets
+    if fit <= as_is or (sure and len(ois) > len(contracts)):         # the day after, the file holds both strike sets
         return ois
-    if fit < 1.0 or len(contracts) < SHIFT_CONTRACTS or (sure and held != len(contracts)):
+    if fit < 1.0 or len(contracts) < SHIFT_CONTRACTS or (sure and len(ois) != len(contracts)):
         return {}
     return {(exp, round(strike - by, 3), right): r for (exp, strike, right), r in ois.items()}
 
@@ -349,8 +347,8 @@ def renamed_roots(session: date) -> set[str]:
     """The roots whose open interest of ``session`` is their old contracts': on a split, a spin-off or a large payout those
     move to ``<ROOT>1`` (``<ROOT>2`` the next time), and the first session that lists new ones under ``<ROOT>`` still serves
     it the old list (#3227; TECL on 11 Dec 2026: 11,752 where the next session has 504). Seen by its non-zero rows, a copy of
-    one such root's in the same answers, and of that one's: 7 to 24 Dec 2026 0.82 or more of them, at most half in every other
-    such pair. Of both, because a thin new root can hold a few equal rows by chance (#3403).
+    one such root's in the same answers: 7 to 24 Dec 2026 0.82 or more of them, at most half in every other such pair. The
+    copy must be as large a part of that root too: a thin new root can hold a few equal rows by chance (#3403).
     shortcut: a ``<ROOT>1`` whose own answer comes late is not seen when the session is typed; type ``<ROOT>`` again with it
     if that ever happens."""
     held = _far_files(session, "oi")

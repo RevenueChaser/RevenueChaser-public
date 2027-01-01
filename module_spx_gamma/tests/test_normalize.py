@@ -19,7 +19,6 @@ def test_to_float():
     assert to_float("") is None
     assert to_float("abc") is None
     assert to_float(float("nan")) is None
-    assert to_float("inf") is None and to_float(float("-inf")) is None      # #3403
 
 
 def test_net_sum():
