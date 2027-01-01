@@ -229,6 +229,20 @@ def test_the_reader_tells_a_quiet_session_from_one_not_read_and_keeps_to_its_sec
     assert read.report_option_days([]) == [] == read.report_option_days(["000003:01"])
 
 
+def test_the_reader_joins_its_tables_on_equalities_only(monkeypatch):
+    """A join on anything else compares every row with every row: 85 s a panel once the tables held the real rows, and
+    nothing to see on a handful of them. So the plan is read, not the clock."""
+    _put()
+    _run()
+    asked, real = [], read._rows
+    monkeypatch.setattr(read, "_rows", lambda table, sql, params, **k: asked.append((sql, params)) or real(table, sql, params, **k))
+    assert len(read.report_option_days([A, B], start=R1, end=R2)) == 5
+    (sql, params), = asked
+    with serving.open_read("options") as con:
+        plan = "\n".join(r[1] for r in con.execute(f"EXPLAIN {sql}", params).fetchall())
+    assert plan.count("HASH_JOIN") == 2 and "NL_JOIN" not in plan and "NESTED_LOOP" not in plan, plan
+
+
 def test_a_file_built_before_the_tables_reads_as_no_rows():
     assert read.report_option_days([A]) == []                                # no options file at all
     con = duckdb.connect(str(serving.live_path("options")))

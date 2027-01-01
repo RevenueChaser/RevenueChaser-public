@@ -2595,19 +2595,26 @@ def report_option_days(security_ids: Iterable[str] | str, start=None, end=None) 
     session was not read, ``reason`` says why. ``read`` true: ``short_*`` and ``leaps_*`` are the bullish (``up``) and
     bearish (``down``) dollars of the big trades, with packages and without (``s_``); NULL when none was made. A file
     built before options 11 has no such table: that reads as no rows, not an error."""
-    ids = [security_ids] if isinstance(security_ids, str) else list(security_ids)
-    where, params = "c.security_id IN (SELECT unnest(?::TEXT[]))", [[str(i).strip() for i in ids]]
+    ids = [str(i).strip() for i in ([security_ids] if isinstance(security_ids, str) else security_ids)]
+    if not ids:
+        return []
+    of_ids = f"security_id IN ({', '.join('?' * len(ids))})"
+    where, params = of_ids, list(ids)
     for bound, op in ((start, ">="), (end, "<=")):
         if bound is not None:
-            where += f" AND c.report_day {op} ?"
+            where += f" AND report_day {op} ?"
             params.append(_day(bound))
     sides = ", ".join(f"{g}.{c} AS {name}_{c}" for g, name in (("s", "short"), ("l", "leaps"))
                       for c in ("up", "down", "s_up", "s_down"))
-    joins = " ".join(f"LEFT JOIN report_option_day {g} ON {g}.grp = '{name}' AND {g}.security_id = c.security_id "
-                     f"AND {g}.report_day = c.report_day AND {g}.session_date = c.session_date AND c.read"
+    # Both tables are cut to the asked securities before they meet, and the joins hold equalities only: a bare
+    # ``AND c.read`` in them made DuckDB compare every row of one table with every row of the other (85 s a panel).
+    joins = " ".join(f"LEFT JOIN d {g} ON {g}.grp = '{name}' AND {g}.security_id = c.security_id AND {g}.report_day = "
+                     f"c.report_day AND {g}.session_date = CASE WHEN c.read THEN c.session_date END"
                      for g, name in (("s", "short"), ("l", "leaps")))
-    return _rows("report_option_cover", f"SELECT c.*, {sides} FROM report_option_cover c {joins} WHERE {where} "
-                 "ORDER BY c.security_id, c.report_day, c.session_date", params, missing_table_ok=True)
+    sql = (f"WITH c AS MATERIALIZED (SELECT * FROM report_option_cover WHERE {where}), "
+           f"d AS MATERIALIZED (SELECT * FROM report_option_day WHERE {of_ids}) "
+           f"SELECT c.*, {sides} FROM c {joins} ORDER BY c.security_id, c.report_day, c.session_date")
+    return _rows("report_option_cover", sql, params + ids, missing_table_ok=True)
 
 
 def iv_history(tickers: Iterable[str] | str, start=None, end=None, days: int | None = 30,
