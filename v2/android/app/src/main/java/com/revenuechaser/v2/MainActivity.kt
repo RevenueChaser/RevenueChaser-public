@@ -141,6 +141,7 @@ import com.revenuechaser.v2.ui.RcBottomBar
 import com.revenuechaser.v2.ui.RcCommandSheet
 import com.revenuechaser.v2.ui.RcNotice
 import com.revenuechaser.v2.ui.RcScreenToolbar
+import com.revenuechaser.v2.ui.shortDays
 import com.revenuechaser.v2.ui.RcStatusLine
 import com.revenuechaser.v2.ui.RcTheme
 import com.revenuechaser.v2.ui.RcTopBar
@@ -1776,7 +1777,7 @@ fun App(vm: RcViewModel) {
                     onAbout = { about = true; checkNote = null },
                 )
                 if (company == null) RcScreenToolbar(
-                    toolbarName, toolbarState, toolbarCount, refreshLabel, onRefresh,
+                    toolbarName, toolbarState?.let { shortDays(it, now) }, toolbarCount, refreshLabel, onRefresh,
                     views = if (page == 2) viewsUi else if (onCo) coViews else if (onRel) relViews else if (onF13) f13Views else if (onLeaps) leapsViews else if (onCredit) creditViews else if (onOipd) oipdViews else if (onFin) finViews else if (onNews) newsViews else if (onRot) rotViews else if (onSpx) spxViews else if (onEarn) earnViews else null,
                 )
                 if (page == 2 && canRefresh && company == null) {
@@ -2064,9 +2065,10 @@ fun App(vm: RcViewModel) {
                 offer?.let { info ->
                     UpdateBanner(info, installState, onInstall = { scope.launch { vm.updates.install(context, info) } })
                 }
-                val openFacts = facts?.takeIf { it.board == openTab }
+                // "Data: n/a" alone says nothing: a board without a day of its own says its date in its header.
+                val openFacts = facts?.takeIf { it.board == openTab && (it.dataAsOf != null || it.lastRun != null || it.timer != null) }
                 JobStrip(jobs, jobSaid, openFacts?.timedWords(), System::currentTimeMillis, onCancel = vm::cancelJob, onHush = { vm.jobsLane.said.value = null })
-                RcStatusLine(if (company != null) "$company · live read" else listOfNotNull(statusText, openFacts?.words()).joinToString(" · "))
+                RcStatusLine(if (company != null) "$company · live read" else listOfNotNull(statusText, openFacts?.takeIf { it.dataAsOf != null || it.lastRun != null }?.words()).joinToString(" · "))
                 // Where the pager is going, not the pages it passes on the way.
                 RcBottomBar(BAR_GROUPS, selected = boardOn(pager.targetPage), onBoard = goToBoard, jobs = jobs, menu = barMenu)
             }

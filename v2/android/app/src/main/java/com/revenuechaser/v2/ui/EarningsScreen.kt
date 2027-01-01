@@ -451,7 +451,7 @@ private fun Under(label: String, content: @Composable () -> Unit) {
 private fun Rule(r: ErRule) {
     val c = LocalRc.current
     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(r.rule, color = c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(80.dp))
+        Text(r.rule, color = c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(80.letters))
         Column(Modifier.weight(1f)) {
             Text(buildAnnotatedString {
                 if (r.tone.isNotEmpty()) withStyle(SpanStyle(color = c.of(r.tone))) { append(if (r.tone == "pos") "✓ " else "✗ ") }
