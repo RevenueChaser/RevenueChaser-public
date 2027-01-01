@@ -47,16 +47,17 @@ def test_both_unknown_takes_the_median_move_and_leaves_the_open_interest_out():
 
 
 def test_with_no_known_move_that_day_the_names_still_rank_by_the_rest():
-    assert _scores(ZQAA=(100_000, None), ZQBB=(600, None)) == {"ZQAA": 8.88, "ZQBB": 7.34}
+    assert _scores(ZQAA=(100_000, None), ZQBB=(None, None)) == {"ZQAA": 8.88, "ZQBB": 7.75}
 
 
-def test_a_zero_open_interest_and_a_small_move_are_known_and_still_fail_the_gate():
-    p = _pipe(ZQZERO=(0, 0.05), ZQSMALL=(600, 0.01))
-    assert p.preselect(set()) == []
-    assert p._filter_outcome == {"ZQZERO": ("excluded", ["OI"]), "ZQSMALL": ("excluded", ["EM<1.5%"])}
+def test_only_the_unknown_is_spared_a_zero_open_interest_and_a_small_move_still_fail_the_gate():
+    p = _pipe(ZQZERO=(0, 0.05), ZQSMALL=(600, 0.01), ZQNONE=(None, 0.05))
+    assert p.preselect(set()) == ["ZQNONE"]
+    assert p._filter_outcome["ZQZERO"] == ("excluded", ["OI"]) and p._filter_outcome["ZQSMALL"] == ("excluded", ["EM<1.5%"])
+    assert p._pre_scores == {"ZQZERO": 0.0, "ZQSMALL": 0.0, "ZQNONE": 8.59}
 
 
-@pytest.mark.parametrize("known, first", [(600, "ZQNONE"), (100_000, "ZQKNOWN")])
-def test_past_the_cap_the_name_is_not_dropped_for_what_nobody_knows(monkeypatch, known, first):
+def test_past_the_cap_the_name_is_not_dropped_for_what_nobody_knows(monkeypatch):
     monkeypatch.setattr(pipeline, "MAX_DEEP_CHECKS_PER_DAY", 1)
-    assert _pipe(ZQKNOWN=(known, 0.05), ZQNONE=(None, 0.05)).preselect(set()) == [first]
+    picked = [_pipe(ZQKNOWN=(known, 0.05), ZQNONE=(None, 0.05)).preselect(set()) for known in (600, 100_000)]
+    assert picked == [["ZQNONE"], ["ZQKNOWN"]]
