@@ -3,7 +3,7 @@
  * each served file the coverage, the open problems row by row and the last three runs. */
 import { useEffect, useState } from 'react';
 
-import { Chip, Notice } from '../components';
+import { Chip, Notice, RawError } from '../components';
 import { plainDays } from '../format/format';
 import { runJob } from '../screener/refresh';
 import { CONTROL_URL, pickControl, pressFilter, readLogin, type ControlPart, type Health, type StockFilter } from './files';
@@ -82,7 +82,7 @@ function Folders({ walked }: { walked: string }) {
 function Runs({ datasets }: { datasets: readonly Health[] }) {
   const rows = datasets.flatMap((d) => d.runs.map((r, i) => ({
     id: `${d.dataset}-${i}`,
-    cells: [<Code key="d">{d.dataset}</Code>, plainDays(r.when ?? '—'), r.result ?? '—', plainDays(r.as_of ?? '—'), r.rows, r.calls, r.note ?? '—'],
+    cells: [<Code key="d">{d.dataset}</Code>, plainDays(r.when ?? '—'), r.result ?? '—', plainDays(r.as_of ?? '—'), r.rows, r.calls, r.result === 'failed' && r.note ? <RawError key="n" words="The build did not finish">{r.note}</RawError> : r.note ?? '—'],
   })));
   if (rows.length === 0) return <p className="rc-more-dim">no run on record for any dataset of this file</p>;
   return <Grid label="The last three runs of each dataset" className="rc-more-runs" head={['Dataset', 'When', 'Result', 'As of', 'Rows', 'Calls', 'Note']} rows={rows} />;
@@ -155,8 +155,8 @@ export function Errors({ errors }: { errors: ControlPart['errors'] }) {
   return (
     <div data-rc="settings-errors">
       <Notice tone="neg">Some queries failed</Notice>
-      <ul className="rc-more-params">
-        {errors.map((e) => <li key={`${e.table} ${e.where}`}><Code>{e.table}</Code> {e.where}: {e.error}</li>)}
+      <ul className="rc-more-errors">
+        {errors.map((e) => <li key={`${e.table} ${e.where}`}><RawError words={`${e.table} could not be read`}>{`${e.where}: ${e.error}`}</RawError></li>)}
       </ul>
     </div>
   );

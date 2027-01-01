@@ -180,7 +180,9 @@ data class StockFilter(val name: String, val label: String, val on: Boolean?, va
 
 /** [share] is null while the coverage was never measured, and [ok] with it. */
 data class Coverage(val share: Float?, val text: String, val ok: Boolean?)
-data class DatasetHealth(val dataset: String, val coverage: Coverage?, val open: Int, val issues: List<String>, val runs: List<String>)
+/** One run in words; [error] is what stopped it, as the builder wrote it. */
+data class HealthRun(val line: String, val error: String?)
+data class DatasetHealth(val dataset: String, val coverage: Coverage?, val open: Int, val issues: List<String>, val runs: List<HealthRun>)
 data class FileHealth(val name: String, val open: Int, val datasets: List<DatasetHealth>)
 data class ControlPart(
     val age: PartAge?, val errors: List<ReadError>, val gateway: Gateway, val filters: List<StockFilter>, val walked: String, val files: List<FileHealth>,
@@ -204,9 +206,10 @@ fun parseControlPart(bytes: ByteArray): ControlPart? {
                     open = d.num("open")?.toInt() ?: 0,
                     issues = d.objects("issues").map { i -> "${i.str("kind") ?: "—"}: ${i.str("detail") ?: ""} · ${i.str("key") ?: ""} · since ${i.str("since") ?: "—"}" },
                     runs = d.objects("runs").map { r ->
-                        listOfNotNull(
-                            r.str("when") ?: "—", r.str("result") ?: "—", "as of ${r.str("as_of") ?: "—"}", "${r.str("rows") ?: "—"} rows", "${r.str("calls") ?: "—"} calls", r.str("note"),
-                        ).joinToString(" · ")
+                        val failed = r.str("result") == "failed"
+                        HealthRun(listOfNotNull(
+                            r.str("when") ?: "—", r.str("result") ?: "—", "as of ${r.str("as_of") ?: "—"}", "${r.str("rows") ?: "—"} rows", "${r.str("calls") ?: "—"} calls", r.str("note").takeIf { !failed },
+                        ).joinToString(" · "), r.str("note").takeIf { failed })
                     },
                 )
             })

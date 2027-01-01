@@ -879,6 +879,10 @@ class ScreenShotsTest {
         newsShot()
         compose.onNodeWithText("Coming in 1:30:00 · Made-up price index, Y/Y% 14:30").assertExists()
         capture()
+        // The error's own words stand behind a press (#3452).
+        compose.onNodeWithText("historicalNews: timeout").assertDoesNotExist()
+        press("▸ Error text")
+        compose.onNodeWithText("historicalNews: timeout").assertExists()
     }
 
     @Test fun newsFda() {
@@ -2090,7 +2094,9 @@ class ScreenShotsTest {
             {"id":"6","dataset":"corporate_actions","status":"failed","note":"HTTP 500 from the source"},
             {"id":"5","dataset":"listings","status":"done"}]}""".toByteArray())!!
         part { BuildQueueRows(queue) }
+        press("▸ The build did not finish")
         capture()
+        compose.onNodeWithText("HTTP 500 from the source").assertExists()
         compose.onNodeWithText("fund_transcripts").assertWidthIsAtLeast(120.dp)
         compose.onNodeWithText("skipped").assertExists()
         compose.onNodeWithText("queued · 2nd in line").assertExists()

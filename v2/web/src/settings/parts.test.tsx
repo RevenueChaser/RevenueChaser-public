@@ -51,7 +51,7 @@ const CONTROL: ControlPart = {
     {
       name: 'prices.duckdb', open: 3,
       datasets: [
-        { dataset: 'alpaca/bars', coverage: { share: 0.97, target: 0.99, text: '97.0% · target 99%', ok: false }, open: 3, issues: [{ kind: 'gap', detail: 'no bar for 2026-10-27', key: 'XYZW', since: '28 Oct' }], runs: [{ when: '2026-10-29', result: 'loaded', as_of: '2026-10-28', rows: '+5,600 / −2', calls: '12', note: null }] },
+        { dataset: 'alpaca/bars', coverage: { share: 0.97, target: 0.99, text: '97.0% · target 99%', ok: false }, open: 3, issues: [{ kind: 'gap', detail: 'no bar for 2026-10-27', key: 'XYZW', since: '28 Oct' }], runs: [{ when: '2026-10-29', result: 'loaded', as_of: '2026-10-28', rows: '+5,600 / −2', calls: '12', note: null }, { when: '2026-10-28', result: 'failed', as_of: null, rows: '—', calls: '3', note: 'swap failed: SwapRefused: fewer rows' }] },
       ],
     },
   ],
@@ -164,7 +164,7 @@ it('shows a failed read in its own place, once a part', async () => {
 
 it('names the queries that failed', async () => {
   render(<Control />);
-  await waitFor(() => expect(part('settings-errors').textContent).toBe('Some queries failedibkr ibkr_login.collect: OSError: locked'));
+  await waitFor(() => expect(part('settings-errors').textContent).toBe('Some queries failedibkr could not be readibkr_login.collect: OSError: locked'));
 });
 
 it('shows the gateway and asks its address only at the press, in a new tab', async () => {
@@ -229,6 +229,7 @@ it('gives each dataset its coverage, its open problems and its last runs', async
   for (const words of ['97.0% · target 99%', 'Open problems 3', 'gap no bar for 27 Oct 2026 XYZW · since 28 Oct', '… 2 more in build_issues']) expect(line).toContain(words);
   expect(screen.getByRole('img', { name: 'coverage 97 percent', hidden: true })).toBeTruthy();
   expect(row(part('settings-health'), 'alpaca/bars-0')).toEqual(['alpaca/bars', '29 Oct 2026', 'loaded', '28 Oct 2026', '+5,600 / −2', '12', '—']);
+  expect(row(part('settings-health'), 'alpaca/bars-1').at(-1)).toBe('The build did not finishswap failed: SwapRefused: fewer rows');
 });
 
 it('lists the scheduled tasks with their state, their times and their log, and no press', async () => {
@@ -330,7 +331,7 @@ it('reads again while the dashboard builds a newer model, and names a rebuild th
   cleanup();
   answers['settings/files'] = [200, { ok: true, ...FILES, built_at: '2026-12-24T08:00:00+00:00', rebuilding: false, stale: true, error: 'OSError: locked' }];
   await openData();
-  expect(part('settings-read').textContent).toContain('The last rebuild failed: OSError: locked');
+  expect(part('settings-read').textContent).toContain('The last rebuild failedOSError: locked');
   expect(part('settings-stale')).not.toBeNull();
 });
 

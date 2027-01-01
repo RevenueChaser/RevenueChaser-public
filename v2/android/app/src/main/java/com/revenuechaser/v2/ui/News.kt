@@ -137,7 +137,8 @@ data class NewsGroup(val key: String, val line: String, val rows: List<Headline>
 
 data class NewsAnswer(
     val now: Double, /** The page is of a moment: past this one it is read again. */ val turnsAt: Double, val eyebrow: String, val today: String, val title: String, val sub: String, val updated: String,
-    val since: Double, val limit: Int, val missed: List<String>, val calendar: NewsCalendar, val highlight: NewsHighlight?, val noHighlight: String,
+    val since: Double, val limit: Int, /** What the last passes did not get: the sentence, and the first failed call's own words. */
+    val missed: List<Pair<String, String?>>, val calendar: NewsCalendar, val highlight: NewsHighlight?, val noHighlight: String,
     val lanes: Map<String, NewsLane>, val foot: String, val help: String,
 ) {
     fun lane(key: String) = lanes[key] ?: NewsLane("", "", null, emptyList())
@@ -149,7 +150,7 @@ fun parseNews(body: ByteArray): NewsAnswer {
     check(o.truthy("ok") && "calendar" in o) { leapsReason(o) ?: "the answer is not readable" }
     return NewsAnswer(
         o.num("now") ?: 0.0, o.num("turns_at") ?: 0.0, o.str("eyebrow") ?: "", o.str("today") ?: "", o.str("title") ?: "", o.str("sub") ?: "", o.str("updated") ?: "",
-        o.num("since") ?: 0.0, o.num("limit")?.toInt() ?: 0, o.objects("health").mapNotNull { providerHealth(it, "the timer asks again within the hour") },
+        o.num("since") ?: 0.0, o.num("limit")?.toInt() ?: 0, o.objects("health").mapNotNull { h -> providerHealth(h, "the timer asks again within the hour", example = false)?.let { it to healthError(h) } },
         NewsCalendar(o.obj("calendar")!!), o.obj("highlight")?.let(::NewsHighlight), o.str("no_highlight") ?: "",
         listOf("market", "stocks", "x").associateWith { key ->
             val l = o.obj("lanes")?.obj(key) ?: JsonObject(emptyMap())
