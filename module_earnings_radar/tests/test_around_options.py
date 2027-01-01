@@ -56,7 +56,7 @@ def test_a_report_of_which_nothing_was_read_is_left_out():
 
 def test_a_company_without_options_is_told_from_days_that_could_not_be_read():
     unknown = rows.option_days("2026-07-23", dict.fromkeys(range(10), "unknown symbol"))
-    assert _flow(unknown) == {"reports": [], "failed": False, "unlisted": True}
+    assert _flow(unknown) == {"reports": [], "failed": False, "unlisted": ["2026-07-23"]}, "the others were never asked, and nothing is said of them"
     mixed = rows.option_days("2026-01-22", dict.fromkeys(range(10), "no data"))
     assert _flow([*unknown, *mixed]) == {"reports": [], "failed": False}, "one day with another reason: options were there"
     assert "unlisted" not in _flow([*unknown, *rows.option_days("2026-01-22")])

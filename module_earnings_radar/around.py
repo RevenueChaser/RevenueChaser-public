@@ -164,20 +164,22 @@ def _other_days(cik: str, since: date) -> dict[str, date]:
 def _flow(ticker: str, frames: list[tuple[str, str]]) -> dict | None:
     """The option days of the reports in ``frames`` (``(report day, last untouched close)``), or None when the store holds none.
     A report's places run from its first stored session to the last untouched close, which for a report after the close is
-    the report day itself and is never stored. ``unlisted``: the provider knew no option name of the company on any of these
-    days, so there was nothing to read. ``why`` says what kept a session from being read; a read session in which
-    nothing was counted has None for its dollars. The files go by Compustat's report day, which may lie a session beside ours."""
+    the report day itself and is never stored. ``why`` says what kept a session from being read; a read session in which
+    nothing was counted has None for its dollars. ``unlisted``: the reports whose stored sessions all say that the provider knew
+    no such option name, only when no session of any report says anything else. The files go by Compustat's report day, which may
+    lie a session beside ours."""
     frames = list(dict.fromkeys(frames))              # two quarters reported on one day are one report here
     held = read.security_ids([ticker]).get(ticker) if frames else None
     days = [date.fromisoformat(day) for day, _ in frames]
     stored: dict[date, dict[date, dict]] = {}
     for r in read.report_option_days(held, _before(min(days)), calendar.next_trading_day(max(days))) if held else []:
         stored.setdefault(_as_date(r["report_day"]), {})[_as_date(r["session_date"])] = r
-    out, unread = [], set()
+    out, unread = [], {}
     for day, (said, day0) in zip(days, frames):
         near = [d for d in stored if _before(day) <= d <= calendar.next_trading_day(day)]
         rows = stored[min(near, key=lambda d: abs(d - day))] if near else {}
-        unread |= {"" if r["read"] else r["reason"] for r in rows.values()}
+        if rows:
+            unread[said] = {"" if r["read"] else r["reason"] for r in rows.values()}
         places, here = [], min(rows, default=None)
         while here is not None and here <= date.fromisoformat(day0):
             r = rows.get(here) or {"read": False, "reason": "the stored sessions end before the report day"}
@@ -189,7 +191,7 @@ def _flow(ticker: str, frames: list[tuple[str, str]]) -> dict | None:
             out.append({"day": said, "places": places})
     if not stored:
         return None
-    return {"reports": out, "failed": False, **({"unlisted": True} if unread == {"unknown symbol"} else {})}
+    return {"reports": out, "failed": False, **({"unlisted": list(unread)} if unread and all(why == {"unknown symbol"} for why in unread.values()) else {})}
 
 
 def _flow_or_word(ticker: str, frames: list[tuple[str, str]]) -> dict | None:

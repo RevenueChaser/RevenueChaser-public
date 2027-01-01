@@ -18,7 +18,7 @@ export type Around = {
   ticker: string; days: number[]; before: number[]; after: number[]; needs: number; side_needs: number; asof: string | null; none: string; why: string;
   sector: { fund: string; name: string } | null; reports: Report[]; implied: { pct: number; up: number; down: number } | null;
   coming: { day: string; out: boolean; day0: string; known: boolean; own: View; rel: View | null } | null;
-  windows: Record<Window, Record<Basis, Averages>>; flow: { reports: OptionDays[]; failed: boolean; unlisted?: boolean } | null;
+  windows: Record<Window, Record<Basis, Averages>>; flow: { reports: OptionDays[]; failed: boolean; unlisted?: string[] } | null;
 };
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
