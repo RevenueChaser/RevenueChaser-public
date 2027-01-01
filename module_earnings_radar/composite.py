@@ -41,7 +41,10 @@ SHARES_DIRECTION = 18
 #     one cut (26), leaves the reaction days of past reports out of its beta and says its warning in other words. R3's
 #     inventory minus compares with the year's revenue. R4 and ``select_action`` are as before; the page no longer shows them.
 #     R1 asks the store about a quarter no calendar names, and reads two labels of one quarter as one (#3314); shown, no vote.
-SELECTION_VERSION = "13"
+# 14: the pre-score, which orders the cards and picks those within the cap, leaves an unknown open interest out instead of
+#     counting it as 0, and takes the run's median known move for the unknown move of a report that is out (#3405).
+#     R1 says "quarter not confirmed" in its first reason, the one the card prints, and no longer as a third (#3314).
+SELECTION_VERSION = "14"
 
 # The cuts a board's freeze hashes for the ledger's model version: every cut above, by name.
 SCORING_CUTS = {
