@@ -25,7 +25,6 @@ from __future__ import annotations
 
 import csv
 import io
-import os
 import time
 from datetime import date
 from pathlib import Path
@@ -33,6 +32,7 @@ from pathlib import Path
 import duckdb
 
 from ....core import calendar, credentials
+from ....core.identity import sources
 from ....core.identity.sources import norm_ticker
 from .. import base
 from .. import dirty as dirty_set
@@ -50,7 +50,7 @@ SCHEMA = [("symbol", "TEXT"), ("name", "TEXT"), ("report_date", "DATE"), ("fisca
 
 
 def base_url() -> str:
-    return (os.getenv("RC_ALPHAVANTAGE_BASE") or "https://www.alphavantage.co").rstrip("/")
+    return sources.base_url("ALPHAVANTAGE", "https://www.alphavantage.co")
 
 
 def raw_path(as_of: date) -> Path:

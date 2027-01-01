@@ -26,11 +26,16 @@ HALT_DAYS = 365        # a name with no close in the slip before the ex-date is 
 UNSHOWN_WHY = f"the closes do not show this split within {SLIP_DAYS} days of its ex-date (#2648)"
 
 
-def _less_cash(close: float, was: date, day: date, move: float, cash: list[tuple[date, float]]) -> float:
-    amount = max((a for d, a in cash if was < d <= day), default=0.0)
-    if amount >= close:
+def _paid(cash: list[tuple[date, float]], was: date, day: date) -> float:
+    """The largest dividend that went ex between two closes."""
+    return max((a for d, a in cash if was < d <= day), default=0.0)
+
+
+def _move(before: float, after: float, move: float, amount: float) -> float:
+    """The log move between two closes, the dividend ``amount`` taken off the first."""
+    if amount >= before:
         amount /= move                        # over the whole close: it is per share after the split
-    return close - amount if amount < close else close
+    return math.log(after / (before - amount if amount < before else before))
 
 
 def decide(units: list[tuple[str, date, float]], closes: dict[str, list[tuple[date, float]]],
@@ -52,10 +57,25 @@ def decide(units: list[tuple[str, date, float]], closes: dict[str, list[tuple[da
     rarer as news than a 45 % fall. Else the closes say "never", but only when the ex-date's move is under ``SHOWN_SHARE``
     of the way: more can be the split on a bad day. A cash dividend comes off the close before it first (FULC paid 3.61 of
     3.87 on its split day). One move shows one split, the record nearest to it. A unit without a close on both sides
-    of the ex-date, or with a gap there and no matching move, stands."""
+    of the ex-date, or with a gap there and no matching move, stands.
+
+    Three rarer shapes (#2717), none of them live on 23 Dec 2026:
+
+    - A dividend recorded beside the split can have been paid with it on the other session too. When the close did not
+      fall by it on the ex-date, it also comes off there, where the close moved by a quarter of the ratio's log or
+      more; and where only that dividend makes a still ex-date look like the split, a session that shows the split
+      better wins. NVRI paid 45 on its 1-for-3, which left the price where it was: such a pair looks like any
+      ordinary day, so its record stands.
+    - Two splits between the same two trades (a halt) share one move when it is their product far more nearly than
+      either ratio.
+    - An unjudged split claims a move up to half its log off its ratio: two sources give one split as 2-for-1 and
+      2.5-for-1 and the price lands between.
+
+    shortcut: an unjudged split is always applied, so one dated on a weekend keeps Monday's move from the real, larger
+    split of that day; applying both would be further off. Upgrade when the caller can hold back an unjudged row."""
     slip = timedelta(days=SLIP_DAYS)
-    shown: list[tuple] = []             # (days off the record, security, ex-date, day, the session of the move)
-    taken: set[tuple[str, date]] = set()
+    shown: list[tuple] = []             # (days off the record, security, off the ratio, ex, day, move, size, want)
+    claimed: set[tuple[str, date]] = set()              # the moves unjudged splits have taken
     for sid, ex, factor, judged in [(*u, True) for u in units] + [(*u, False) for u in others]:
         known = closes.get(sid, [])
         near = [c for c in known if ex - slip <= c[0] <= ex + slip]
@@ -64,27 +84,49 @@ def decide(units: list[tuple[str, date, float]], closes: dict[str, list[tuple[da
             near = [c for c in known if ex - slip - timedelta(days=HALT_DAYS) <= c[0] < ex - slip][-1:] + near
         if not near or not near[0][0] < ex <= near[-1][0]:
             continue
-        want = math.log(factor)
-        moves = [(was, day, math.log(c / _less_cash(p, was, day, factor, cash.get(sid, []))))
-                 for (was, p), (day, c) in zip(near, near[1:])]
-        move, size = next((day, m) for was, day, m in moves if was < ex <= day)     # into the ex-date
+        want, paid = math.log(factor), cash.get(sid, [])
+        steps = [(was, p, day, c) for (was, p), (day, c) in zip(near, near[1:])]
+        was, p, move, c = next(s for s in steps if s[0] < ex <= s[2])               # into the ex-date
+        beside = _paid(paid, was, move)
+        plain, size = math.log(c / p), _move(p, c, factor, beside)
+        off = abs(size - want)
         if not judged:
-            if abs(size - want) < abs(want) / 4:
-                taken.add((sid, move))
+            if off < abs(want) / 2:
+                claimed.add((sid, move))
             continue
-        day: date | None = ex
-        if abs(size - want) >= abs(size):
-            other = [(abs(m - want), d) for _, d, m in moves if abs(m - want) < abs(want) / 4]
-            if not other and (gap or size / want >= SHOWN_SHARE):
+        unpaid = beside > 0 and abs(plain) < abs(size)      # the ex-date's close did not fall by the dividend
+        fits = []                       # the other sessions that show it: (off the ratio, day)
+        for was, p, on, c in steps:
+            if on == move:
                 continue
-            day = move = min(other)[1] if other else None
-        shown.append((abs((day - ex).days) if day else 0, sid, ex, day, move))
+            fit = abs(_move(p, c, factor, _paid(paid, was, on)) - want)
+            if unpaid and abs(math.log(c / p)) >= abs(want) / 4:    # else the two cancel out: an ordinary day (NVRI)
+                fit = min(fit, abs(_move(p, c, factor, beside) - want))
+            if fit < abs(want) / 4:
+                fits.append((fit, on))
+        day: date | None = ex
+        if off >= abs(size):
+            if not fits and (gap or size / want >= SHOWN_SHARE):
+                continue
+            off, day = min(fits) if fits else (off, None)
+            move = day
+        elif unpaid and abs(plain) < off and fits and min(fits)[0] < off:
+            off, day = min(fits)
+            move = day
+        shown.append((abs((day - ex).days) if day else 0, sid, off, ex, day, move, size, want))
     out: dict[tuple[str, date], date | None] = {}
-    for _, sid, ex, day, move in sorted(shown, key=lambda r: r[:3]):
-        if move and (sid, move) in taken:
-            day = None
-        elif move:
-            taken.add((sid, move))
+    taken: dict[tuple[str, date], float] = {}           # what the splits given a move add up to, in logs
+    for _, sid, off, ex, day, move, size, want in sorted(shown, key=lambda r: r[:4]):
+        if move:
+            key = (sid, move)
+            if key in claimed:
+                day = None
+            elif key not in taken:
+                taken[key] = want
+            elif day == ex and 2 * abs(size - taken[key] - want) < abs(size - taken[key]):
+                taken[key] += want
+            else:
+                day = None
         if day != ex:
             out[(sid, ex)] = day
     return out

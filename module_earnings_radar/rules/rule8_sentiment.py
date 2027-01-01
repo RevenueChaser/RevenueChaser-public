@@ -1,6 +1,6 @@
 """Rule 8: Sentiment -- retail call share; the transcript tone is measured in shadow only (#1868).
 
-**Votes:** share of call premium from size&lt;10 prints (``retail_call / (retail_call + inst_call)``), the same size
+**Scores (weight 0, no vote):** share of call premium from size&lt;10 prints (``retail_call / (retail_call + inst_call)``), the same size
 split as R5's ``aggregate_flow``. ``> 65%`` is retail call **momentum** (+20; the polarity is the tunable
 ``R8_SIGN``, default +1). The score is **not** scaled by coverage. No call premium -> unavailable (``score=None``,
 never 0). Since UW ended on 6 Dec 2026 this input is mostly absent, so R8 is mostly unavailable and drops out of the

@@ -33,6 +33,9 @@ Per 13F ticker (``load_inputs``), in the shape ``report.board_entries`` reads:
   ``ownership.INSIDER_BUY_DAYS`` (``core.ownership.insider_buys``, Form 4 code P; avo 2 Dec 2026, the first of the
   four unread ownership tables to reach a board). A ticker with no buy has no key.
 
+- ``corrected``: the ticker's ``sec13f_corrected`` rows (``core.ownership.sec13f_corrected``, #3167): per quarter and
+  filer the lines the build corrected, as used and as filed. v2 marks a total that stands on them; v1 is frozen.
+
 Insider % is not shown (owner, 12 Nov 2026, #732; it comes back with its new reader, #646). A ticker with no
 value for a field has no key for it, so the board shows "—", never 0.
 
@@ -68,6 +71,17 @@ def _insider_buys(tickers, closes: dict[str, dict[str, float]]) -> dict[str, dic
         return ownership.insider_buys_checked(tickers, closes)
     except Exception as exc:  # noqa: BLE001 - no Form 4 rows is "no insider buys", never a failed board
         logger.warning("13F insider buys unread, the cell stays empty: %s: %s", type(exc).__name__, exc)
+        return {}
+
+
+def _corrected(tickers) -> dict[str, list[dict]]:
+    """``core.ownership.sec13f_corrected`` since ``START_QUARTER``; ``{}`` and a warning when the store cannot be read,
+    never a failed board."""
+    from revenuechaser.module_sec_13f import engine
+    try:
+        return ownership.sec13f_corrected(tickers, engine.START_QUARTER)
+    except Exception as exc:  # noqa: BLE001 - no rows is "nothing marked", never a failed board
+        logger.warning("13F corrected lines unread, no number is marked: %s: %s", type(exc).__name__, exc)
         return {}
 
 
@@ -109,6 +123,8 @@ def load_inputs(totals: dict, breaks: dict | None = None) -> dict[str, dict]:
         out.setdefault(ticker, {})["price"] = px
     for ticker, row in _insider_buys(tickers, closes).items():
         out.setdefault(ticker, {})["insider_buys"] = row
+    for ticker, rows in _corrected(tickers).items():
+        out.setdefault(ticker, {})["corrected"] = rows
     wanted = {t: [q for q in periods if q >= engine.START_QUARTER] for t, periods in totals.items() if t}
     for ticker, factors in ownership.split_factors_13f(wanted, misdated).items():
         out.setdefault(ticker, {})["split_factor"] = factors

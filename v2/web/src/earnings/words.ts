@@ -15,10 +15,8 @@ const LABELS: Record<string, string> = { datetime: 'Report', tradeBy: 'Trade by'
 const LEAN: Record<string, Cell> = { BULLISH_LEAN: { t: '▲ Bullish', tone: 'pos' }, BEARISH_LEAN: { t: '▼ Bearish', tone: 'neg' }, NEUTRAL: { t: 'Neutral', tone: 'muted' } };
 /** `call`: a trade call, the only thing on the board that is filled with colour. */
 const CALLS: Record<string, Cell> = {
-  OPTIONS_BULL: { t: 'Options, bullish', call: 'pos' },
-  OPTIONS_BEAR: { t: 'Options, bearish', call: 'neg' },
-  SHARES_BULL: { t: 'Shares, bullish', call: 'pos' },
-  SHARES_BEAR: { t: 'Shares, bearish', call: 'neg' },
+  TRADE_BULL: { t: 'Trade, bullish', call: 'pos' },
+  TRADE_BEAR: { t: 'Trade, bearish', call: 'neg' },
   DIRECTIONAL_WATCH: { t: 'Watch direction' },
   WATCH_LOW_COVERAGE: { t: 'Watch, thin evidence' },
   WATCH_ONLY: { t: 'Watch' },
@@ -33,9 +31,6 @@ const basis = (sub: string): string =>
     .map((part) =>
       part
         .replace(/^dir ([+-]?\d+) ≥(\d+)$/, 'Direction $1, needs ±$2')
-        .replace(/^R4 (\d+) ≥(\d+)$/, 'Vol edge $1, needs $2')
-        // A shares call can stand on a direction too small for options: then v1's "60 <50" is not true and the limit is left out.
-        .replace(/^R4 (\d+) <(\d+)$/, (_, v: string, limit: string) => (Number(v) < Number(limit) ? `Vol edge ${v}, under ${limit}` : `Vol edge ${v}`))
         .replace(/^coverage (\d+) <(\d+)$/, 'Coverage $1, needs $2')
         .replace(/^\|dir\| (\d+) \d+–(\d+)$/, 'Direction $1, needs $2')
         .replace(/^\|dir\| < (\d+)$/, 'Direction under $1'),
@@ -59,7 +54,6 @@ const TERMS: ReadonlyArray<[RegExp, string]> = [
   [/^earnings_reported \(EPS vs consensus\)$/g, 'Reported EPS against the consensus'],
   [/ \((alphavantage|finnhub|yahoo|yfinance)[^)]*\)/g, ''],
   [/\bFRED DGS10 \(stored\)/g, 'The stored 10-year Treasury yield (FRED)'],
-  [/\b10Y rate beta\b/g, 'sensitivity to the 10-year yield'],
   [/\bSigned Sloan \(R7\) mapped 0–100/g, 'Accruals of the accounting rule on a scale of 0–100'],
   [/\b(Signed )?Sloan accruals\b/gi, 'accruals'],
   [/\bSloan inputs\b/g, 'figures to work out accruals'],
@@ -75,11 +69,7 @@ const TERMS: ReadonlyArray<[RegExp, string]> = [
   [/\bExp\. Move Max\b/g, 'Expected move, highest'],
   [/\bvolume book: EM band net gamma red\b/g, 'net gamma inside the expected move is negative'],
   [/\bvolume book: EM band net gamma green\b/g, 'net gamma inside the expected move is positive'],
-  [/ -> options vehicle/g, ': options'],
-  [/ -> shares/g, ': shares'],
-  [/ AND /g, ' and '],
   [/\bis a tag \(never a vote\)/g, 'is shown and never votes'],
-  [/\bpicks the vehicle\b/g, 'picks options or shares'],
   [/\bGM (held|fell|below)\b/g, 'gross margin $1'],
   [/\btake rate\/GM\b/g, 'take rate or gross margin'],
   [/\b(core )?OM\b/g, '$1operating margin'],
@@ -89,7 +79,6 @@ const TERMS: ReadonlyArray<[RegExp, string]> = [
   [/-1E\b/g, 'the last bar'],
   [/\bReturn since print\b/g, 'Return since the report'],
   [/\bR\d · /g, ''],
-  [/\bR4 vol-edge\b/g, 'volatility edge'],
   [/(\bdirection )?\|dir\|/gi, 'direction strength'],
   [/\bNRC( Scoring| score)?\b/g, 'tier score'],
   [/\bAGH\b/g, 'Asymmetric Growth'],
@@ -116,7 +105,7 @@ function toldAll<T>(value: T): T {
   return value !== null && typeof value === 'object' ? (Object.fromEntries(Object.entries(value).map(([k, v]) => [k, toldAll(v)])) as T) : value;
 }
 const tipped = <T extends { tip?: string }>(o: T): T => (o.tip === undefined ? o : { ...o, tip: told(o.tip) });
-const ROLES: ReadonlyArray<[RegExp, string]> = [[/(^|· )((logged|no vote) \(0%\)|tag( 0%)? \(no vote\)|reserved 0%)$/, '$1not counted'], [/^vehicle 0%$/, 'picks options or shares'], [/^warning 0%$/, 'warning only'], [/^\w+ (\d+%)$/, 'counts $1']];
+const ROLES: ReadonlyArray<[RegExp, string]> = [[/(^|· )((logged|no vote) \(0%\)|tag( 0%)? \(no vote\)|reserved 0%)$/, '$1not counted'], [/^warning 0%$/, 'warning only'], [/^\w+ (\d+%)$/, 'counts $1']];
 /** v1 cuts a line of the gates box where its page changes colour or tag, inside a word too: what looks the same is one part. */
 const joined = (line: readonly Part[]): Part[] =>
   line.reduce<Part[]>((parts, part) => {

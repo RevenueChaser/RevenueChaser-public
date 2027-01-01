@@ -33,9 +33,10 @@ manifest existed falls back to the mtime against ``built_at`` (one build, the fi
 :func:`plan` is what ``base.build_kind_many`` asks: whether the kind builds on a copy of the live file, and if so
 each dataset's dirty set. A kind builds incrementally only when **every** one of its datasets declares ``dirty``;
 any other kind is built whole exactly as before, and gets no manifest. A whole build is still forced by a serving
-schema version bump, a change of the **shared** build code (:func:`shared_fingerprint`), a dataset's own
-``full_rebuild_reason`` (a WRDS monthly snapshot), more than :data:`MAX_DIRTY_SHARE` of the files changed (a
-re-extract of everything is faster built whole), and ``RC_BUILD_WHOLE=1`` (the lever by hand).
+schema version bump, a change of the **shared** build code (:func:`shared_fingerprint`), another list of the kind's
+datasets or retired tables (:func:`registry`), a dataset's own ``full_rebuild_reason`` (a WRDS monthly snapshot), more
+than :data:`MAX_DIRTY_SHARE` of the files changed (a re-extract of everything is faster built whole), and
+``RC_BUILD_WHOLE=1`` (the lever by hand).
 
 Build code is a rule too — the extraction and the table rules are code, and a change to them restates rows that no
 Parquet file marks as changed — but it is not one rule per kind (#814). One fingerprint for the whole kind made the
@@ -43,12 +44,14 @@ first pass after **every** deploy rebuild ``ownership/serve`` from scratch: 2,35
 homesrv on 12 Nov 2026, above the 20 GB cap the build line itself printed. So the file stores one fingerprint per
 dataset (:func:`fingerprints`), over the build files that dataset's code *reaches* (:func:`code_files`, the import
 graph inside ``rcdata/build``, stopping at the shared files), and a deploy that touches one dataset restates that
-dataset's tables only.
+dataset's tables only. The registry (``rcdata/build/__init__.py``) is read by what it says of the kind and not by its
+bytes (:func:`registry`, #3111): five lines for new datasets and questions rebuilt all six files in five days.
 """
 from __future__ import annotations
 
 import ast
 import hashlib
+import json
 import os
 import sys
 from dataclasses import dataclass, field
@@ -168,7 +171,7 @@ def full_rebuild_reason(kind: str, datasets: Iterable[Any] | None = None, ctx: A
 #: Parquet root. Taken before any dataset reads, so a file written during the build is changed next time.
 MANIFEST_TABLE = "build_manifest"
 #: The fingerprints of the build code the file was built by (:func:`fingerprints`): one row per dataset, plus the
-#: shared one under :data:`SHARED`.
+#: shared one under :data:`SHARED` and :func:`registry`'s answer under :data:`REGISTRY`.
 RULES_TABLE = "build_rules"
 #: More than this share of a kind's Parquet files changed: built whole, which is then faster than deleting most rows.
 MAX_DIRTY_SHARE = 0.5
@@ -212,11 +215,12 @@ def scan(datasets: Iterable[Any]) -> dict[str, tuple[int, float]]:
 
 
 #: The build files every kind's answer depends on, under ``rcdata/build``: a change to one of them can restate any
-#: row of any kind, so they are one fingerprint of their own (:data:`SHARED`) and a dataset's code walk stops at
-#: them instead of following them into the registry, which imports every dataset there is.
-SHARED_FILES = ("__init__.py", "base.py", "dirty.py")
+#: row of any kind, so they are one fingerprint of their own (:data:`SHARED`).
+SHARED_FILES = ("base.py", "dirty.py")
 #: The key of the shared fingerprint's row in :data:`RULES_TABLE`; no dataset is named ``""``.
 SHARED = ""
+#: The key of the row that holds :func:`registry`'s answer; no dataset's name has a ``#``.
+REGISTRY = "#registry"
 #: ``rcdata/build``, the package that holds the dataset code, and its dotted name.
 BUILD_ROOT = Path(__file__).resolve().parent
 BUILD_PACKAGE = __name__.rsplit(".", 1)[0]
@@ -285,9 +289,9 @@ def home_modules(ds: Any) -> list[str]:
 
 def reaches(start: Iterable[str]) -> set[Path]:
     """Every build file the modules ``start`` reach: what they import, on and on, inside ``rcdata/build`` and
-    stopping at :data:`SHARED_FILES` (which every dataset reaches, and which the registry would otherwise carry the
-    walk back out of into every dataset there is)."""
-    shared = {BUILD_ROOT / n for n in SHARED_FILES}
+    stopping at :data:`SHARED_FILES` and the registry (which every dataset reaches, and which would otherwise carry
+    the walk back out of it into every dataset there is)."""
+    shared = {BUILD_ROOT / n for n in ("__init__.py", *SHARED_FILES)}
     seen: dict[str, Path] = {}
     queue = list(start)
     while queue:
@@ -355,8 +359,20 @@ def dataset_fingerprint(ds: Any) -> str:
     return _digest(code_files(ds), head=head)
 
 
+def registry(kind: str, datasets: Iterable[Any]) -> str:
+    """What the registry says of ``kind``, as JSON: its datasets in build order and its retired tables (#3111).
+
+    Its other lines decide no row of a kind that builds on the live copy: ``prices``' declarations are read where they
+    are used, and ``sec_reads``, whose questions it registers, is always built whole.
+
+    An added dataset makes its kind whole too: a build on the live copy has no table for it yet
+    (``partitions.load``), and ``options`` and ``fundamentals`` do not restate every row a new source may change."""
+    return json.dumps({"datasets": [d.name for d in datasets], "retired": sorted(serving.RETIRED_TABLES.get(kind, ()))})
+
+
 def fingerprints(datasets: Iterable[Any]) -> dict[str, str]:
-    """What :data:`RULES_TABLE` holds: the shared fingerprint under :data:`SHARED`, and one per dataset.
+    """What :data:`RULES_TABLE` holds: the shared fingerprint under :data:`SHARED`, and one per dataset
+    (:func:`plan` adds what the registry says of the kind, under :data:`REGISTRY`).
 
     One fingerprint per kind is what made the first pass after **every** deploy rebuild ``ownership/serve`` whole —
     2,352 s and a 23.8 GB spill, measured on homesrv on 12 Nov 2026 (#814). A deploy that touches one dataset's
@@ -473,7 +489,7 @@ def plan(kind: str, ctx: Any, datasets: Iterable[Any] | None = None) -> Plan | N
     if not incremental(datasets):
         return None
     current = scan(datasets)
-    rules = fingerprints(datasets)
+    rules = {**fingerprints(datasets), REGISTRY: registry(kind, datasets)}
     fallback = live_manifest(kind) is None
     changed = changes(kind, current)
     ctx.changed = changed
@@ -490,10 +506,13 @@ def plan(kind: str, ctx: Any, datasets: Iterable[Any] | None = None) -> Plan | N
     recoded: tuple[str, ...] = ()
     if reason is None and held is not None:
         # A live file built before the fingerprints existed is trusted once: it was built by the code just before
-        # them. The shared code reaches every row of every kind, so only that one is still a whole build (#814);
-        # a dataset whose own code changed has its tables restated and leaves the others their dirty set.
+        # them. The shared code reaches every row of every kind, so that one is still a whole build (#814), and so is
+        # another registry of this kind (#3111); a dataset whose own code changed has its tables restated and leaves
+        # the others their dirty set.
         if held.get(SHARED) != rules[SHARED]:
             reason = f"the shared build code changed since the live {kind} file was built"
+        elif held.get(REGISTRY, rules[REGISTRY]) != rules[REGISTRY]:
+            reason = f"the datasets or the retired tables of {kind} changed since the live file was built"
         else:
             recoded = tuple(d.name for d in datasets if held.get(d.name) != rules[d.name])
     if reason is None and changed is None:

@@ -231,10 +231,18 @@ def ohlc_complete(session: date, tickers) -> set[str]:
 
 # D01, the daily bars RC-Daily-Bars writes (``core/prices.py``, #156): one row per session, written once, after the
 # session's close + 30 min. It lives in its own file (prices.duckdb).
-_D01 = "price_bars_daily"
-# The session bars of the asked names. A carried-forward row of a name that stopped trading is none (#2165).
-_D01_BARS_OF = "ticker IN (SELECT unnest(?)) AND NOT (open IS NULL AND volume IS NULL)"
+#
+# Read from the tables under the ``price_bars_daily`` view, which joins every bar to its split factors: no factor moves a
+# bar's day, and SPY's one day took 465 MB through the view (#3322). The names are written out, one ``?`` each, because
+# DuckDB reads every bar for ``IN (SELECT unnest(?))``. A carried-forward row of a name that stopped trading is no
+# session bar (#2165).
+_D01_BARS_OF = ("FROM price_bar_daily b JOIN security_symbol_now n USING (security_id) WHERE n.symbol IN ({marks}) "
+                "AND b.security_id NOT LIKE 'index:%' AND NOT (b.open IS NULL AND b.volume IS NULL)")
 D01_RECENT_DAYS = 14
+
+
+def _d01_bars_of(tickers: list[str]) -> str:
+    return _D01_BARS_OF.format(marks=", ".join("?" * len(tickers)))
 
 
 def d01_last_bars(tickers, upto: date | None = None, since: date | None = None) -> dict[str, tuple[str, float | None]]:
@@ -243,7 +251,7 @@ def d01_last_bars(tickers, upto: date | None = None, since: date | None = None) 
     With ``upto`` the newest bar **of that session or before** is returned, so a question about a past session
     is answered with that session's own bar instead of a later one (#881). Without it the ticker's newest bar
     comes back; for that date alone ``rcdata.read.last_sessions`` is the cheap read (#2943).
-    ``since`` leaves the bars before it out, so the view need not join them all to their split factors (#2943).
+    ``since`` leaves the bars before it out (#2943).
 
     A row with neither ``open`` nor ``volume`` is not a session bar (#2165): Compustat's daily file keeps a row for a
     name after its trading ended, the previous high, low and close carried with ``prcod`` and ``cshtrd`` NULL, and
@@ -256,16 +264,16 @@ def d01_last_bars(tickers, upto: date | None = None, since: date | None = None) 
     tickers = sorted({_norm(t) for t in tickers if _norm(t)})
     if not tickers:
         return {}
-    where, params = _D01_BARS_OF, [tickers]
+    bars, params = _d01_bars_of(tickers), list(tickers)
     if upto is not None:
-        where, params = where + " AND session_date <= ?", [*params, upto]
+        bars, params = bars + " AND b.session_date <= ?", [*params, upto]
     if since is not None:
-        where, params = where + " AND session_date >= ?", [*params, since]
+        bars, params = bars + " AND b.session_date >= ?", [*params, since]
     try:
         from revenuechaser.core import prices   # the read API picks the file (``prices.source_state``)
         rows = prices._read(
-            "SELECT ticker, max(session_date) AS last_day, arg_max(fetched_at, session_date) AS fetched_at "
-            f"FROM {_D01} WHERE {where} GROUP BY ticker", params, layer=True)
+            "SELECT n.symbol AS ticker, max(b.session_date) AS last_day, "      # a bar was fetched when the file was built
+            f"(SELECT max(built_at) FROM serving_schema_version) AS fetched_at {bars} GROUP BY n.symbol", params, layer=True)
     except Exception as exc:  # noqa: BLE001 - no D01 means the old check, never a failed freeze
         logger.warning("forecast ledger: the D01 bars could not be read (%s)", exc)
         return {}
@@ -276,17 +284,16 @@ def d01_newest_day(tickers) -> str | None:
     """Newest D01 session ('YYYY-MM-DD') over ``tickers`` together, ``None`` when none has a bar or the read fails.
 
     The last ``D01_RECENT_DAYS`` are read first: a bar there is newer than every bar before them, so the answer is the
-    same, and the view need not join its 31 million bars to their split factors for one date (12 s on a board open,
-    #2913). Every bar is read only when no name has one in those days.
+    same without a read of 31 million bars (#2913). Every bar is read only when no name has one in those days.
     """
     tickers = sorted({_norm(t) for t in tickers if _norm(t)})
     if not tickers:
         return None
-    sql = f"SELECT max(session_date) AS day FROM {_D01} WHERE {_D01_BARS_OF}"
+    sql = f"SELECT max(b.session_date) AS day {_d01_bars_of(tickers)}"
     recent = calendar.today_ny() - timedelta(days=D01_RECENT_DAYS)
     try:
         from revenuechaser.core import prices
-        for where, params in ((" AND session_date >= ?", [tickers, recent]), ("", [tickers])):
+        for where, params in ((" AND b.session_date >= ?", [*tickers, recent]), ("", tickers)):
             rows = prices._read(sql + where, params, layer=True)
             if rows and rows[0]["day"] is not None:
                 return str(rows[0]["day"])[:10]

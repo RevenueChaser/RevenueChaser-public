@@ -200,7 +200,7 @@ export function JobLane({ board }: { board: string }) {
   const [turn, setTurn] = useState(0);
   useJobEnds(board, () => setTurn((n) => n + 1), true);
   useEffect(() => {
-    if (!on) return;
+    if (!on || board === '') return;      // a page of no board (the ticker page) has no data date to ask for (#3367)
     let live = true;
     void get<Facts>(`data_asof/${encodeURIComponent(tabOf(board))}?timer=1`).then((facts) => live && facts !== null && setRead({ board, facts }));
     return () => {

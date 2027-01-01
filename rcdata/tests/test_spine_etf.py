@@ -211,6 +211,20 @@ def test_a_name_that_is_only_a_sponsor_or_a_share_description_is_passed_over(mon
         "ONLY": "Grayscale Investments LLC"}                  # no other source names it: the sponsor is all there is
 
 
+def test_a_legal_name_ending_in_llc_gives_way_only_to_a_name_that_says_fund():
+    """#3137: any later name used to win over an LLC's, and a share class before the words hid a share description.
+    One test: the cases that stay would pass on the merge base alone."""
+    share, sponsor = "Class A Common Shares of Beneficial Interest", "Example Sponsor, L.L.C."
+    for names, want in (
+            (("Example Bullion Holdings LLC", "Example Commodity Services"), "Example Bullion Holdings LLC"),
+            ((share, "Example Solana ETF"), "Example Solana ETF"),
+            ((share, sponsor), sponsor),
+            ((sponsor, "Example Gold Trust"), "Example Gold Trust"),
+            ((None, share), share),                                  # all there is
+            ((None, None), None)):
+        assert etf.fund_name(*names) == want, names
+
+
 def test_ncens_flag_alone_does_not_outrank_a_report_of_plain_holdings(monkeypatch, http_mock):
     """#3067: one N-CEN filing calls OAKM, 99 % shares and no contract, a multiple or inverse fund. A fund that is one
     without a word for it in its name (REX's Growth & Income funds) reports swaps, borrows, or holds another fund."""

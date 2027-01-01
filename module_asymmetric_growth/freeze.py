@@ -6,7 +6,7 @@ shared freeze rule (``core.ledger.freeze_board``) to the scan just made and appe
 
 AG's momentum is read from the prices store's daily bars up to the scan's session (#380 S4, PR 11), so the session is
 complete for the board when the served prices file holds that session's complete SPY bar (``core.ledger.
-d01_has_session``, which reads the served ``price_bars_daily`` view, the same test Swing and Fundamentals use) AND the
+d01_has_session``, the same test Swing and Fundamentals use) AND the
 scan itself read up to that session (``data_as_of``, review F4): a prices build that lands during a Fetch must not
 freeze cards scored on the session before under the new one. Not ``ohlc_gaps``: one gap in one name must not refuse
 the board. AG also has no fixture / no-data flag, so it brings its own guards: no cards, and too many scoring errors.
