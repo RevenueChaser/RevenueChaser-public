@@ -96,6 +96,8 @@ def test_a_point_that_stands_carries_its_speaker_and_whether_its_quote_has_its_n
     ({"kind": "one_time", "source": "R5", "quote": "Gain on investments (73) (195)", "point": "Gains of $73 million added to non-GAAP EPS."},
      "moves an adjusted figure, the quote does not say so"),
     ({"kind": "one_time", "source": "R5", "quote": "Gain on investments (73) (195)", "point": "Gains were $73 million."}, ""),
+    ({"kind": "one_time", "source": "R5", "quote": "Gain on investments (73) (195)", "point": "Gains of $73 million increased GAAP and non-GAAP EPS."},
+     "moves an adjusted figure, the quote does not say so"),
     ({"kind": "one_time", "source": "R5", "quote": "Gain on investments (73) (195)",
       "point": "A $73 million gain increased net income and is excluded from adjusted EPS."}, "")])
 def test_what_does_not_stand_is_dropped_with_its_reason(change, why):

@@ -32,7 +32,7 @@ TOLD = "told already"
 #: the trial's calls the model read the sign of a reconciliation table wrongly (Cisco's tax item and its investment gains).
 _MOVED_ADJUSTED = re.compile(r"\b(?:add(?:ed|s)?|lift(?:ed|s)?|boost(?:ed|s)?|help(?:ed|s)?|flatter(?:ed|s)?|rais(?:ed|es)|increas(?:ed|es)|cut|hurt|"
                              r"reduc(?:ed|es)|lower(?:ed|s))\b"
-                             r"(?:(?!exclud|left out|outside|\bwithout|\bnot\b|(?<!non-)\bgaap\b)(?:[^.;,]|[.,]\d)){0,60}?\b(?:non-gaap|adjusted)\b", re.I)
+                             r"(?:(?!exclud|left out|outside|\bwithout|\bnot\b)(?:[^.;,]|[.,]\d)){0,60}?\b(?:non-gaap|adjusted)\b", re.I)
 
 #: The text that was tried, word for word: another word is another trial and another version.
 SYSTEM = (
