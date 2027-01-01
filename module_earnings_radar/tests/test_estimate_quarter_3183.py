@@ -105,6 +105,14 @@ def test_a_result_within_ten_days_of_the_quarters_end_is_the_quarter_befores(sto
         assert _is(MON, SEP) == said
 
 
+@pytest.mark.parametrize("filed, awaited, said", [
+    (date(2026, 10, 23), None, OPEN), (date(2026, 10, 23), date(2026, 10, 31), RIGHT), (date(2026, 10, 26), None, OPEN),
+    (date(2026, 10, 19), None, OUT), (date(2026, 8, 10), None, OUT)])
+def test_a_result_that_came_with_the_filing_of_another_quarter_is_that_quarters(store, filed, awaited, said):
+    store(filed=[("10-Q", date(2026, 6, 30), filed)], results=[_result(date(2026, 10, 23), period=SEP)])          # IPST, #3330
+    assert _is(MON, SEP, awaited) == said
+
+
 def test_the_results_of_another_company_say_nothing(store):
     store(results=[_result(date(2026, 11, 12), period=SEP, cik="2")])
     assert _is(MON, SEP) == _is(LATE, SEP, SEP) == OPEN

@@ -335,9 +335,10 @@ KNOWN_DAYS = 400
 
 def _quarters_out(asked: dict) -> dict[str, bool | None]:
     """``{ticker: whether the store shows the quarter as reported}`` for ``{ticker: (cik, the ends it is known by)}``. True: a believable result of it that
-    came at least ``OWN_REPORT_DAYS`` after its end (a nearer one is the quarter before under a wrong label), or its 10-Q, 10-K, 20-F or
-    40-F. None where the store cannot tell: it holds no report of the company at all, or a company without 10-Qs and 10-Ks filed a 6-K
-    since, which can be the report and names no period."""
+    came at least ``OWN_REPORT_DAYS`` after its end (a nearer one is the quarter before under a wrong label) and not with a filing of
+    another period (IPST's late 10-Q of June, stored as a result of September, #3330), or its 10-Q, 10-K, 20-F or 40-F. None where the
+    store cannot tell: it holds no report of the company at all, or a company without 10-Qs and 10-Ks filed a 6-K since, which can be
+    the report and names no period."""
     from .shown import OWN_REPORT_DAYS
     ciks = {cik for cik, _ in asked.values()}
     since = min(min(ends) for _, ends in asked.values()) - timedelta(days=KNOWN_DAYS)
@@ -351,9 +352,12 @@ def _quarters_out(asked: dict) -> dict[str, bool | None]:
         first = min(ends) - timedelta(days=KNOWN_DAYS)          # each card's own, so that no answer hangs on the cards beside it
         own = [(day, _as_date(r.get("period_end"))) for r in results.get(cik, ()) if (day := _as_date(r["report_date"])) >= first]
         filed = [paper for paper in papers.get(cik, ()) if paper[1] and paper[1] >= first]
-        reported = [(period, day) for day, period in own] + [(period, None) for form, _, period in filed if form in PERIODIC_FORMS]
+        named = [(day, period) for form, day, period in filed if form in PERIODIC_FORMS and period]
+        reported = [(period, None) for _, period in named] + [
+            (period, day) for day, period in own if period and not any(
+                abs((f - day).days) <= WITH_REPORT_DAYS and not _of_period({p}, period) for f, p in named)]
         periodic = {form for form, _, _ in filed} - {"6-K"}
-        if any(period is not None and abs((period - end).days) <= SAME_QUARTER_DAYS and (day is None or (day - end).days >= OWN_REPORT_DAYS)
+        if any(abs((period - end).days) <= SAME_QUARTER_DAYS and (day is None or (day - end).days >= OWN_REPORT_DAYS)
                for period, day in reported for end in ends):          # each against the end it matches
             out[ticker] = True
         elif not own and not periodic or periodic.isdisjoint(US_FORMS) and any(form == "6-K" and day > min(ends) for form, day, _ in filed):
