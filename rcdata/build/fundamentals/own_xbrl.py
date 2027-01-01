@@ -340,7 +340,7 @@ def _wanted(cik: str) -> dict[str, str]:
     lists = filings._subs_raws(cik) if empty or nowhere else []
     listed = filings.parse(cik, base.read_raw_json(lists[-1])) if lists else []
     out.update((f["accession"], f["form"]) for f in listed
-               if f["accession"] in nowhere and f["form"] in co_filer.FORMS)
+               if f["accession"] in nowhere and f["form"] in co_filer.FORMS and f["xbrl"])
     bare = {accn for accn in _instances(cik) if skipped.get(accn) == NO_FIGURE}
     for report in (f for f in listed if f["accession"] in empty):
         amended = sorted((f for f in listed if f["form"] == f"{FORM}/A" and f["report_date"] == report["report_date"]),
@@ -358,7 +358,7 @@ def _is_whole(content: bytes) -> bool:
         for _event, element in ET.iterparse(io.BytesIO(content)):
             element.clear()
     except ET.ParseError:
-        return False
+        return content.rstrip().endswith((b"</xbrl>", b"</xbrli:xbrl>"))
     return element.tag.rpartition("}")[2] == "xbrl"
 
 
@@ -410,13 +410,13 @@ def read_sidecar(folder: Path) -> dict:
 def _not_its_own(body: dict, cik: str, cover: dict[str, str], found: dict) -> str | None:
     """Why a 10-Q or 10-K is not read as the report of ``cik``, or None. No other question of ``co_filer.refusal`` is
     asked: they tell whose report it is, which the cover does here."""
-    if False:
+    if cover.get("EntityCentralIndexKey", "").lstrip("0") != cik:
         return "another company's report"
-    if False:
+    if cover.get("DocumentFiscalPeriodFocus") not in PERIODS:
         return "no fiscal period"
     pairs = [(value, sec) for key, value in found.items() if (sec := _secs(body, key)) is not None and (value or sec)]
     equal = sum(value == sec for value, sec in pairs)
-    if False:
+    if len(pairs) >= co_filer.MIN_COMPARED and equal < co_filer.MIN_AGREE * len(pairs):
         return f"{equal} of {len(pairs)} earlier figures equal"
     return None
 
@@ -459,7 +459,7 @@ def merge(body: dict, cik: str, held: set[str]) -> dict:
             done["skipped"][accn] = f"sign: {broken}"
         else:
             day = filed[accn].isoformat()
-            period = "FY"
+            period = reader.cover["DocumentFiscalPeriodFocus"] if form[accn] in co_filer.FORMS else "FY"
             done["signs"] += sorted(f"{accn} {key[1]} {key[4]}" for key in signs if key[1] in SERVED[key[0]])
             for (taxonomy, concept, unit, start, end), value in found.items():
                 if (taxonomy, concept, unit, start, end) in signs:
