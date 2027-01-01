@@ -106,7 +106,7 @@ def test_contracts_carry_the_delta_of_their_own_volatility_and_no_quote():
 
 
 @pytest.mark.parametrize("session, expiry", [(SESSION, NEXT), (date(2026, 12, 23), date(2026, 12, 24)),
-                                             (date(2026, 11, 27), date(2026, 11, 30))],
+                                             (date(2026, 12, 24), date(2026, 12, 28))],
                          ids=["full day", "expiry on a half day", "quoted on a half day"])
 def test_a_contracts_delta_is_the_stored_one_or_the_same_solved_again(session, expiry):
     """#3115: every delta solved again on a 24-hour clock moved the 25-delta put of 21 Dec 2026 one strike."""
