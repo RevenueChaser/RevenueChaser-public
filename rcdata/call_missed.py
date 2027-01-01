@@ -1,0 +1,193 @@
+"""The extra question on a read earnings call (#3513): what an owner must know and the first answer does not tell.
+
+On 30 calls read in full (1 Jan 2027) the first reading (``call_read``) had left out 69 important things, 62 of them because
+the model never wrote them down. So it gets the whole call again with its own answer as a summary, and is asked only for what
+is missing. On those 30 calls it found 37 of the 69, two of them half wrongly, and 121 lesser points; 4 of its 193 were wrong and
+30 told already. The prompt was written from the same calls. So no board shows the points before ten calls nobody had read are counted.
+
+What the trial showed is dealt with in :func:`check`: a point the model itself marks as told already is dropped, at most
+:data:`MAX_POINTS` stay, a quote may run over the release's own line ends, and a one-time item may not say that it moved an adjusted
+figure when its quote does not. Of the 193 points 152 stand: 37 of the important things, 108 lesser ones, 5 told already, 2 wrong.
+The list of the analysts' questions, which the model makes first, stays in the raw reply: it calls far too many unanswered.
+"""
+from __future__ import annotations
+
+import json
+import re
+
+from . import call_read
+
+PROMPT_VERSION = "earnings.missed-1"
+#: The rules of :func:`check`, stored as ``checked.rules``: a recheck of the stored answers is told from a first check by it.
+CHECK_VERSION = 1
+SUMMARY_HEAD = "=== SUMMARY ==="
+#: The most points an answer keeps, in the model's order: it was asked for six and once gave 19.
+MAX_POINTS = 6
+#: Characters of a quote the summary carries, as in the trial: of a line of the guide, and of a main number.
+GUIDE_QUOTE, NUMBER_QUOTE = 220, 200
+KINDS = ("guide", "one_time", "reason", "danger", "dodged", "people", "deal", "misleading")
+WEIGHTS = ("must_know", "detail")
+TOLD = "told already"
+#: A point that says an item moved an adjusted figure: such a figure leaves one-time items out, so the quote has to say it too. On
+#: the trial's calls the model read the sign of a reconciliation table wrongly (Cisco's tax item and its investment gains).
+_MOVED_ADJUSTED = re.compile(r"\b(?:add(?:ed|s)?|lift(?:ed|s)?|boost(?:ed|s)?|help(?:ed|s)?|flatter(?:ed|s)?|rais(?:ed|es)|increas(?:ed|es)|cut|hurt|"
+                             r"reduc(?:ed|es)|lower(?:ed|s))\b(?:[^.;,]|[.,]\d){0,60}?\b(?:non-gaap|adjusted)\b", re.I)
+
+#: The text that was tried, word for word: another word is another trial and another version.
+SYSTEM = (
+    "You check a summary of one company's earnings call against the full text. Another reader wrote the summary. What it says is mostly right; your work "
+    "is to find what it LEFT OUT or tells in a misleading way. You return ONE JSON object.\n"
+    "\n"
+    "The text comes first: [R<n>] is a paragraph of the earnings release, [T<n>] a turn of the call with its role in brackets (operator, ir, management, "
+    "analyst) and the speaker. After the line \"=== SUMMARY ===\" comes the summary. Read only this; never use what you know about the company. Never "
+    "compute a number.\n"
+    "\n"
+    "Work in two steps.\n"
+    "\n"
+    "Step 1, \"questions\": go through the analysts' questions one after the other, EVERY one, in the order of the call. An analyst turn with two questions "
+    "gives two lines. For each: {turn (the analyst's turn, \"T7\"), asked (what was wanted, at most 12 words), got (what ALL management turns up to the next "
+    "question say about it, at most 15 words, \"nothing\" when they say nothing about it), answered: yes, partly or no}. no: management refuses, says it "
+    "will not give it, puts it off, or speaks of something else. partly: the main thing asked for, such as the number, the date or the reason, is not "
+    "given. A direction, a rough size, a time or a reason is an answer when no exact figure was asked.\n"
+    "\n"
+    "Step 2, \"points\": what a person who owns the share must know and would NOT know, or would believe wrongly, after reading only the summary. At most 6, "
+    "the most important first. Go through this list, and for each line look first at the text and then at the summary:\n"
+    "  guide: a statement of management about where sales, profit, margin, cash or an important segment goes, in figures or only in words, for the next "
+    "quarter, the year or the long term, also when it is said only in an answer to an analyst: a direction, a target, a peak or a low, a condition (only "
+    "after a deal closes, without an extra week), a one-time item inside the guided figure, or a guide that was raised, lowered or moved to a later year.\n"
+    "  one_time: a charge, gain, write-off, tax or insurance item, extra week or early order that made this quarter's profit or sales look better or "
+    "worse, with its size as told.\n"
+    "  reason: why sales or profit of the whole company moved, when the summary gives no reason, or only a small one.\n"
+    "  danger: what may hurt the company: short of cash, debt due, a broken loan term, doubt about going on, cash burned, a dividend above earnings, a "
+    "customer, contract or market share lost, a cost that eats the gain, a loan or borrower in trouble. Look also at the release's own words.\n"
+    "  dodged: a question of step 1 with no or partly whose answer matters for the value of the share.\n"
+    "  people: a CEO, CFO or other officer who comes, goes or speaks for the first time in the role.\n"
+    "  deal: a purchase, sale, merger, financing, buyback or large contract of the company.\n"
+    "  misleading: a line of the summary that is wrong or true only for a part of the company, a condition or another period.\n"
+    "For each point, in this order: {kind (one of the words above), source (the one paragraph or turn that says it, \"R12\" or \"T30\"), quote (words copied "
+    "EXACTLY from that source, at most 300 characters, never joined from two places), in_summary (the words of the summary that come closest to it, or "
+    "\"nothing\"), known (yes when in_summary already tells it, no when it does not), point (one plain sentence of at most 200 characters with the figure as "
+    "the quote writes it), weight (must_know: it can change what an owner thinks the share is worth; detail: all else)}.\n"
+    "Leave out a point whose known is yes, a point without a source, general praise, and plain facts of the business. Few are better than six: an empty "
+    "list is a good answer when the summary tells all that matters.\n"
+    "\n"
+    "Return JSON only: {\"questions\": [...], \"points\": [...]}.\n"
+)
+
+
+def _n(v) -> str:
+    return "" if v is None else f"{v:.10g}"
+
+
+def summary(answer: dict) -> str:
+    """The stored ``earnings.call`` answer as the plain lines the trial sent, each item by its own text."""
+    def items(head: str, rows: list[str]) -> list[str]:
+        return [f"{head}:", *(f"- {r}" for r in rows)] if rows else [f"{head}: none"]
+
+    def cut(quote, n: int) -> str:
+        return str(quote or "")[:n]
+
+    def guide(g: dict) -> str:
+        low, high = g.get("low"), g.get("high")
+        value = "" if low is None and high is None else f"{_n(low)} {g.get('unit')}" if low == high else f"{_n(low)} to {_n(high)} {g.get('unit')}"
+        return f"{g.get('metric')}, {g.get('period')}: {value} {g.get('words')} | \"{cut(g.get('quote'), GUIDE_QUOTE)}\""
+
+    def number(k: dict) -> str:
+        then = "" if k.get("prior") is None else f", last year {_n(k['prior'])}"
+        moved = "" if k.get("change") is None else f", change {_n(k['change'])} {k.get('change_unit')}"
+        return f"{k.get('name')} ({k.get('period')}): {_n(k.get('value'))} {k.get('unit')}{then}{moved} | \"{cut(k.get('quote'), NUMBER_QUOTE)}\""
+
+    def each(field: str) -> list[dict]:
+        return answer.get(field) or []
+
+    tone = [(answer.get(f) or {}).get("value") or "not known" for f in call_read.TONE_FIELDS]
+    return "\n".join([
+        f"Direction of the guide: {(answer.get('guide_direction') or {}).get('value') or 'not known'}",
+        *items("Guide", [guide(g) for g in each("guide")]),
+        *items("Left out of the guide", [str(x.get("item")) for x in each("not_in_guide")]),
+        *items("Main numbers", [number(k) for k in each("key_numbers")]),
+        *items("Reasons", [f"{c.get('subject')} {c.get('direction')}: {c.get('reason')}" for c in each("cause")]),
+        *items("Risks", [str(x.get("risk")) for x in each("risks")]),
+        *items("Questions not answered", [f"{u.get('topic')} ({u.get('question_source')})" for u in each("unanswered")]),
+        *items("Officer changes", [f"{m.get('person')}, {m.get('role')}: {m.get('change')} {m.get('effective')}" for m in each("management_change")]),
+        *items("Promises", [f"{p.get('promise')} (due {p.get('due')})" for p in each("promises")]),
+        f"Tone: speech {tone[0]}, answers {tone[1]}"]) + "\n"
+
+
+def build_user(answer: dict, text: str) -> str:
+    """The message: the first question's message as it was sent, then its answer's :func:`summary`."""
+    return f"{text}\n{SUMMARY_HEAD}\n{summary(answer)}"
+
+
+def parse(raw) -> dict | None:
+    """``{"points": [...]}`` in the model's order, or None for a reply that cannot be used (never raises)."""
+    from .sec_locator import strip_fence
+    try:
+        data = json.loads(strip_fence(raw)) if isinstance(raw, str) else raw
+    except (ValueError, TypeError, RecursionError):
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get("points"), list):
+        return None
+    points = []
+    for p in data["points"]:
+        p = p if isinstance(p, dict) else {}
+        points.append({"kind": call_read._choice(p.get("kind"), KINDS), "source": call_read._source(p.get("source")),
+                       "quote": call_read.quote_text(p.get("quote")), "point": call_read._text(p.get("point"), 300),
+                       "weight": call_read._choice(p.get("weight"), WEIGHTS), "known": call_read._choice(p.get("known"), ("yes", "no"))})
+    return {"points": points}
+
+
+def _never_written(point: str, text: str) -> bool:
+    """Whether ``point`` carries a number ``text`` writes nowhere, neither as it stands nor in thousands, millions or more, rounded
+    as the point rounds it: "$41.8M" is the 41,774 of a table in thousands."""
+    have = set(call_read.numbers_in(text))
+    for m in call_read._NUMBER.finditer(call_read._PERIOD.sub(" ", point)):
+        digits = len(m[0].partition(".")[2])
+        value = float(m[0].replace(",", ""))
+        if not any(round(h * scale, digits) == value for scale in (1, 1e-3, 1e-6, 1e3, 1e6) for h in have):
+            return True
+    return False
+
+
+def _why_not(p: dict, src: dict[str, tuple[str, str]], whole: str) -> str:
+    """Why a point does not stand, or "". ``whole`` is all the company and the analysts said."""
+    if p["known"] == "yes":
+        return TOLD
+    if not p["kind"] or not p["point"] or not p["weight"]:
+        return "not the asked shape"
+    role, text = src.get(p["source"], ("", ""))
+    if not role:
+        return "unknown source"
+    if role not in call_read._COMPANY and not (role == "analyst" and (
+            p["kind"] == "dodged" or p["kind"] == "people" and call_read._GREETS_AN_OFFICER.search(p["quote"]))):
+        return f"source is {role}"
+    quote = p["quote"]
+    if not call_read.quoted(quote, text, whole_numbers=True) and not (
+            role == "release" and call_read._one_row(call_read._lines(quote, p["source"], src), src)):
+        return "quote not in its source"
+    if _never_written(p["point"], whole):
+        return "a number the call never writes"
+    if p["kind"] == "one_time" and _MOVED_ADJUSTED.search(p["point"]) and not call_read._ADJUSTED.search(quote):
+        return "moves an adjusted figure, the quote does not say so"
+    return ""
+
+
+def check(answer: dict, message: str) -> dict:
+    """The points that stand, each with the speaker of its turn, ``from`` and ``in_quote`` (False when the point names a number its
+    quote does not carry: the call writes it elsewhere, and a card has to say so); the others beside their reason in ``dropped``."""
+    src, who = call_read.said(call_read.sources(message.rpartition(f"\n{SUMMARY_HEAD}\n")[0]))
+    whole = " ".join(text for _role, text in src.values())
+    points, dropped = [], []
+    for i, p in enumerate(answer["points"]):
+        why = _why_not(p, src, whole) or (call_read.OVER if len(points) >= MAX_POINTS else "")
+        if why:
+            dropped.append({"field": "points", "index": i, "why": why})
+            continue
+        points.append({**{k: p[k] for k in ("kind", "weight", "point", "source", "quote")},
+                       "in_quote": call_read._line_stands(p["point"], p["quote"], src[p["source"]][1]),
+                       "from": "release" if p["source"].startswith("R") else "call",
+                       **call_read._who(p, src, who, {})})
+    told, over = (sum(d["why"] == w for d in dropped) for w in (TOLD, call_read.OVER))
+    return {"prompt_version": PROMPT_VERSION, "points": points, "dropped": dropped,
+            "checked": {"kept": len(points), "dropped": len(dropped) - told - over, "told": told, "capped": over,
+                        "release": any(k.startswith("R") for k in src), "rules": CHECK_VERSION}}
