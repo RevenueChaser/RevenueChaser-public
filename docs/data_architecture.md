@@ -2793,6 +2793,7 @@ and stops the run at the fifth such company. A question may name `max_calls`, th
 filing or prompt, and a `partial` answer is never replaced by an `empty` one. Parquet: one partition per question,
 `parquet/sec/reads/question=<id>/answers.parquet`, plus one raw file per run under `raw/sec/reads/`; the Parquet
 tree is the durable copy of the answers.
+A run stores what it has every 10 minutes (`asker.KEEP_S`) and when it ends, so a power cut costs minutes of answers (#3504).
 
 ### A past day, for backtests (`rcdata/as_known.py`, #3019)
 The stores keep no history of their own figures: a served row is today's version of the past, and `first_value` follows
