@@ -9,7 +9,8 @@ of these, the first once for each table:
 
   Shrinks: <table> <before> -> <after>
         and ``PLANNED_SHRINKS`` in ``rcdata/serving_versions.py`` has the entry that lets this drop through: the table, the store's
-        serving version of today, and a range that holds <after> and not <before>. A table of ``SHRINKS_BY_CHOICE`` needs none.
+        serving version of today, and a range that holds <after> and not <before>. A drop the swap lets go by itself needs none:
+        up to 1 %, or a table of ``SHRINKS_BY_CHOICE``.
   Shrinks: none - <how it was counted>
 
 shortcut: it reads that the line is there, not that the count is right. A wrong ``none`` is still stopped by the swap.
@@ -36,7 +37,9 @@ else:                   # run as a script: this folder is on the path
     import pr_body
 
 VERSIONS = Path(__file__).resolve().parents[1] / "rcdata" / "serving_versions.py"
-DROP = re.compile(r"(\w+)\s+(\d[\d,]*)\s*(?:->|→)\s*(\d[\d,]*)(?![\w.])")
+MAX_SHRINK = 0.01       # ``rcdata/serving.py``'s, which cannot be imported here
+# One drop a line: a second arrow is a second table, which would go unread.
+DROP = re.compile(r"(\w+)\s+(\d[\d,]*)\s*(?:->|→)\s*(\d[\d,]*)(?!\w|\.\d)(?!.*(?:->|→))")
 
 
 def builds(path: str) -> bool:
@@ -57,7 +60,7 @@ def problem(value: str, code: dict) -> str | None:
     if not drop:
         return "the 'Shrinks:' line is not in the form asked for"
     table, before, after = drop[1], *(int(n.replace(",", "")) for n in drop.groups()[1:])
-    if table in code["SHRINKS_BY_CHOICE"]:
+    if table in code["SHRINKS_BY_CHOICE"] or after >= before * (1 - MAX_SHRINK):
         return None
     for kind, name, version, low, high in code["PLANNED_SHRINKS"]:
         if name == table and version == code["SERVING_SCHEMA_VERSION"][kind] and low <= after <= high < before:

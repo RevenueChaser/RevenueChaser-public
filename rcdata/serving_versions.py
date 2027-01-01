@@ -276,9 +276,9 @@ class PlannedShrink(NamedTuple):
 # store stood on old data for eight hours. Its entry would have been
 #   PlannedShrink("ownership", "fund_debt_holding", 14, 42_000, 43_000)
 # ``version`` is the kind's ``SERVING_SCHEMA_VERSION`` the pull request ships with, bumped or not: a live file of a later
-# version has passed the entry. The live count must stand above ``high`` and the range be as narrow as the count allows: a
-# real loss that falls inside it before the meant one has landed would pass. ``scripts/shrinks_gate.py`` asks for the entry,
-# and an entry the live file has passed can go with the next pull request here.
+# version has passed the entry, so look at the number again when another bump went in first. The live count must stand above
+# ``high``, and the range is at most 5 % wide: a real loss that falls inside it before the meant one has landed would pass.
+# ``scripts/shrinks_gate.py`` asks for the entry. Take it out again with the next pull request here once it has landed.
 # It opens the swap's guard only: ``etf_holdings_nport_history`` (``build/ownership/nport.py``) and ``price_bar_daily``
 # (``build/prices/serving.py``) have a guard of their own before it, which still asks.
 PLANNED_SHRINKS: tuple[PlannedShrink, ...] = ()

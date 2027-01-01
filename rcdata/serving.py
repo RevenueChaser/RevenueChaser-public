@@ -725,10 +725,10 @@ def _window_values(path: Path, windows: dict[str, tuple[str, str]]) -> dict[str,
         con.close()
 
 
-def _planned_shrinks(kind: str, table: str, rows: int) -> dict[str, PlannedShrink]:
-    """The entries of :data:`PLANNED_SHRINKS` that ``table`` of ``kind`` meets with ``rows`` rows, by their mark."""
+def _planned_shrinks(kind: str, table: str) -> dict[str, PlannedShrink]:
+    """The entries of :data:`PLANNED_SHRINKS` for ``table`` of ``kind``, by their mark."""
     return {f"{p.table}@{p.version}:{p.low}-{p.high}": p for p in PLANNED_SHRINKS
-            if (p.kind, p.table) == (kind, table) and p.version <= SERVING_SCHEMA_VERSION[kind] and p.low <= rows <= p.high}
+            if (p.kind, p.table) == (kind, table) and p.version <= SERVING_SCHEMA_VERSION[kind]}
 
 
 def _landed_shrinks(kind: str) -> set[str]:
@@ -745,25 +745,32 @@ def _landed_shrinks(kind: str) -> set[str]:
 
 
 def _mark_landed_shrinks(con: duckdb.DuckDBPyConnection, kind: str) -> None:
-    """Write into the build's version row which planned shrinks have landed: the live file's, and those this build's
-    counts meet. That is what makes an entry pass once (#3510). In the file and not beside it, so the way back to the
-    file before opens the entry again; a column and not a table, so code from before it can still replace the file."""
-    landed = _landed_shrinks(kind)
+    """Write into the build's version row which planned shrinks have landed: the live file's, and those whose ``high`` a
+    table of this build has come down to, also when it went past ``low`` and was let in by hand. That is what makes an
+    entry pass once (#3510). Only the marks of entries still in code: a change that was reverted can land again.
+
+    In the file and not beside it, so the way back to the file before opens the entry again; a column and not a table,
+    so code from before it can still replace the file (and drops the marks)."""
+    landed, marks = _landed_shrinks(kind), set()
     tables = {r[0] for r in con.execute("SELECT table_name FROM duckdb_tables()").fetchall()}
     for table in {p.table for p in PLANNED_SHRINKS if p.kind == kind} & tables:
-        landed |= set(_planned_shrinks(kind, table, con.execute(f'SELECT count(*) FROM "{table}"').fetchone()[0]))
-    if landed:
+        rows = con.execute(f'SELECT count(*) FROM "{table}"').fetchone()[0]
+        marks |= {mark for mark, p in _planned_shrinks(kind, table).items() if mark in landed or rows <= p.high}
+    if marks:
         con.execute(f"ALTER TABLE {VERSION_TABLE} ADD COLUMN IF NOT EXISTS landed_shrinks TEXT")
-        con.execute(f"UPDATE {VERSION_TABLE} SET landed_shrinks = ?", (" ".join(sorted(landed)),))
+        con.execute(f"UPDATE {VERSION_TABLE} SET landed_shrinks = ?", (" ".join(sorted(marks)),))
 
 
-def _is_planned(kind: str, table: str, rows: int) -> bool:
-    """Whether the drop of ``table`` to ``rows`` is one a pull request meant and no build has landed yet."""
-    planned = _planned_shrinks(kind, table, rows)
+def _shrink_plan(kind: str, table: str, rows: int) -> str:
+    """What :data:`PLANNED_SHRINKS` says to ``table`` coming down to ``rows``: ``"open"``, a pull request meant it;
+    ``"closed"``, an entry fits but a build has landed it, or the live file's version is a later one or cannot be read;
+    ``"none"``."""
+    planned = {mark: p for mark, p in _planned_shrinks(kind, table).items() if p.low <= rows <= p.high}
     if not planned:
-        return False
+        return "none"
     at, landed = live_version(kind), _landed_shrinks(kind)
-    return at is not None and any(at <= p.version and mark not in landed for mark, p in planned.items())
+    is_open = at is not None and any(at <= p.version and mark not in landed for mark, p in planned.items())
+    return "open" if is_open else "closed"
 
 
 def _verify_against_live(kind: str, path: Path, relax: frozenset[str] = frozenset()) -> list[tuple[str, int, int]]:
@@ -773,7 +780,7 @@ def _verify_against_live(kind: str, path: Path, relax: frozenset[str] = frozense
     A table of :data:`SHRINKS_BY_CHOICE` may shrink by any amount; it may still not empty, unless it is also in
     :data:`EMPTIES_BY_CHOICE` (a window of one feed's last days, #2600). A table of
     :data:`RETIRED_TABLES` may be missing from the build: the code no longer builds it. A drop of
-    :data:`PLANNED_SHRINKS` is accepted once, inside its range (:func:`_is_planned`).
+    :data:`PLANNED_SHRINKS` is accepted once, inside its range (:func:`_shrink_plan`).
 
     A **windowed** table (``declare_window``) is compared on the rows inside the build's window, because a session
     that left the window is not a loss. That hid a short build until #292 N-4: the window is read from the Parquet
@@ -808,10 +815,12 @@ def _verify_against_live(kind: str, path: Path, relax: frozenset[str] = frozense
         if table in SHRINKS_BY_CHOICE:
             continue
         if after < before * (1 - MAX_SHRINK):
-            if _is_planned(kind, table, after):
+            plan = _shrink_plan(kind, table, after)
+            if plan == "open":
                 logger.info("%s: %s shrinks from %d to %d rows, as PLANNED_SHRINKS says", kind, table, before, after)
                 continue
-            raise ValueError(f"{table} shrinks from {before} to {after} rows (more than {MAX_SHRINK:.0%})")
+            closed = "; its PLANNED_SHRINKS entry is used up or older than the live file" if plan == "closed" else ""
+            raise ValueError(f"{table} shrinks from {before} to {after} rows (more than {MAX_SHRINK:.0%}){closed}")
         if after < before:
             small.append((table, before, after))
     return small
