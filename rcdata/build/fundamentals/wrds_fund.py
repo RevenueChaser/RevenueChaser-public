@@ -624,9 +624,14 @@ class WrdsAudit(WrdsFund):
     second half of September 2026, about two months behind the day they were read: a flag built from them is a
     history, and the fresh signal stays the 8-K's own item (``filing_item``).
 
+    **WRDS renews them once a quarter** (its own page, read 1 January 2027: last on 29 September 2026). So the newest
+    event is days old right after that and more than three months old right before: the opinions ended on 24 September
+    2026 in the pull of 1 January 2027, with the same 549,863 rows as on 2 November. Not a fault of the pull.
+
     **The opinions** joined on 31 December 2026 (avo): one row per opinion, ``going_concern`` 1 when the auditor doubts
     that the company can go on, 0 when not. Both are kept, so a warning that was lifted can be seen. By WRDS's catalog
-    549,863 rows, signed 1996 to December 2026; the coding and the match with our CIKs are not measured yet. A snapshot
+    549,863 rows, signed 1996 to December 2026; ``going_concern`` is 0 or 1 on every row and no key comes twice
+    (1 January 2027); the match with our CIKs is not measured yet. A snapshot
     taken before then has no opinions and stays the current one until the next (``REQUIRED``).
 
     Of each feed's 219 to 249 columns only the event's own are asked: its key, the company, the filing day and

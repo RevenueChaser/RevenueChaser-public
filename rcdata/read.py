@@ -1999,7 +1999,9 @@ def audit_flags(cik=None, kind=None, start=None, end=None) -> list[dict]:
     company can go on, no flag when not) Audit Analytics recorded.
 
     ``flags`` is the list of what the feed marked (``fraud``, ``adverse``, ``ceo``, ``interim``, ...). A history:
-    the feeds run about two months behind, so a company's newest events are ``filing_items`` first. A file built
+    WRDS renews the feeds once a quarter, so the newest event can be more than three months old and a company's newest
+    events are ``filing_items`` first. **An opinion is about one fiscal year and is no news after the next annual report**:
+    a reader that calls a warning current has to check that the company filed none after ``file_date``. A file built
     before the table existed answers []."""
     sql, params = "SELECT * FROM audit_flag WHERE true", []
     if cik is not None:

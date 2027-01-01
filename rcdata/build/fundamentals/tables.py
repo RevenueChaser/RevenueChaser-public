@@ -111,7 +111,7 @@ EARNINGS_TRANSCRIPT = [("ticker", "TEXT NOT NULL"), ("quarter", "TEXT NOT NULL")
 # for a late filing), ``action`` the officer feed's own word (Appointed, Resigned, ...). ``period_start`` and
 # ``period_end`` are the restated span, the period a late filing is late for, or the fiscal year an opinion is on (signed
 # on ``effective_date``). **A history, not a fresh flag:**
-# the feeds ended about two months before the day they were read (measured 20 Nov 2026), so the newest events of a
+# the feeds are renewed once a quarter (``wrds_fund.WrdsAudit``), so the newest events of a
 # company are in ``filing_item`` (the 8-K's own item) first.
 AUDIT_FLAG = [("cik", "TEXT NOT NULL"), ("kind", "TEXT NOT NULL"), ("event_key", "TEXT NOT NULL"),
               ("person_key", "TEXT"), ("file_date", "DATE NOT NULL"), ("form", "TEXT"), ("effective_date", "DATE"),
