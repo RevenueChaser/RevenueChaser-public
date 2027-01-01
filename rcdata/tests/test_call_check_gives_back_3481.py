@@ -80,10 +80,10 @@ def test_another_numbers_row_or_another_quarter_proves_nothing(quote, item, row)
     assert got["prior"] is None and "compared_at" not in got
 
 
-@pytest.mark.parametrize(("prior", "stored"), [(1.1, (1.1, None, "R5")), (None, (None, None, None))])
-def test_the_row_with_the_fewest_other_words_is_the_numbers_own(prior, stored):
+@pytest.mark.parametrize(("prior", "then", "stored"), [(1.1, "1,060", (1.1, None, "R5")), (1.1, "990", (None, None, None)), (None, "1,060", (None, None, None))])
+def test_the_row_with_the_fewest_other_words_is_the_numbers_own(prior, then, stored):
     quote = "Revenue was $1.2 billion, up 5% at constant currency"
-    rows = (quote, "Three months ended", YEARS, "Product revenue $ 1,180 $ 1,120", "Total revenue $ 1,240 $ 1,060")
+    rows = (quote, "Three months ended", YEARS, "Product revenue $ 1,180 $ 1,120", f"Total revenue $ 1,240 $ {then}")
     item = {"name": "revenue", "unit": "USD billion", "period": "quarter", "value": 1.2, "prior": prior, "change": 5, "change_unit": "%", "source": "R1", "quote": quote}
     got = check("\n".join(rows), key_numbers=[item])["key_numbers"][0]
     assert (got["prior"], got["change"], got.get("compared_at")) == stored

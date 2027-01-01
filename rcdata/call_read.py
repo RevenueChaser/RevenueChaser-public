@@ -1587,8 +1587,8 @@ def _elsewhere(it: dict, prior: float | None, change: float | None, percent: boo
                    if bool(re.match(r"\)?\s?(?:%|percent)", line[m.end():])) == ("%" in unit)}
         if any(round(x / scale, _digits(value)) == abs(value) for x in figures for scale in scales):
             fewest = more if fewest is None else fewest
-            if prior is None and more > fewest:
-                return None                                 # the number's own row does not work out to the change
+            if more > fewest:
+                return None                                 # the number's own row does not prove it
         tried = 0
         for scale in scales:
             now = [x for x in figures if round(x / scale, _digits(value)) == abs(value) and (scale == 1 or x >= 100)]
