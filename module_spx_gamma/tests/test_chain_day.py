@@ -105,8 +105,9 @@ def test_contracts_carry_the_delta_of_their_own_volatility_and_no_quote():
     assert "nbbo_bid" not in call, "no quote on this table: the price is modeled"
 
 
-@pytest.mark.parametrize("session, expiry", [(SESSION, NEXT), (date(2026, 12, 23), date(2026, 12, 24))],
-                         ids=["full day", "expiry on a half day"])
+@pytest.mark.parametrize("session, expiry", [(SESSION, NEXT), (date(2026, 12, 23), date(2026, 12, 24)),
+                                             (date(2026, 11, 27), date(2026, 11, 30))],
+                         ids=["full day", "expiry on a half day", "quoted on a half day"])
 def test_a_contracts_delta_is_the_stored_one_or_the_same_solved_again(session, expiry):
     """#3115: every delta solved again on a 24-hour clock moved the 25-delta put of 21 Dec 2026 one strike."""
     from revenuechaser.rcdata.build.options import alpaca_chain, thetadata_spx_chain
