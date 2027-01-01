@@ -257,6 +257,8 @@ def _radar(con):
         proofs.setdefault(cik, []).append((_session(day, late), day))
     for cik, filed in con.execute("""SELECT cik, filed FROM fundamentals.fundamental_fact
                                      WHERE form IN ('10-Q', '10-K', '10-QT', '10-KT') AND filed >= $since
+                                     UNION SELECT cik, filing_date FROM fundamentals.filing_item      -- its figures can come later
+                                     WHERE form IN ('10-Q', '10-K', '10-QT', '10-KT') AND filing_date >= $since
                                      UNION SELECT cik, report_date FROM fundamentals.earnings_reported WHERE report_date >= $since""",
                                   {"since": min(day for day, *_ in cards.values()) - timedelta(days=10)}).fetchall():
         if cik in proofs:

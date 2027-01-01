@@ -18,7 +18,7 @@ from datetime import date
 import pytest
 
 from revenuechaser.core.providers import sec_edgar
-from revenuechaser.rcdata import serving
+from revenuechaser.rcdata import ops, serving
 from revenuechaser.rcdata.build import base
 from revenuechaser.rcdata.build.ownership import edgar, sched13dg, sec
 
@@ -180,6 +180,21 @@ def test_a_days_index_failing_leaves_the_day_open_instead_of_failing_the_run(fee
     del feed.index_failing[DAY.replace("-", "")]
     assert _run()["result"] == "changed"
     assert _accessions() == sorted([VANGUARD, ACTIVIST, earlier])
+
+
+def test_a_day_with_a_deferred_filing_is_named_once_a_newer_day_is_in(feed):
+    """#3407: the deferral note is one run's; the open row says which day is still short of a filing."""
+    def named() -> list[str]:
+        return [r["key"] for r in ops.rows("build_issues") if r["kind"] == edgar.OPEN_DAY and r["resolved_on"] is None]
+
+    feed.failing[VANGUARD] = 504
+    _run()
+    assert named() == []
+    assert f"{DAY}: not finished although a newer day's index is there: its index is in" in _run("2026-10-29")["note"]
+    assert named() == [DAY]
+    feed.failing.clear()
+    _run("2026-10-29")
+    assert named() == []
 
 
 def test_more_than_the_ceiling_of_failing_index_days_stops_the_run(feed):

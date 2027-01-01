@@ -1083,7 +1083,7 @@
     "skipped_calls": 0
    },
    "regime": "RISK-ON",
-   "selection_version": "24",
+   "selection_version": "25",
    "setting_overrides": {},
    "statements_source": "layer",
    "summary": {
@@ -1631,7 +1631,7 @@
      "roic": 0.05925,
      "rs_6m": -0.536283,
      "scored_at": "<ts>",
-     "selection_version": "24",
+     "selection_version": "25",
      "ticker": "DOWN1",
      "ttm_revenue": 90250000.0
     },
@@ -1658,7 +1658,7 @@
      "roic": 0.09875,
      "rs_6m": -0.150313,
      "scored_at": "<ts>",
-     "selection_version": "24",
+     "selection_version": "25",
      "ticker": "FLAT1",
      "ttm_revenue": 104040000.0
     },
@@ -1685,7 +1685,7 @@
      "roic": 0.1975,
      "rs_6m": -0.042715,
      "scored_at": "<ts>",
-     "selection_version": "24",
+     "selection_version": "25",
      "ticker": "FAR",
      "ttm_revenue": 169000000.0
     },
@@ -1712,7 +1712,7 @@
      "roic": 0.1975,
      "rs_6m": -0.042715,
      "scored_at": "<ts>",
-     "selection_version": "24",
+     "selection_version": "25",
      "ticker": "BELOW50",
      "ttm_revenue": 169000000.0
     },
@@ -1739,7 +1739,7 @@
      "roic": 0.1975,
      "rs_6m": 0.188059,
      "scored_at": "<ts>",
-     "selection_version": "24",
+     "selection_version": "25",
      "ticker": "UP1",
      "ttm_revenue": 210250000.0
     },
@@ -1766,7 +1766,7 @@
      "roic": 0.237,
      "rs_6m": 0.23584,
      "scored_at": "<ts>",
-     "selection_version": "24",
+     "selection_version": "25",
      "ticker": "UP3",
      "ttm_revenue": 256000000.0
     },
@@ -1793,7 +1793,7 @@
      "roic": 0.158,
      "rs_6m": 0.098955,
      "scored_at": "<ts>",
-     "selection_version": "24",
+     "selection_version": "25",
      "ticker": "UP2",
      "ttm_revenue": 144000000.0
     },
@@ -1820,7 +1820,7 @@
      "roic": 0.1975,
      "rs_6m": null,
      "scored_at": "<ts>",
-     "selection_version": "24",
+     "selection_version": "25",
      "ticker": "SHORT1",
      "ttm_revenue": 169000000.0
     }

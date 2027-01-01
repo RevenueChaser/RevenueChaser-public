@@ -8,7 +8,9 @@ import pytest
 
 from revenuechaser.app import runners
 from revenuechaser.core import calendar
-from revenuechaser.module_earnings_radar import composite, store_reads, stored_inputs
+from revenuechaser.core.tests.board_js import run_board_js
+from revenuechaser.module_earnings_radar import composite, report, store_reads, stored_inputs
+from revenuechaser.module_earnings_radar.models import TradeCard
 from revenuechaser.module_earnings_radar.rules import rule1_drivers
 from revenuechaser.module_earnings_radar.tests.market_store_fixture import serve_estimates
 from revenuechaser.module_earnings_radar.tests.test_open_reports_2830 import FINNHUB, MON, OLD, PERIOD, _result, _row, ask  # noqa: F401 - a fixture
@@ -244,9 +246,9 @@ def _r1(end, awaited=None, day=MON):
 def test_the_card_scores_only_the_estimate_of_its_own_report(store, monkeypatch, rawstore_tmp_db):
     store(filed=KNOWN)
     audit, counts = _r1(SEP, SEP)
-    assert audit["score"] == 100.0 and rule1_drivers.UNCONFIRMED not in audit["reasons"] and counts == {"right": 1}
+    assert audit["score"] == 100.0 and rule1_drivers.UNCONFIRMED not in " ".join(audit["reasons"]) and counts == {"right": 1}
     audit, counts = _r1(SEP)
-    assert audit["score"] == 100.0 and audit["reasons"][-1] == rule1_drivers.UNCONFIRMED and counts == {"not confirmed": 1}
+    assert audit["score"] == 100.0 and audit["reasons"][0].endswith(", quarter not confirmed") and counts == {"not confirmed": 1}
     audit, counts = _r1(DEC)
     assert (audit["score"], audit["available"]) == (None, False) and counts == {"of another quarter": 1}
     assert audit["reasons"] == ["no data: the stored estimate is of the quarter to 2026-12-31, not of this report"]
@@ -254,7 +256,23 @@ def test_the_card_scores_only_the_estimate_of_its_own_report(store, monkeypatch,
     monkeypatch.setattr(stored_inputs.market_read, "filing_items", lambda *a, **k: 1 / 0)
     assert _r1(SEP, SEP, LATE)[1] == {"not known": 1}, "a store that cannot be read is no wrong label"
     audit, counts = _r1(None)
-    assert audit["score"] == 100.0 and audit["reasons"][-1] == "quarter not confirmed" and counts == {"undated": 1}
+    assert audit["score"] == 100.0 and audit["reasons"][0].endswith(", quarter not confirmed") and counts == {"undated": 1}
+
+
+def test_the_drawn_card_says_that_the_quarter_is_not_confirmed(store, rawstore_tmp_db, tmp_path, monkeypatch):
+    """The drawer prints one reason a rule, so the words stood in the record and nowhere on the page (1 Jan 2027, AEHR, ALP, PXED, TGTX)."""
+    store(filed=KNOWN)
+    monkeypatch.setattr(report, "OUTPUT_DIR", tmp_path)
+    (tmp_path / "earnings").mkdir()
+    cards = [TradeCard(ticker=ticker, name="Made Up Co", cluster="Tech", earnings_date=MON, report_time_label="PM", direction_score=0.0,
+                       confidence_score=10.0, bias_label="NEUTRAL", expected_move_pct=5.0, eps_estimate="1.25", final_action="NO_TRADE",
+                       rule_audit={"rule1_drivers": _r1(SEP, awaited)[0]}) for ticker, awaited in (("ZQOPEN", None), ("ZQRIGHT", SEP))]
+    page = report.export_html(cards, [], {}, filename="earnings/card.html").read_text(encoding="utf-8")
+    drawn = run_board_js(page, """
+console.log(JSON.stringify(['ZQOPEN', 'ZQRIGHT'].map(function(t){ CUR_DETAIL.ticker = t; renderRuleList(); return _els['dr-rules'].innerHTML; })));
+""", tmp_path)
+    assert all("EPS estimate +20.0% over 30 days" in d for d in drawn)
+    assert ["quarter not confirmed" in d for d in drawn] == [True, False]
 
 
 def test_new_records_can_be_told_from_old_ones():
