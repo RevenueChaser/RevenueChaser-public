@@ -95,7 +95,7 @@ def test_one_stored_session_is_collecting_with_its_counts(stored):
     assert data["session"] == SESSION.isoformat()
     # #746 step 6 (avo 5 Dec 2026): a UW session is shown but does not count toward the 20; only IBKR's do.
     assert (data["stored"], data["min_sessions"], data["collecting"]) == (0, 20, True)
-    assert data["counts"] == {"contracts": 6, "names": 5, "matched": 5, "pending": 0, "stale": 1}
+    assert data["counts"] == {"contracts": 6, "names": 5, "matched": 5, "pending": 0, "no_own": 0, "stale": 1}
     assert [r["t"] for r in data["rows"]] == ["NVDA", "SPX", "NVDA", "SPY", "AAA", "BBB"], "premium, largest first"
 
 
@@ -370,6 +370,17 @@ def test_an_ibkr_session_says_ibkr_its_evening_read_and_lists_by_volume(monkeypa
     assert "IBKR" not in board.HELP_TEXT + board.EMPTY_HINT and "16:15" not in board.HELP_TEXT
     assert "'Read next evening'" in board._JS and "IBKR, from 16:15 New York" in board._JS
     assert "ThetaData, from 17:20 New York" in board._JS and "LP_DATA.source !== 'uw'" in board._JS
+
+
+def test_a_contract_without_open_interest_that_day_is_not_counted_as_stale(monkeypatch):
+    """#3063: its next session may not even have taken place, so "not read in time" is not true."""
+    _two_sources(monkeypatch)
+    sessions = board.read.far_contract_sessions()
+    sessions[0].update(pending=0, stale=2, no_own=1)
+    data = board.payload(date(2026, 12, 7))
+    assert (data["counts"]["no_own"], data["counts"]["stale"]) == (1, 1)
+    counts = _counts_of(board.render_html(data))
+    assert "<b>1</b> without open interest that day" in counts and "<b>1</b> stale or missing" in counts
 
 
 def test_a_name_without_a_premium_shows_a_dash_and_the_prints_say_what_is_stored():

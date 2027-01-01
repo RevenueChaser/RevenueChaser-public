@@ -92,6 +92,9 @@ describe('the board', () => {
     await settled();
     expect(container.querySelector('[data-rc="vc-sub"]')?.textContent).toBe(
       'Supplier and customer links stated in the latest 10-K or 20-FLast sync: 9 Dec 2026');
+    const footers = [...container.querySelectorAll('[data-rc="panel-footer"]')].map((f) => f.textContent);
+    expect(footers.length).toBeGreaterThan(0);
+    for (const foot of footers) expect(foot).toContain(' · as of 9 Dec 04:22 · 6d ago · ');
   });
 
   it('writes the legend, the filing line, each link with its words and source, and the customers without a name (VC3)', async () => {

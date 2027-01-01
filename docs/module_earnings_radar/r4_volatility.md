@@ -1,6 +1,8 @@
 # R4 — Options Volatility Edge (Direction-Free)
 
-**Weight:** 0% of composite direction score (edge/gate only)
+**Weight:** 0% of composite direction score
+**On the page:** its option figures as reasons, without the score and without "options or shares", because no test showed that
+they help (avo, 31 Dec 2026). The score, the gate and the action below stay in the daily record (`radar_daily`) for a later test.
 **Source:** the stored evening option set (term structure, GEX), the stored IV, Yang-Zhang RV30 from the stored OHLC, and the expected move from the nightly option chain (`pipeline.py` `_expected_move_pct`; a stored calendar or tape value comes first when there is one); no Unusual Whales call in a run (#1860). The UW endpoints in the table below are where the stored copies once came from.
 **File:** `module_earnings_radar/rules/rule4_volatility.py` (+ `core/vol_metrics.py`)
 
@@ -131,6 +133,8 @@ because no card with |dir| ≥ 25 and confidence ≥ 50 has vol-edge near 50.
 |---|---|
 | |direction| ≥ 25 **and** vol-edge ≥ 50 | `OPTIONS_BULL` / `OPTIONS_BEAR` |
 | |direction| ≥ 18 (R4 did not pass) | `SHARES_BULL` / `SHARES_BEAR` |
+
+The page shows `TRADE_BULL` / `TRADE_BEAR` for all four (`report.shown_action`).
 
 Without an expected move R4 is unavailable (vol-edge 0) and the card can never
 be an options candidate.

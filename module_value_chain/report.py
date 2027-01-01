@@ -101,13 +101,13 @@ def _precision_value(rep: dict | None) -> dict:
         # "Links drawn" counts the served rows; this counts the distinct (filer, counterparty, relation) pairs
         # they make, which is what a label can speak for. An unresolved counterparty counts by its name (#2409). The words differ so the two tiles cannot be read as
         # one number (#1159).
-        cover = f' · labels cover {rep.get("covered") or 0} of {rep["links"]:,} distinct pairs'
+        cover = f' · labels cover {rep.get("covered") or 0:,} of {rep["links"]:,} distinct pairs'
     if p is None:
         return {"value": "—", "label": "Precision", "detail": f"not measured{cover}", "warn": False}
     n = rep.get("n") or 0
     lower = rep.get("lower_bound")
     bound = f"lower bound {round(lower * 100)}%" if lower is not None else "no lower bound"
-    return {"value": f"{round(p * 100)}%", "label": "Precision", "detail": f"hand-checked n={n} · {bound} · gate 70%{cover}",
+    return {"value": f"{round(p * 100)}%", "label": "Precision", "detail": f"hand-checked n={n:,} · {bound} · gate 70%{cover}",
             "warn": not rep.get("passes")}
 
 
@@ -127,16 +127,16 @@ def head_tiles(payload: dict) -> list[dict]:
     pairs_d = f' · {n_pairs:,} distinct pairs' if n_pairs and n_pairs != n_drawn else ""
     misses, no_cik = int(payload.get("misses") or 0), int(payload.get("no_cik") or 0)
     if misses:
-        pending_d += f" · {misses} with no 10-K / 20-F"
+        pending_d += f" · {misses:,} with no 10-K / 20-F"
     if no_cik:
-        pending_d += f" · {no_cik} with no CIK"
+        pending_d += f" · {no_cik:,} with no CIK"
     filings = payload.get("filings") or []
-    tile = lambda value, label, detail: {"value": str(value), "label": label, "detail": detail, "warn": False}  # noqa: E731
+    tile = lambda value, label, detail: {"value": value, "label": label, "detail": detail, "warn": False}  # noqa: E731
     return [
-        tile(len(filings), "Filings", "latest annual report"),
+        tile(f"{len(filings):,}", "Filings", "latest annual report"),
         tile(f"{n_drawn:,}", "Links drawn", f"supplier / customer links served{pairs_d}"),
-        tile(payload.get("universe_total") or 0, "Universe", "operating companies, no market-cap floor"),
-        tile(pending, "Pending", pending_d),
+        tile(f"{payload.get('universe_total') or 0:,}", "Universe", "operating companies, no market-cap floor"),
+        tile(f"{pending:,}", "Pending", pending_d),
         _precision_value(payload.get("precision")),
     ]
 

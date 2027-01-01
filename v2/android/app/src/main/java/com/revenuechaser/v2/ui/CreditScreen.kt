@@ -142,7 +142,7 @@ fun CreditScreen(
                     r.skipped.forEach { Text(it, color = c.amber, fontSize = 12.sp, lineHeight = 16.sp) }
                     if (r.weeks.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CoQuiet("Report week")
-                        F13Menu(r.weeks.map { Triple(it.date, it.label, true) }, picked?.week ?: r.shown ?: "", onWeek)
+                        F13Menu(r.weeks.map { Triple(it.date, it.label, true) }, picked?.week ?: r.shown ?: "", onPick = onWeek)
                     }
                 }
             }
@@ -200,8 +200,8 @@ private fun Weeks(r: CreditReport) = CoPanel {
         if (open) r.trendWeeks.indices.reversed().forEach { i ->
             val cell = l.cells.getOrNull(i)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(r.trendWeeks[i].label, color = if (r.trendWeeks[i].shown) c.accent else c.muted, fontSize = 12.sp, style = Tabular, modifier = Modifier.width(52.dp))
-                Level(cell, Modifier.width(64.dp), r.trendWeeks[i].shown)
+                Text(r.trendWeeks[i].label, color = if (r.trendWeeks[i].shown) c.accent else c.muted, fontSize = 12.sp, style = Tabular, modifier = Modifier.width(52.letters))
+                Level(cell, Modifier.width(64.letters), r.trendWeeks[i].shown)
                 Box(Modifier.weight(1f)) { if (cell != null) CoQuiet(cell.title) }
             }
         }
@@ -232,7 +232,7 @@ private fun Section(s: CreditSection) = CoPanel {
         ) {
             Column(Modifier.weight(1f)) {
                 Text(row.item, color = c.fg, fontSize = 12.5.sp)
-                CoQuiet(listOf(row.col, row.asof, row.page).filter { it.isNotEmpty() }.joinToString(" · "))
+                CoQuiet(listOf(row.col, wholeDays(row.asof), row.page.replace(' ', '\u00A0')).filter { it.isNotEmpty() }.joinToString(" · "))
                 if (open) CoQuiet(row.cell.title)
             }
             Text(

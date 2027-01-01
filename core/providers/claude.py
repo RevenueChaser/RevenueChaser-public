@@ -104,12 +104,16 @@ def _finish(r, model: str, usage: dict | None) -> str:
         raise DeepSeekError(f"Claude returned an unexpected reply: {_scrub(r.text[:300])}") from exc
     if not isinstance(data, dict):
         raise DeepSeekError(f"Claude returned an unexpected reply: {_scrub(r.text[:300])}")
+    finish = None
     try:
+        finish = data["choices"][0].get("finish_reason")
         content = data["choices"][0]["message"]["content"]
-    except (KeyError, IndexError, TypeError):
+    except (AttributeError, KeyError, IndexError, TypeError):
         content = None                               # booked below by its tokens all the same
-    if usage is not None and isinstance(data.get("usage"), dict):
-        usage.update(data["usage"])
+    if usage is not None:
+        if isinstance(data.get("usage"), dict):
+            usage.update(data["usage"])
+        usage["finish_reason"] = finish              # as the two other clients say it: "length" is a reply cut short
     tokens_in, tokens_out = llm_spend.tokens_of(data.get("usage"))
     if content or tokens_in or tokens_out:       # a reply cut before its answer is billed too, as DeepSeek's (#3377)
         llm_spend.record(SLUG, model, calls=1, tokens_in=tokens_in, tokens_out=tokens_out)

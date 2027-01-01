@@ -58,6 +58,17 @@ def test_the_list_set_is_spx_and_the_option_watch_list_read_at_each_run(uw_opts)
     assert _query("SELECT ticker FROM option_daily ORDER BY ticker") == [("AAPL",), ("MSFT",), ("SPX",)]
 
 
+def test_a_contract_takes_only_the_greeks_uw_sent_for_it():
+    """#3063: on a third Friday SPX and SPXW share a strike, and UW's greeks name SPX's contract."""
+    greek = {"date": "2026-12-04", "strike": "7000", "call_vanna": "-0.96", "call_charm": "2.8", "call_volatility": "0.24",
+             "call_option_symbol": "SPX261218C07000000"}
+    chain = {"2026-12-18": {"contracts": {"data": [{"option_symbol": s} for s in ("SPX261218C07000000", "SPXW261218C07000000")]},
+                            "greeks": {"data": [greek]}}}
+    rows = option_rows.eod_rows(date(2026, 12, 4), "SPX", chain, {}, lambda *a: None)
+    assert {r["option_symbol"]: (r["vanna"], r["charm"], r["greeks_iv"]) for r in rows} == {
+        "SPX261218C07000000": (-0.96, 2.8, 0.24), "SPXW261218C07000000": (None, None, None)}
+
+
 def test_chain_rows_are_one_per_contract_and_date_with_their_greeks(uw_opts):
     _daily()
     rows = _query("SELECT session_date, option_symbol, expiry, strike, option_type, days_to_expiry, open_interest, "

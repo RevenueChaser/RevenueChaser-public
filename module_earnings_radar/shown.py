@@ -2,8 +2,8 @@
 
 Unusual Whales' screener and tape gave the card its price, its past quarters, "Return since print" and Edge until 9 Dec 2026
 (#1860). The store holds enough to show them again: the daily closes, ``earnings_reported`` and the option evenings. The
-rules never scored those sources, so ``pipeline`` keeps them apart: nothing from here is an input of a rule, a gate or the
-order of the cards.
+rules never scored those sources, so ``pipeline`` keeps them apart: no value from here is an input of a rule, a gate or the
+order of the cards. ``reaction_session`` alone serves a rule too: R6's beta leaves the days it settles out.
 """
 from __future__ import annotations
 

@@ -15,11 +15,12 @@ from revenuechaser.module_earnings_radar.models import RuleResult
 
 @pytest.fixture
 def three_votes(monkeypatch):
-    """R3 and R7 voting as they did until 23 Dec 2026: the arithmetic over several rules stays tested for a rule that
+    """R3, R7 and R8 voting as they did until 23 Dec 2026: the arithmetic over several rules stays tested for a rule that
     earns its vote back."""
     from revenuechaser.core.config import RULE_WEIGHTS
     monkeypatch.setitem(RULE_WEIGHTS, "rule3_financial", 0.20)
     monkeypatch.setitem(RULE_WEIGHTS, "rule7_accounting", 0.15)
+    monkeypatch.setitem(RULE_WEIGHTS, "rule8_sentiment", 0.10)
 
 
 def _rr(score_val, available=True, coverage=0.6):
@@ -172,32 +173,39 @@ class TestSelectAction:
 
 
 class TestComputeCompositeScores:
-    def test_single_available_rule(self):
+    def test_single_available_rule(self, three_votes):
         out = compute_composite_scores(r8=_rr(20.0, coverage=1.0))
         assert out["direction_score"] == 20.0
         assert out["volatility_edge_score"] == 0.0
         assert out["rule_results"]["rule8_sentiment"].score == 20.0
 
-    def test_r3_and_r7_are_recorded_and_move_nothing(self):
-        """avo, 23 Dec 2026: no vote. Neither the direction, nor coverage, nor the cut for opposite signs."""
-        r8 = _rr(20.0, coverage=1.0)
-        alone = compute_composite_scores(r8=r8)
-        out = compute_composite_scores(r3=_rr(-30.0, coverage=1.0), r7=_rr(20.0, coverage=1.0), r8=r8)
-        assert (out["direction_score"], out["confidence_score"]) == (20.0, 22.2)
-        assert (alone["direction_score"], alone["confidence_score"]) == (20.0, 22.2)
-        assert out["rule_results"]["rule3_financial"].score == -30.0
-        assert out["rule_results"]["rule7_accounting"].score == 20.0
+    def test_r3_r7_and_r8_are_recorded_and_move_nothing(self):
+        """No vote: neither the direction, nor coverage, nor the cut for opposite signs."""
+        out = compute_composite_scores(r3=_rr(-30.0, coverage=1.0), r7=_rr(20.0, coverage=1.0), r8=_rr(20.0, coverage=1.0))
+        assert (out["direction_score"], out["confidence_score"]) == (0.0, 0.0)
+        assert {k: v.score for k, v in out["rule_results"].items() if v.score is not None} == {
+            "rule3_financial": -30.0, "rule7_accounting": 20.0, "rule8_sentiment": 20.0}
 
     def test_r3_and_r7_do_not_count_as_aligned_votes(self):
         """Coverage passed as 70, so that only the count of aligned votes can hold conviction down."""
         rr = {"rule3_financial": _rr(30), "rule7_accounting": _rr(30), "rule8_sentiment": _rr(30)}
         assert classify_conviction(30, 70, rr) == "LOW"
 
-    def test_r8_alone_calls_no_trade(self):
-        """Coverage divides by the fixed 0.45: over the live weights R8 alone would read 100 % and call SHARES_BULL."""
+    def test_no_rule_votes_so_every_card_reads_watch(self):
+        """R8's +20 alone used to read BULLISH_LEAN. Every rule full and pointing the same way moves nothing now."""
         from revenuechaser.core.config import RULE_WEIGHTS
 
-        assert [name for name, w in RULE_WEIGHTS.items() if w > 0] == ["rule8_sentiment"]
+        assert [name for name, w in RULE_WEIGHTS.items() if w > 0] == []
+        full = _rr(100.0, coverage=1.0)
+        out = compute_composite_scores(r1=full, r2=full, r3=full, r4=full, r5=full, r6=full, r7=full, r8=full)
+        assert classify_bias(out["direction_score"]) == "NEUTRAL"
+        assert select_action(out["direction_score"], out["volatility_edge_score"], out["confidence_score"]) == "WATCH"
+
+    def test_r8_alone_calls_no_trade(self, monkeypatch):
+        """Its vote back at 0.10. Over the live weights it would read 100 % and call SHARES_BULL; over the fixed 0.45 it does not."""
+        from revenuechaser.core.config import RULE_WEIGHTS
+
+        monkeypatch.setitem(RULE_WEIGHTS, "rule8_sentiment", 0.10)
         out = compute_composite_scores(r8=_rr(20.0, coverage=1.0))
         assert select_action(out["direction_score"], out["volatility_edge_score"],
                              out["confidence_score"]) == "WATCH_LOW_COVERAGE"

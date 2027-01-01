@@ -55,6 +55,13 @@ def test_the_writer_is_registered_paid_on_the_gate_name():
     assert llm_prices.per_mtok(MODEL) == (2.0, 10.0)
 
 
+def test_the_caller_learns_that_a_reply_was_cut_3389(rawstore_tmp_db):
+    usage = {}
+    cut = _Resp(200, {"choices": [{"message": {"content": "{"}, "finish_reason": "length"}], "usage": {"completion_tokens": 9}})
+    assert claude.complete("s", "u", client=_Client(cut), usage=usage) == "{"
+    assert (usage["finish_reason"], usage["completion_tokens"]) == ("length", 9)
+
+
 def test_a_spent_day_sends_nothing(rawstore_tmp_db, monkeypatch):
     monkeypatch.setenv(llm_spend.CAP_ENV, "0")
     client = _Client(_ok())

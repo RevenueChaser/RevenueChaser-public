@@ -47,6 +47,7 @@ import com.revenuechaser.v2.ui.LocalRc
 import com.revenuechaser.v2.ui.RcNotice
 import com.revenuechaser.v2.ui.RcSkeletonRows
 import com.revenuechaser.v2.ui.Tabular
+import com.revenuechaser.v2.ui.letters
 
 private val STATES = listOf("differ" to "neg", "look" to "amber", "one feed" to "amber", "agree" to "pos", "not tested" to null)
 private val ROLES = mapOf("first" to "First", "fills" to "Fills gaps", "check" to "Check")
@@ -132,7 +133,7 @@ private fun SourceLine(s: SourceRow) {
             Dim("${ROLES[s.role] ?: s.role} · ${s.rhythm ?: DASH}")
         }
         if (s.closest) RcChip("Closest", tone = "q")
-        Column(Modifier.width(124.dp).padding(start = 8.dp), horizontalAlignment = Alignment.End) {
+        Column(Modifier.width(124.letters).padding(start = 8.dp), horizontalAlignment = Alignment.End) {
             if (s.share != null) {
                 Meter(s.share)
             } else {

@@ -14,6 +14,7 @@ import gzip
 import hashlib
 import json
 import logging
+import math
 import os
 import re
 import signal as _signal
@@ -1005,7 +1006,7 @@ def api_earnings_around():
         return jsonify(ok=False, error="bad ticker"), 400
     try:
         card = around.card_of(_earnings_answer(False), ticker)
-        answer = _memo_render("module_earnings_radar_around", (ticker, *(card or {}).values()), lambda: around.answer(ticker, card))
+        answer = _memo_whole("module_earnings_radar_around", (ticker, *(card or {}).values()), lambda: around.answer(ticker, card), around.whole)
     except Exception as exc:  # noqa: BLE001 - one part of the panel: it says so, and nothing is kept
         logger.warning("moves around earnings of %s failed: %s: %s", ticker, type(exc).__name__, exc)
         return jsonify(ok=False, error="the stored prices or reports could not be read"), 503
@@ -1551,6 +1552,14 @@ def api_news_v2_picker():
     return jsonify(_memo_render("module_news_v2_picker", ops.stock_filter_on("news"), v2_split.picker))
 
 
+def _epoch(text) -> float:
+    """``text`` as epoch seconds. ``nan`` and ``inf`` are refused: every range check is false for them (#3150)."""
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError(f"not a finite number: {text}")
+    return value
+
+
 @app.route("/api/news/headlines")
 def api_news_headlines():
     """The News page's 2 s poll and the Welcome page's (#673): headlines newer than ``since`` (epoch seconds).
@@ -1564,10 +1573,10 @@ def api_news_headlines():
     args = request.args
     if args.get("from") or args.get("to"):
         try:
-            start = float(args.get("from") or 0)
-            end = float(args.get("to") or time.time())
+            start = _epoch(args.get("from") or 0)
+            end = _epoch(args.get("to") or time.time())
             limit = int(args.get("limit") or news_report.API_LIMIT)
-            around = float(args["around"]) if args.get("around") else None
+            around = _epoch(args["around"]) if args.get("around") else None
         except ValueError:
             return jsonify({"ok": False, "error": "from, to, limit and around must be numbers"}), 400
         if end < start:
@@ -1581,7 +1590,7 @@ def api_news_headlines():
         rows, cut = news_report.headline_rows(start, end, ticker, limit, around)
         return jsonify({"ok": True, "rows": rows, "cut": cut})
     try:
-        since = float(args.get("since") or 0)
+        since = _epoch(args.get("since") or 0)
     except ValueError:
         return jsonify({"ok": False, "error": "since must be epoch seconds"}), 400
     return jsonify({"ok": True, "rows": news_report.api_rows(since)})
@@ -1713,8 +1722,7 @@ def run_spxgamma_history():
     400 on a bad field; 409 inside the US session (the pull runs outside it) or while an SPX job is queued or
     running. The module's own guards repeat the range and session checks when the job starts.
     """
-    from revenuechaser.core import calendar as nyse_calendar
-    from revenuechaser.module_spx_gamma.history_pull import check_range
+    from revenuechaser.module_spx_gamma.history_pull import check_range, session_open
 
     start = (request.values.get("start") or "").strip()
     end = (request.values.get("end") or "").strip()
@@ -1747,12 +1755,12 @@ def run_spxgamma_history():
         if not 0 <= params["sleep_s"] <= _SPX_HISTORY_MAX_SLEEP_S:
             return jsonify({"ok": False, "error": f"sleep must be 0-{_SPX_HISTORY_MAX_SLEEP_S:g} seconds"}), 400
     try:
-        in_session = nyse_calendar.in_us_session_window()
+        in_session = session_open()
     except ValueError:
         in_session = True                 # the clock cannot tell: do not start
     if in_session:
         return jsonify({"ok": False, "error": "the US session is open; the history pull runs outside session "
-                                              "hours (09:30-16:30 New York)"}), 409
+                                              "hours (09:30-16:30 New York, to 13:30 on a half day)"}), 409
     with _SPX_SUBMIT_LOCK:                # the check and the submit are one step (see run_spxgamma)
         refused = _busy(_SPX_JOBS, "An SPX Gamma job is already queued or running.")
         if refused:
@@ -2780,7 +2788,7 @@ def api_build_request(dataset: str):
     JSON body or the query string. 202 with the request id; 400 for an unknown dataset, a bad date or a scope the
     builder could not run; 409 while one is queued or running.
 
-    An attended dataset (``delisted/serving`` alone since #1361: never due on its own, #1219) is queued too, and
+    An attended dataset (never due on its own: ``delisted/serving``, #1219, and #2963's) is queued too, and
     the answer says what it waits for: that runner needs a person at a terminal, so the request waits in the queue
     until ``python -m revenuechaser.rcdata.build attended`` on the server takes it. The hourly builder leaves it
     there (``base.attended_names``). Its mode is the press's own, like every other dataset's: the daily ``fetch``
