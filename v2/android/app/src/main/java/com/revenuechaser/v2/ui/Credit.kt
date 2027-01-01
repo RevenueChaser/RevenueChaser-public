@@ -86,7 +86,7 @@ private fun company(o: JsonObject) = CreditHolder(
         CreditFigure("Held · q/q", o.txt("held"), o.txt("change"), o.tone()),
         CreditFigure("Total debt", o.txt("debt"), o.txt("debt_note"), if (o.truthy("partial")) "amber" else "zero"),
         CreditFigure("Funds' share", o.txt("share"), o.txt("share_note"), "amber"),
-        CreditFigure("Convertible (flagged)", o.txt("convertible")), CreditFigure("Via a parent", o.txt("via")), CreditFigure("Funds", o.txt("funds")),
+        CreditFigure("Conv. (flagged)", o.txt("convertible")), CreditFigure("Via a parent", o.txt("via")), CreditFigure("Funds", o.txt("funds")),
     ),
     o.txt("why"),
 )

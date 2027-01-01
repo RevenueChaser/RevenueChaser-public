@@ -69,11 +69,14 @@ export type Why = { short: string; long: string; warn: boolean };
 export function whys(source: string): Record<string, Why> {
   const why = (short: string, long: string, warn = false): Why => ({ short, long, warn });
   const noshare = why('No volume: no share', 'Open interest was read, but the day has no volume to divide by, so no share is shown.');
+  /** The day itself has no open interest, so no later read can give a share: not a late read (#3063). */
+  const noown = why('No open interest that day', 'No open interest for this day from the provider, so no share is shown.');
   if (source === 'uw')
     return {
       pending: why('Read next morning, 07:30 NY', 'Open interest is read the next trading morning from 07:30 New York (UW).'),
       stale: why('Stale: read did not match', 'Stale: the next-morning read did not line up with this session, so no share is shown.', true),
       missing: why('Missing from next chain', 'Missing: the contract was not in the next-morning chain, so no share is shown.', true),
+      noown,
       noshare,
       unread: why('Open interest not read', 'The contract was in the next-morning chain without an open interest, so no share is shown.'),
     };
@@ -82,14 +85,16 @@ export function whys(source: string): Record<string, Why> {
     pending: why('Read next evening', `Open interest is read on the next session's evening (${tag}).`),
     stale: why('Stale: not read in time', "Stale: the next session's evening passed without reading this contract, so no share is shown.", true),
     missing: why('Missing from next read', "Missing: the next evening's snapshot finished without this contract, so no share is shown.", true),
+    noown,
     noshare,
     unread: why('Open interest not read', "The next evening's snapshot had the contract without an open interest, so no share is shown."),
   };
 }
-export function whyOf(r: Pick<Contract, 'st' | 'share' | 'next'>, source: string): Why | null {
+const noOwn = (r: Pick<Contract, 'st' | 'oi'>) => r.st !== 'matched' && r.oi === null;
+export function whyOf(r: Pick<Contract, 'st' | 'share' | 'oi' | 'next'>, source: string): Why | null {
   if (r.st === 'matched' && r.share !== null) return null;
   const all = whys(source);
-  return all[r.st !== 'matched' ? r.st : r.next === null ? 'unread' : 'noshare'] ?? all.pending;
+  return all[noOwn(r) ? 'noown' : r.st !== 'matched' ? r.st : r.next === null ? 'unread' : 'noshare'] ?? all.pending;
 }
 
 /* ── where the reader is ───────────────────────────────────────────────── */
@@ -194,13 +199,14 @@ export function listed(d: Session, place: Place, lists: Lists): Listed {
   const base = { product, moved: product !== asked, counts, empty: rows.length > 0 ? null : emptyText(d, place) };
   if (place.tab === 'Prints') return { ...base, view: 'Prints', rows: rows as Print[], strip: [{ n: rows.length, label: 'prints' }, { n: names, label: 'names' }], source: 'Source: Unusual Whales (ended 6 Dec 2026)' };
   const contracts = rows as Contract[];
-  const at = (...states: string[]) => contracts.filter((r) => states.includes(r.st)).length;
-  const [pending, stale] = [at('pending'), at('stale', 'missing')];
+  const at = (...states: string[]) => contracts.filter((r) => !noOwn(r) && states.includes(r.st)).length;
+  const [pending, without, stale] = [at('pending'), contracts.filter(noOwn).length, at('stale', 'missing')];
   const strip: Strip = [
     { n: rows.length, label: 'contracts' },
     { n: names, label: 'names' },
     { n: at('matched'), label: 'matched' },
     ...(pending > 0 ? [{ n: pending, label: 'waiting for open interest' }] : []),
+    ...(without > 0 ? [{ n: without, label: 'without open interest that day' }] : []),
     { n: stale, label: 'stale or missing', warn: stale > 0 },
   ];
   return place.tab === 'Names' ? { ...base, view: 'Names', rows: namesOf(contracts), strip, source: d.source_line } : { ...base, view: 'Contracts', rows: contracts, strip, source: d.source_line };

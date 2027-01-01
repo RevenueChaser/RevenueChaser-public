@@ -379,7 +379,7 @@ export default function RelatednessScreen() {
         )}
         {env !== null && (
           <p className="rc-panel-footer" data-rc="panel-footer">
-            {footerLine({ source: 'SEC annual reports · Relatedness job', asof: env.data_asof, nowMs, build })}
+            {footerLine({ source: 'SEC annual reports · Relatedness job', asof: env.data_asof, nowMs, build, dated: true })}
           </p>
         )}
       </div>

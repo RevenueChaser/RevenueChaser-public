@@ -1708,11 +1708,14 @@ def _read_the_news(allow_paid: bool, evren_busy: bool) -> None:
             continue
         note = (f"{said}: {out['stored']} of {len(reading.FIELDS)} fields stored from {out['headlines']} "
                 f"headlines, written by {out['provider']} {out['model']}")
+        if out.get("parts", 1) > 1:
+            note += f", asked in {out['parts']} parts"
         if writer.moved:
             note += f"; the backup writer, because {writer.moved}"
         if out["unsourced"]:
             note += f"; {len(out['unsourced'])} dropped for want of a source sentence: " + "; ".join(out["unsourced"])
         ledger.add_note(note)
+    cut = 0                                          # a cut hour above says nothing of these (#3389)
     for _start, end in reading.second_pending():     # after the first readings, so they never wait for it (#3044)
         said = "News reading, second" + time.strftime(" (hour to %H:00 UTC)", time.gmtime(end))
         out = reading.run(run_id=run_id(), window_end=end, second=True, writer=writer)      # never on a paid main writer
@@ -1724,8 +1727,9 @@ def _read_the_news(allow_paid: bool, evren_busy: bool) -> None:
             return None
         if not out["skipped"]:               # an answer without a field to store says so too, once and why (#3198)
             why = "" if out["stored"] else "; " + "; ".join(out["unsourced"])
+            split = f", asked in {out['parts']} parts" if out.get("parts", 1) > 1 else ""
             ledger.add_note(f"{said}: {out['stored']} of {len(reading.FIELDS)} fields stored from {out['headlines']} "
-                            f"headlines{why}")
+                            f"headlines{split}{why}")
     return None
 
 

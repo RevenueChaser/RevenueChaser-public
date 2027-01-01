@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextlib
+import os
 from datetime import date, datetime
 
 import duckdb
@@ -87,13 +88,16 @@ def _ctx(handler):
         ctx.close()
 
 
-def test_only_far_roots_are_asked_and_a_root_with_no_data_still_ends_done(monkeypatch):
+def test_every_listed_root_is_asked_and_a_root_with_no_data_still_ends_done(monkeypatch):
     _evening(monkeypatch, D)
     handler, asked = _handler(D)
     with _ctx(handler) as ctx:
         fc.DATASET.fetch(ctx, D)
     assert fc.done_path(D).exists()
-    assert {s for p, s in asked if s} == {"AAA", "CCC"}, "BBB has no contract 183 days out"
+    assert {s for p, s in asked if s} == {"AAA", "BBB", "CCC"}, "BBB too: its last expiry is nearer than 183 days (#3161)"
+    with _ctx(handler) as ctx:
+        rows = fc.DATASET.session_rows(ctx, D)
+    assert {r["expiry"].isoformat() for r in rows} == {FAR}, "the rows keep the 183 days"
 
 
 def test_nothing_asked_before_the_1715_report(monkeypatch):
@@ -113,6 +117,49 @@ def test_a_root_that_fails_leaves_the_session_open(monkeypatch):
         assert ctx.next_check_due == D.isoformat()
         assert "did not answer" in ctx.pending[fc.NAME]["stopped"]
     assert not fc.done_path(D).exists() and not fc.answer_path(D, "oi").exists()
+
+
+def _after(monkeypatch) -> None:
+    monkeypatch.setattr(calendar, "now_ny", lambda: datetime(2026, 12, 10, 0, 30, tzinfo=calendar.NY))
+
+
+def test_after_the_evening_a_root_that_never_answers_is_named_and_the_session_ends(monkeypatch):
+    """#3161: one root with an error on every pass kept about 6,400 roots out of the store for good."""
+    _after(monkeypatch)
+    with _ctx(_handler(D, broken="BBB")[0]) as ctx:
+        assert fc.done_path(D) in fc.DATASET.fetch(ctx, D)
+        assert any("BBB" in n for n in ctx.notes), ctx.notes
+        assert [r["ticker"] for r in fc.DATASET.session_rows(ctx, D)] == ["AAA"], "the others keep their rows"
+    ((kind, key, detail),) = fc.unanswered()
+    assert (kind, key) == ("root_unanswered", "2026-12-09 BBB") and "HTTP 500" in detail
+    folder = base.raw_root() / "thetadata" / "far_contracts_missing" / D.isoformat()
+    base.write_raw(folder / "eod" / "BBB.csv.gz", EOD.encode())
+    assert fc.unanswered(), "one of its two answers is not enough"
+    base.write_raw(folder / "oi" / "BBB.csv.gz", OI.encode())
+    assert fc.unanswered() == []
+
+
+def test_a_root_that_fails_once_is_asked_again_in_the_same_pass(monkeypatch):
+    """A date-range fetch of an old session is past its evening at once: one failure must not cost the root."""
+    _evening(monkeypatch, date(2026, 12, 12), hour=14)
+    handler, asked = _handler(D)
+
+    def flaky(request: httpx.Request) -> httpx.Response:
+        got, job = handler(request), (request.url.path, request.url.params.get("symbol"))
+        return httpx.Response(500, text="") if job[1] == "AAA" and asked.count(job) == 1 else got
+    with _ctx(flaky) as ctx:
+        fc.DATASET.backfill(ctx, D, D)
+        assert [r["ticker"] for r in fc.DATASET.session_rows(ctx, D)] == ["AAA"]
+    assert base.read_raw_json(fc.done_path(D))["unanswered"] == {} and fc.unanswered() == []
+
+
+def test_after_the_evening_more_failed_roots_than_the_cap_keep_the_session_open(monkeypatch):
+    monkeypatch.setattr(fc, "UNANSWERED_MAX", 0)
+    _after(monkeypatch)
+    with _ctx(_handler(D, broken="BBB")[0]) as ctx:
+        fc.DATASET.fetch(ctx, D)
+        assert "did not answer" in ctx.pending[fc.NAME]["stopped"]
+    assert not fc.done_path(D).exists() and fc.unanswered() == []
 
 
 def test_an_evening_where_every_root_answered_no_data_stays_open(monkeypatch):
@@ -149,6 +196,26 @@ def test_the_next_evening_matches_the_open_interest(monkeypatch):
     assert r["oi_status"] == "matched" and r["oi_change"] == 30 and r["opened_share"] == 6.0 and r["out_of_range"]
 
 
+def test_a_late_answer_fills_the_session_befores_next_open_interest(monkeypatch):
+    """#3161: 17 June 2027 is 183 days after 16 Dec 2026 and 182 after the 17th, so the 17th's evening lacked the open
+    interest the 16th's rows wait for."""
+    for day in (D, NXT):
+        _evening(monkeypatch, day)
+        with _ctx(_handler(day)[0]) as ctx:
+            fc.DATASET.fetch(ctx, day)
+    base.write_raw(fc.answer_path(NXT, "oi"), OI.encode())        # AAA was not asked that evening
+    with _ctx(_handler(NXT)[0]) as ctx:
+        fc.DATASET.to_parquet_all(ctx, [fc.done_path(D)])
+        assert fc.DATASET.session_rows(ctx, D)[0]["oi_next"] is None
+        assert not fc._late_since_typed(D)
+        late = base.raw_root() / "thetadata" / "far_contracts_missing" / NXT.isoformat() / "oi" / "AAA.csv.gz"
+        base.write_raw(late, _answers(NXT)["AAA"]["open_interest"].encode())
+        part = tables.partition_path(fc.SOURCE, "option_far_contract", D)
+        os.utime(late, (part.stat().st_mtime + 5,) * 2)
+        assert fc._late_since_typed(D), "typed again on the next pass"
+        assert fc.DATASET.session_rows(ctx, D)[0]["oi_next"] == 130
+
+
 def _far_row(session: date, sym: str, source: str) -> dict:
     row = {c: None for c in tables.OPTION_FAR_CONTRACT.columns}
     row.update(session_date=session, option_symbol=sym, ticker="AAA", volume=1, source=source, source_as_of=session,
@@ -175,7 +242,7 @@ def test_a_backfill_asks_each_past_session_not_done_and_types_it(monkeypatch):
     handler, asked = _handler(D)
     with _ctx(handler) as ctx:
         fc.DATASET.backfill(ctx, D, D)
-    assert fc.done_path(D).exists() and {s for p, s in asked if s} == {"AAA", "CCC"}
+    assert fc.done_path(D).exists() and {s for p, s in asked if s} == {"AAA", "BBB", "CCC"}
     assert tables.partition_path(fc.SOURCE, "option_far_contract", D).exists(), "the filled session is typed"
     handler, asked = _handler(D)
     with _ctx(handler) as ctx:

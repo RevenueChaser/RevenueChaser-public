@@ -10,8 +10,10 @@ end-of-day row traded (sums 109,799 against 1,632,066).
 
 **The evening of session D**, from ``READ_FROM`` (17:20 New York, after the 17:15 report) on, any pass:
 
-- ``option/list/contracts/quote`` of D (one call): the roots holding a contract at least ``MIN_DTE`` days after D.
-  No universe filter (avo's "A: Tum piyasa", 12 Nov 2026): about 5,000 roots.
+- ``option/list/contracts/quote`` of D (one call): every root it lists, about 6,400. No universe filter (avo's "A: Tum
+  piyasa", 12 Nov 2026), and none on the expiry: ``thetadata/option_chain`` reads these answers for the whole market, so
+  a root left out for having no contract ``MIN_DTE`` days out lost its chain and its IV (#3161: about 1,600 at once on
+  17 Dec 2026, when 17 June 2027 came nearer than that). The far-contract rows keep ``MIN_DTE`` (``snapshot``).
 - per root, ``option/history/open_interest`` of D (stamped D 06:30: the close of the session before D, the figure
   IBKR's snapshot read as "the start of D") and ``option/history/eod`` of D (the day's volume and close), every
   expiration at once, ``WORKERS`` in flight (the account's four slots).
@@ -22,6 +24,12 @@ data), and each endpoint gave at least one row: every root answering 472 is an e
 not a market with no far contract (#2273 item 25). A pass that stops before that leaves the session open and the next
 pass asks the whole evening again; once the evening is over, only a Fetch with a date range (``backfill``) asks a past
 session that is not done, the same way (#2573), and ``thetadata/option_chain`` keeps the session open until then.
+A root that errors on every pass must not cost the other 6,400 their session: once the evening is over, a pass in which at
+most ``UNANSWERED_MAX`` roots failed twice ends it, those roots named in ``done`` (``unanswered``) and each an open
+build issue until its late answers are there.
+
+**Late answers** (#3161): ``raw/thetadata/far_contracts_missing/<D>/{oi,eod}/<ROOT>.csv.gz``, the roots a done session was
+never asked, fetched by hand afterwards, one file per answer. Every reader takes them beside the session's own files.
 
 **The rows of D** are ``ibkr_far_contracts.contract_rows`` over D's end-of-day rows with volume and an expiry at least
 ``MIN_DTE`` days after D: ``open_interest`` from D's file, ``oi_next`` from the next session's, the same statuses,
@@ -45,6 +53,7 @@ from pathlib import Path
 import duckdb
 
 from ....core import calendar
+from ... import ops
 from .. import base, thetadata
 from . import KIND, ibkr_far_contracts, tables
 
@@ -59,6 +68,10 @@ READ_UNTIL = dtime(23, 45)      # New York on D: a session not done by then is t
 WORKERS = thetadata.SLOTS
 RETYPE_SESSIONS = 2
 STEMS = ("oi", "eod")
+#: At most this many failed roots end a session after its evening; more reads as a Terminal that is not well (as
+#: ``thetadata_option_chain.GREEKS_NO_DATA_MAX``).
+UNANSWERED_MAX = 10
+ISSUE = "root_unanswered"
 QUERY = {"oi": ("option/history/open_interest", lambda d: {"date": d}),
          "eod": ("option/history/eod", lambda d: {"start_date": d, "end_date": d})}
 
@@ -84,19 +97,43 @@ def evening_over(session: date, now: datetime | None = None) -> bool:
     return (now or calendar.now_ny()) >= datetime.combine(session, READ_UNTIL, tzinfo=calendar.NY)
 
 
-def far_roots(list_rows: list[dict[str, str]], session: date) -> list[str]:
-    """The roots with a contract at least ``MIN_DTE`` days after ``session``."""
-    cut = session + timedelta(days=MIN_DTE)
-    return sorted({r["symbol"] for r in list_rows
-                   if r.get("symbol") and r.get("expiration") and date.fromisoformat(r["expiration"][:10]) >= cut})
+def listed_roots(list_rows: list[dict[str, str]]) -> list[str]:
+    return sorted({r["symbol"] for r in list_rows if r.get("symbol")})
 
 
-def _rows(path: Path):
-    """The CSV rows of an appended answer file (one header per gzip member is skipped by the writer)."""
-    if not path.exists():
-        return
-    with gzip.open(path, "rt", encoding="utf-8", newline="") as f:
-        yield from (r for r in csv.DictReader(f) if r.get("symbol"))
+def late_files(session: date, stem: str) -> list[Path]:
+    """The late answers of ``session`` (module doc), one file per root."""
+    folder = base.raw_root() / "thetadata" / "far_contracts_missing" / session.isoformat() / stem
+    return sorted(folder.glob("*.csv.gz"))
+
+
+def unanswered() -> list[tuple[str, str, str]]:
+    """``(kind, key, detail)`` per root a done session ended without, until both its late answers are there."""
+    found = []
+    for path in sorted((base.raw_root() / "thetadata" / "far_contracts").glob("*/done.json.gz")):
+        lost, day = base.read_raw_json(path).get("unanswered") or {}, path.parent.name
+        late = {(stem, p.name) for stem in STEMS if lost for p in late_files(date.fromisoformat(day), stem)}
+        found += [(ISSUE, f"{day} {root}", f"{day}: {root} did not answer ({why}); the session ended without it")
+                  for root, why in lost.items()
+                  if not all((stem, f"{root.replace('/', '_')}.csv.gz") in late for stem in STEMS)]
+    return found
+
+
+def _rows(session: date, stem: str):
+    """The CSV rows of a session's answer file (one header per gzip member is skipped by the writer) and of its late
+    answers."""
+    for path in (answer_path(session, stem), *late_files(session, stem)):
+        if path.exists():
+            with gzip.open(path, "rt", encoding="utf-8", newline="") as f:
+                yield from (r for r in csv.DictReader(f) if r.get("symbol"))
+
+
+def _late_since_typed(session: date) -> bool:
+    """A late answer of ``session`` or of the next one (its open interest is this session's ``oi_next``) is newer than
+    the session's typed rows."""
+    part = tables.partition_path(SOURCE, OWNED[0], session)
+    late = [p for d in (session, calendar.next_trading_day(session)) for p in late_files(d, "oi")]
+    return bool(late) and part.exists() and max(p.stat().st_mtime for p in late) > part.stat().st_mtime
 
 
 def _key(r: dict[str, str]) -> tuple[str, str, str, float]:
@@ -106,7 +143,7 @@ def _key(r: dict[str, str]) -> tuple[str, str, str, float]:
 def _oi(session: date, keys=None) -> dict[tuple, dict]:
     """``{contract key: {"oi": n}}`` of the session's open-interest file (only ``keys`` when given)."""
     out = {}
-    for r in _rows(answer_path(session, "oi")):
+    for r in _rows(session, "oi"):
         k = _key(r)
         if keys is None or k in keys:
             try:
@@ -138,7 +175,7 @@ def snapshot(session: date) -> dict[tuple, dict]:
     """The session's far contracts with volume, in the record shape ``ibkr_far_contracts.contract_rows`` reads."""
     cut = (session + timedelta(days=MIN_DTE)).strftime("%Y%m%d")
     snap = {}
-    for r in _rows(answer_path(session, "eod")):
+    for r in _rows(session, "eod"):
         k = _key(r)
         try:
             volume = int(float(r.get("volume") or 0))
@@ -181,7 +218,7 @@ class ThetaDataFarContracts:
         r = thetadata.get(ctx, "option/list/contracts/quote", {"date": d})
         state["calls"] += 1
         listed = thetadata.rows(r)
-        roots = far_roots(listed, session)
+        roots = listed_roots(listed)
         if not roots:
             state["stopped"] = f"no contract list for {session} yet"
             ctx.next_check_due = session.isoformat()
@@ -189,6 +226,7 @@ class ThetaDataFarContracts:
         state["roots"] = len(roots)
         session_root(session).mkdir(parents=True, exist_ok=True)
         base.write_raw(answer_path(session, "list"), r.content)
+        lost: dict[str, str] = {}
         lock = threading.Lock()
         # The workers share the run context: its counter is guarded here (as uw/iv_history does).
         # shortcut: the client's circuit flag in ctx.pending is shared unguarded; a probe asked one call early or late
@@ -231,10 +269,14 @@ class ThetaDataFarContracts:
 
                 tmp.unlink(missing_ok=True)       # a stopped pass's part file is asked again whole
                 with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-                    failed = [e for e in pool.map(one, roots) if e]
-                if failed:
+                    failed = {root: e for root, e in zip(roots, pool.map(one, roots)) if e}
+                if 0 < len(failed) <= UNANSWERED_MAX:  # asked once more before the session may end without them
+                    failed = thetadata.ask_again(ctx, one, failed)
+                lost.update((root, f"{stem} {e}") for root, e in failed.items())
+                if failed and not (evening_over(session) and len(lost) <= UNANSWERED_MAX):
                     tmp.unlink(missing_ok=True)
-                    state["stopped"] = f"{len(failed)} roots of {stem} did not answer (first: {failed[0]})"
+                    first = next(iter(failed.values()))
+                    state["stopped"] = f"{len(failed)} roots of {stem} did not answer (first: {first})"
                     ctx.next_check_due = session.isoformat()
                     return
                 if not wrote:                       # every root answered 472 or a header alone (#2273 item 25)
@@ -246,19 +288,21 @@ class ThetaDataFarContracts:
         finally:
             ctx.count = count
         base.write_raw_json(done_path(session), {"session_date": session.isoformat(), "done_at": time.time(),
-                                                 "roots": len(roots), "run_id": ctx.run_id})
+                                                 "roots": len(roots), "unanswered": lost, "run_id": ctx.run_id})
+        if lost:
+            ctx.notes.append(f"{NAME} {session}: ended after the evening without {', '.join(sorted(lost))}")
         state["written"].add(session)
 
     def _raws(self, state: dict) -> list[Path]:
         """Done sessions to type: the newest ``RETYPE_SESSIONS``, the ones written this run and the session before
-        each (its rows read this one's open interest), and any not typed yet."""
+        each (its rows read this one's open interest), any not typed yet, and any with a late answer since."""
         root = base.raw_root() / "thetadata" / "far_contracts"
         days = sorted(date.fromisoformat(p.parent.name) for p in root.glob("*/done.json.gz")) if root.exists() else []
         touched = set(state.get("written", ()))
         touched |= {d for d in days for w in touched if calendar.next_trading_day(d) == w}
         return [done_path(d) for d in days
                 if d in touched or d in days[-RETYPE_SESSIONS:]
-                or not tables.partition_path(SOURCE, OWNED[0], d).exists()]
+                or not tables.partition_path(SOURCE, OWNED[0], d).exists() or _late_since_typed(d)]
 
     # ── type ──
     def session_rows(self, ctx: base.RunContext, session: date) -> list[dict]:
@@ -322,6 +366,9 @@ class ThetaDataFarContracts:
         note = [f"{as_of}: " + (f"done, {state.get('roots') or '?'} roots" if done else "not done")]
         if state.get("stopped"):
             note.append(f"stopped: {state['stopped']}")
+        lost = unanswered()
+        ops.sync_issues(NAME, [ISSUE], lost, run_id=ctx.run_id)
+        note += [detail for _, _, detail in lost]
         sessions = con.execute("SELECT count(DISTINCT session_date) FROM option_far_contract WHERE source = ? "
                                "AND oi_status = 'matched'", [ROW_SOURCE]).fetchone()[0]
         note.append(f"{sessions} ThetaData sessions with opened share")

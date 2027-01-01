@@ -2,7 +2,7 @@
  *
  * English, every string (contract §3). Turkish is only what Claude writes to avo, never what a screen shows.
  */
-import type { SortDirection, Value } from '../board/envelope';
+import type { FooterSpec, SortDirection, Value } from '../board/envelope';
 
 /** A currency is its symbol, not its code, and it is said once (contract §3). */
 export const CURRENCY_SYMBOLS: Record<string, string> = {
@@ -191,12 +191,13 @@ export function asofText(asof: string | null, nowMs: number): string {
 }
 
 /** `source · as of 23:36 · 44m ago · build 1f2c9ab` — contract §7, in that exact order; a day-only as-of prints
- * `as of 10 Dec · 1d ago`, one nobody knows says so once. */
-export function footerLine(spec: { source: string; asof: string | null; nowMs: number; build: string }): string {
+ * `as of 10 Dec · 1d ago`, one nobody knows says so once. `dated` puts the day before
+ * a clock time too. */
+export function footerLine(spec: FooterSpec): string {
   const ms = parseAsof(spec.asof);
   return [
     spec.source,
-    `as of ${asofText(spec.asof, spec.nowMs)}`,
+    `as of ${spec.dated === true && spec.asof !== null ? asofWords(spec.asof) : asofText(spec.asof, spec.nowMs)}`,
     ...(ms === null ? [] : [age(ms, spec.nowMs)]),
     spec.build,
   ].join(' · ');

@@ -35,7 +35,7 @@ MIN_ABS_TREND = 0.10      # the denominator floor, in dollars of EPS
 REPORT_OUT = "no data: report already filed (the stored estimate is the next quarter's)"
 
 
-#: Said beside the score where the stored row does not name the quarter it is about (#3183).
+#: Said beside the score where the stored row does not name the quarter it is about (#3183) or no source confirms it (#3314).
 UNCONFIRMED = "quarter not confirmed"
 
 
@@ -62,7 +62,7 @@ def _count(value: float) -> str:
 def score(row: dict | None, report_out: bool = False, other_quarter: str = "", confirmed: bool = True) -> RuleResult:
     """One ``estimate_snapshots`` ``0q`` row (or None) -> the R1 read, logged only. ``report_out``: the card's report is out, so
     the row is about the next quarter and is not read (#3006). ``other_quarter``: why the row is not about the card's report
-    (``stored_inputs.estimate_quarters``, #3183), and it is not read either. ``confirmed`` is False where the row names no quarter."""
+    (``stored_inputs.estimate_quarters``, #3183), and it is not read either. ``confirmed`` is False where nothing says that it is."""
     if report_out:
         return RuleResult(score=None, available=False, coverage=0, reasons=[REPORT_OUT])
     if not row:

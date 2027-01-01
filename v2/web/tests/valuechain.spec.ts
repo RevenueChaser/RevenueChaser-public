@@ -69,9 +69,9 @@ function envelope(focal: string) {
 /** `vc-head` (#2094): v1's tiles, notes, help sentences and the filter meta with one theme. */
 const HEAD = {
   tiles: [
-    { value: '5117', label: 'Filings', detail: 'latest annual report', warn: false },
+    { value: '5,117', label: 'Filings', detail: 'latest annual report', warn: false },
     { value: '18,688', label: 'Links drawn', detail: 'supplier / customer links served · 8,304 distinct pairs', warn: false },
-    { value: '5326', label: 'Universe', detail: 'operating companies, no market-cap floor', warn: false },
+    { value: '5,326', label: 'Universe', detail: 'operating companies, no market-cap floor', warn: false },
     { value: '209', label: 'Pending', detail: 'not in the SEC layer yet', warn: false },
     { value: '62%', label: 'Precision', detail: 'hand-checked n=194 · lower bound 56% · gate 70%', warn: true },
   ],

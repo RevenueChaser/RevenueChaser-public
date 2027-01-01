@@ -104,6 +104,8 @@ function termBodies(
     xKind: 'value',
     yLabel: 'ATM IV (%)',
     decimals: 1,
+    // The last point is the farthest expiry, not today: the sentence under the chart says which value is whose (#3452).
+    legend: 'names',
     method: "IV at the strike nearest the expiry's own forward, against calendar days to expiry; forward and IV both come from the call and put quotes at the close.",
     series: [
       {

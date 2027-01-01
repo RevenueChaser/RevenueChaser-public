@@ -186,6 +186,8 @@ export type FooterSpec = {
   /** `source · as of <HH:MM Amsterdam, or the day for a day-only as-of> · <age> · <delay or build id>` (contract §7). */
   source: string;
   asof: string | null;
+  /** A run of days ago: its clock time says nothing without its day, `as of 27 Dec 22:15` (#3452). */
+  dated?: boolean;
   /** Milliseconds, so the age is computed here and not written by a board. */
   nowMs: number;
   build: string;

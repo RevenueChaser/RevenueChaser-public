@@ -173,9 +173,19 @@ def _shape(payload) -> dict:
     return out
 
 
+def session_open() -> bool:
+    """Whether the US session keeps the pull out: 09:30 to 16:30 New York, to 13:30 on a half day (#2867). Raises
+    ``ValueError`` past the holiday table."""
+    if not nyse_calendar.in_us_session_window():
+        return False
+    now = nyse_calendar.now_ny()
+    return not (now.date() in nyse_calendar.EARLY_CLOSES.get(now.year, ())
+                and now >= nyse_calendar.market_close(now.date()) + nyse_calendar.COMPLETE_MARGIN)
+
+
 def _session_open() -> bool:
     try:
-        return nyse_calendar.in_us_session_window()
+        return session_open()
     except ValueError as exc:            # past the holiday table: not "closed", so do not run
         raise HistoryPullRefused(f"the session clock cannot tell whether the market is open ({exc})") from exc
 
