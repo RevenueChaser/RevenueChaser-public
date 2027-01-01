@@ -751,7 +751,7 @@ def _foreign_leis(con: duckdb.DuckDBPyConnection, holdings: Path) -> list[dict]:
     the funds' name for its other lines fits the spine's. Each alone is not enough: GLEIF keeps an old name for years
     (72 tickers with bonds, Labcorp's $19.8bn among them) and lists only some ISINs. So a ticker with no spine name keeps
     its LEI, and so does a pair that GLEIF's own ISIN list gives (``_lei_tickers``): that ties the LEI to the security,
-    whatever the names say. A translated name fits by its first word: IRSA Inversiones y Representaciones is IRSA
+    whatever the names say. A translated name fits where its first word stays: IRSA Inversiones y Representaciones is IRSA
     Investments & Representations, whose bonds before 2022q4 carry an LEI and no CUSIP (#3460). A one-word company fits
     every longer name with that word, a subsidiary's most often: measured on 2026q3 (#3171), asking for more took QXO its
     $2.2bn of bonds and Avantor its $0.8bn, and found no wrong LEI."""
@@ -778,9 +778,11 @@ def _foreign_leis(con: duckdb.DuckDBPyConnection, holdings: Path) -> list[dict]:
 
     def fits(name: str | None, ticker: str) -> bool:
         own = names.get(ticker)
-        # the company's own first word is enough to keep the LEI: a translated name shares no more (IRSA, #3460)
+        # the company's own first word is enough to keep the LEI: a translated name can share no more (IRSA, #3460). An
+        # initial is no word: the "a" of A. O. Smith stands in every "... S.A."
+        first = {w for w in private_names.company_key(own).split()[:1] if len(w) > 1}
         return (not _name_words(name) or not own or _same_company(name, own) or _same_company(own, name)
-                or bool(set(private_names.company_key(own).split()[:1]) & _name_words(name)))
+                or bool(first & _name_words(name)))
     # with no other line held there is no bond to name wrong, and no second name to judge by
     return [{"lei": lei, "ticker": t} for lei, t, legal, nums, other in rows
             if other and not numbers.get(t, set()) & set(nums) and not fits(legal, t) and not fits(other, t)]
