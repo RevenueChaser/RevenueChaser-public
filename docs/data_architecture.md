@@ -1855,7 +1855,8 @@ rights distribution), `cover_class_unmapped`,
 ended 28 Dec 2026 with that read, kept as kinds so the open ones close). Run issues of
 the sources: `not_a_session`, `symbol_refused`, `action_undated`, `no_inline_xbrl`, `submissions_missing`,
 `filing_not_in_submissions`, `instance_unreadable`, `wrds_column_empty` (a WRDS answer with rows and none of a
-column the store needs), `wrds_no_access` (a CRSP library the WRDS login cannot read, keyed by the schema: missing
+column the store needs, keyed `<table>.<column> <year>`; not asked of a year before its first session has ended, and
+closed when a later answer has the column), `wrds_no_access` (a CRSP library the WRDS login cannot read, keyed by the schema: missing
 from `information_schema.columns`, lacking a column a query names, or refused with `InsufficientPrivilege`; CRSP is
 skipped for the run and the history is Compustat's alone). Before any data query `wrds/prices` asks
 `information_schema.columns` once and fails the run when a Compustat table or a Compustat column a query names is
