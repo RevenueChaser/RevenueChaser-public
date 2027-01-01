@@ -468,6 +468,24 @@ def test_the_financials_tab_answers_one_row_per_us_listing(stubbed):
     assert row["beta"] is None, "no bars, no beta"
 
 
+def test_a_year_with_a_balance_sheet_alone_is_passed_over():
+    """AnaptysBio (#3398): its year of 2025, then a balance sheet of 30 June 2026 from a report on six months. Revenue
+    and EPS were empty under "FY2026"."""
+    year = _year(2025, 234.603, -13.232, 30.0, eps=-0.44, start="2025-01-01", end="2025-12-31")
+    sheet = {"fiscal_year": "2026", "total_assets": 316.984, "period_ends": {"total_assets": "2026-06-30"}}
+    got = financials.statements([year, sheet], [], TODAY)
+    assert (got["rev"], got["eps"], got["fb"]) == (234.603, -0.44, "FY2025")
+
+
+def test_the_year_before_a_balance_sheet_is_not_shown_once_it_is_old():
+    """Wolfspeed (#3398): its year to June 2026 has no twelve months of flows (it left bankruptcy in September 2025),
+    and its year to June 2025 is over 470 days back. A year that is itself the newest stays, however old."""
+    year = _year(2025, 757.6, -1609.2, 141.0, eps=-11.39, start="2024-07-01", end="2025-06-29")
+    sheet = {"fiscal_year": "2026", "total_assets": 3004.9, "period_ends": {"total_assets": "2026-06-28"}}
+    assert financials.statements([year, sheet], [], TODAY) == {"rev": None, "eps": None, "fb": None, "basis": None}
+    assert financials.statements([year], [], TODAY)["fb"] == "FY2025"
+
+
 def test_the_tab_reads_a_listing_and_a_split_with_the_closes_session(stubbed, monkeypatch):
     """The tab itself, not only the rules: LSTD listed since (-13.30 as filed, #3249), and SPLT split 2-for-1 between the
     newest close and the report filed after it (2.35 without the session, #3369). Both make 4.70."""
