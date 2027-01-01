@@ -5,7 +5,9 @@ import json
 
 import pytest
 
+from revenuechaser.module_news import call_card
 from revenuechaser.rcdata import call_read as cr
+from revenuechaser.rcdata import call_second
 
 VERSUS = "Net sales of $333.3 million versus $369.0 million"
 FELL = "Net sales were $333.3 million, a decrease of 9.7%"
@@ -47,15 +49,62 @@ def test_last_years_figure_comes_back_when_the_releases_table_proves_it(lines, s
     assert (got["prior"], got["change"], got.get("compared_at")) == stored
 
 
+def test_the_place_that_proves_it_is_named_and_shown():
+    row = {"name": "net sales", "unit": "USD million", "period": "quarter", "value": 333.3, "prior": 369.0, "source": "R1", "quote": VERSUS}
+    got = check("\n".join(TABLE), key_numbers=[row])
+    assert got["key_numbers"][0]["compared_quote"] == ROW
+    assert [(c["src"], c["quote"]) for c in call_card._number_rows(got)[0]["cites"]] == [("R1", VERSUS), ("R5", ROW)]
+
+
+@pytest.mark.parametrize(("quote", "item", "row"), [
+    # another number's row with the same figures
+    ("Operating margin was 12.5%, compared with 11.3%", {"name": "operating margin", "unit": "%", "value": 12.5, "prior": 11.3}, "Marketing expense $ 12,480 $ 11,320"),
+    ("Operating margin was 12.5%, compared with 11.3%", {"name": "operating margin", "unit": "%", "value": 12.5, "prior": 11.3}, "Gross margin 12.5% 11.3%"),
+    ("Diluted EPS was $1.22, compared with $1.05", {"name": "diluted EPS", "unit": "USD", "value": 1.22, "prior": 1.05}, "Interest expense $ 1,220 $ 1,050"),
+    ("Net charge-off rate was 1.25%, compared with 1.13%", {"name": "net charge-off rate", "unit": "%", "value": 1.25, "prior": 1.13},
+     "Diluted earnings per share were $1.25, compared to $1.13 in the third quarter of 2025."),
+    # the quote itself compares with the quarter before
+    ("Free cash flow was $1.25 billion, up from $1.13 billion in the second quarter of 2026",
+     {"name": "free cash flow", "unit": "USD billion", "value": 1.25, "prior": 1.13}, "Free cash flow $ 1,249 $ 1,131"),
+])
+def test_another_numbers_row_or_another_quarter_proves_nothing(quote, item, row):
+    got = check("\n".join((quote, "Three months ended", YEARS, row)), key_numbers=[{"period": "quarter", "source": "R1", "quote": quote, **item}])["key_numbers"][0]
+    assert got["prior"] is None and "compared_at" not in got
+
+
+@pytest.mark.parametrize(("quote", "now", "then", "change", "row", "stored"), [
+    ("Free cash flow of $1.2 billion versus $1.1 billion", 1.2, 1.1, 15, "Free cash flow $ 1,180 $ 1,120", None),            # nobody says 15
+    ("Free cash flow of $1.2 billion versus $1.1 billion", 1.2, 1.1, 5, "Free cash flow $ 1,180 $ 1,120", 5),
+    ("Free cash flow of $17.1 billion versus $16.3 billion, up 6 percent at constant currency", 17.1, 16.3, 6, "Free cash flow $ 17,103 $ 16,331", None),
+])
+def test_a_change_comes_back_only_when_the_figures_work_out_to_it(quote, now, then, change, row, stored):
+    item = {"name": "free cash flow", "unit": "USD billion", "period": "quarter", "value": now, "prior": then, "change": change, "change_unit": "%",
+            "source": "R1", "quote": quote}
+    got = check("\n".join((quote, "Three months ended", YEARS, row)), key_numbers=[item])["key_numbers"][0]
+    assert (got["prior"], got["change"]) == (then, stored)
+
+
 @pytest.mark.parametrize(("quote", "direction", "stored"), [
     ("The increase in operating income resulted from lower costs.", "up", "up"),
     ("The decrease in gross margin was driven by higher memory costs.", "down", "down"),
     ("The decrease in gross margin was driven by higher memory costs.", "up", ""),
     ("Costs were higher and sales were lower because of the strike.", "up", ""),
+    ("Higher volumes were more than offset by lower prices.", "up", ""),
+    ("Advisory revenue was up 5.8% on higher assets, partially offset by a lower fee rate.", "up", "up"),
+    ("Revenue did not increase due to lower pricing.", "up", ""),
 ])
 def test_the_direction_is_read_before_the_reason(quote, direction, stored):
     got = said(quote, cause=[{"subject": "operating income", "direction": direction, "reason": "costs", "source": "T1", "quote": quote}])
     assert got["cause"][0]["direction"] == stored
+
+
+def test_a_reason_the_second_look_confirmed_stays_shown_when_its_direction_comes_back():
+    quote = "The increase in operating income resulted from lower costs."
+    first = said(quote, cause=[{"subject": "operating income", "direction": "up", "reason": "costs", "source": "T1", "quote": quote}])
+    look = {"direction": "", "reasons": [{"subject": "operating income ", "reason": "costs", "quote": quote, "verdict": call_second.KEEPS}]}
+    assert [c["direction"] for c in call_second.settle(first, look)["cause"]] == ["up"]
+    look["reasons"][0]["subject"] = "operating income down"
+    assert call_second.settle(first, look)["cause"] == [], "confirmed the other way round is not confirmed"
 
 
 def test_the_companys_own_deal_is_its_promise_and_a_customers_plan_is_not():
@@ -65,6 +114,29 @@ def test_the_companys_own_deal_is_its_promise_and_a_customers_plan_is_not():
         {"promise": p, "due": "first quarter of 2027", "kind": "other_party", "source": "T1", "quote": q}
         for p, q in (("Ultralife acquisition expected to close", deal), ("customer opens its plant", plant))])
     assert [p["promise"] for p in got["promises"]] == ["Ultralife acquisition expected to close"] and why(got) == ["kind: other_party"]
+
+
+@pytest.mark.parametrize("quote", [
+    "Our largest customer has said its AI investment will be close to $80 billion in 2027.",
+    "The merger of our two largest competitors is expected to close in 2027.",
+    "We understand that Dana expects its divestiture to close in 2027.",
+    "The government expects to complete the spectrum sale in 2027.",
+])
+def test_another_partys_deal_is_no_promise(quote):
+    got = said(quote, promises=[{"promise": "the plan", "due": "2027", "kind": "other_party", "source": "T1", "quote": quote}])
+    assert got["promises"] == [] and why(got) == ["kind: other_party"]
+
+
+@pytest.mark.parametrize(("quote", "change"), [
+    ("Congrats on the great quarter. I heard Tony is the new CFO.", "appointment"),
+    ("Congratulations on the results, and will Tony stay on as CFO through 2027?", "appointment"),
+    ("On the first call this year you said Tony would be CFO.", "appointment"),
+    ("Congratulations on your role, and good luck to Tony who leaves as CFO.", "departure"),
+])
+def test_a_greeting_for_something_else_names_no_officer(quote, change):
+    got = check(turns=(turn("Analyst", "Bob Lee", quote),),
+                management_change=[{"role": "CFO", "change": change, "person": "Tony", "source": "T1", "quote": quote}])
+    assert got["management_change"] == [] and why(got) == ["source is analyst"]
 
 
 def test_an_analyst_who_congratulates_an_officer_names_a_change_and_a_rumour_does_not():
@@ -80,6 +152,23 @@ def test_a_risk_whose_figure_is_not_in_the_quote_is_told_by_the_quote():
     got = said(f"{quote} {long}", risks=[{"risk": "Channel inventory of 9.7 weeks stays above target", "new": True, "source": "T1", "quote": q}
                                          for q in (quote, long)])
     assert [r["risk"] for r in got["risks"]] == [quote], "a quote too long for a line is not cut to half a sentence"
+
+
+def test_a_risk_told_by_its_quote_is_trouble_told_once_and_takes_a_free_place():
+    weak, glad = "Demand in China is weak and may get worse.", "We are very pleased with how the team handled it."
+    costs = [f"We see that {w} costs may rise." for w in ("steel", "labor", "freight", "energy", "copper")]
+    row = {"new": True, "source": "T1"}
+    got = said(f"{weak} {glad}", risks=[{**row, "risk": r, "quote": q} for r, q in (("Demand fell 12%", weak), ("Prices fell 5%", weak), ("Margins fell 3%", glad))])
+    assert [r["risk"] for r in got["risks"]] == [weak] and sorted(why(got)) == ["a number is not in the quote", "told already"]
+    full = said(" ".join([weak, *costs]), risks=[{**row, "risk": "Demand fell 12%", "quote": weak}, *({**row, "risk": q[12:-1], "quote": q} for q in costs)])
+    assert [r["quote"] for r in full["risks"]] == costs and why(full) == [cr.OVER]
+
+
+def test_a_guide_whose_quote_is_too_long_for_a_line_is_not_cut_to_another_measure():
+    quote = ("For the fourth quarter, given the current environment and our backlog, our non-GAAP EPS is expected to be in a range between $2.71 and $2.83 "
+             "per diluted share for the period, while our GAAP EPS is expected to be $0.70 less.")
+    got = said(quote, guide=[{"metric": "GAAP EPS", "period": "Q4", "action": "initiated", "words": "$0.70 less than non-GAAP EPS", "source": "T1", "quote": quote}])
+    assert got["guide"] == [] and why(got) == ["words not in the quote"]
 
 
 def test_a_guide_in_words_that_retells_the_quote_takes_the_quotes_words():
