@@ -195,6 +195,7 @@ def test_an_open_session_is_not_the_as_of_of_the_check():
     """#3316: Settings named the session of an unfinished run as the newest one held."""
     before = date(2026, 12, 8)
     base.write_raw_json(ot.done_path(before), {"unanswered": []})
+    base.write_raw_json(ot.typed_path(before), {"typed_at": 0})
     with _ctx(_handler({"AAA": AAA, **SPX}, status={"BRKB": 500})[0]) as ctx:
         ctx.as_of = D
         ot.DATASET.fetch(ctx, D)
