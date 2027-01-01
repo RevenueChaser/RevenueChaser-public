@@ -112,6 +112,20 @@ def test_a_small_second_payment_is_not_lost_in_the_tolerance():
     assert _applied([("old", 1.0, OLD), ("small", 0.005, LAST)], total=1.005) == {"old", "small"}
 
 
+@pytest.mark.parametrize("parts", [[0.035, 0.11], [0.0725], [0.145, 0.11]])
+def test_the_total_counts_alone_where_nothing_was_withdrawn(parts):
+    """ESRT, ESBA, FISK, OGCP and OCSL: the sum and both its parts in one answer; FCX: the sum and one part; BSRT: the
+    amount twice and another one."""
+    rows = [("sum", 0.145, LAST), *((f"z{i}", rate, LAST) for i, rate in enumerate(parts))]
+    assert _applied(rows, total=0.145) == {"sum"}
+
+
+@pytest.mark.parametrize("total", [0.145, 0.2, None])
+def test_two_listed_dividends_of_a_day_stay(total):
+    """Compustat's total is both, another amount, or not there yet."""
+    assert _held([("base", 0.035, LAST), ("special", 0.11, LAST)], total=total) == set()
+
+
 def test_an_older_read_goes_with_its_newer_copy():
     """It is held back only with that copy, so that it neither hides Compustat's row of the day (AES, read twice) nor
     leaves ``_act`` before Compustat's row of the next day is compared with its special flag."""
