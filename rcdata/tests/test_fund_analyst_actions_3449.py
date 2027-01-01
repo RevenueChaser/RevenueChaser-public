@@ -83,7 +83,7 @@ def test_a_company_is_asked_again_after_a_week_and_only_what_is_new_is_written(y
 def test_a_refused_name_between_answers_is_parked_for_a_week_and_closes_when_it_answers(yahoo):
     yahoo["MSFT"] = "an empty answer"
     check = fx.run(up.NAME, "2026-10-28")
-    assert check["result"] != "failed" and "3 answered, 1 failed" in check["note"], check["note"]
+    assert check["result"] != "failed" and "3 answered (3 without an action), 1 failed" in check["note"], check["note"]
     assert _kinds() == {("fetch_failed", "MSFT")}
     yahoo.asked.clear()
     fx.run(up.NAME, "2026-10-29")
@@ -93,7 +93,7 @@ def test_a_refused_name_between_answers_is_parked_for_a_week_and_closes_when_it_
     assert _kinds() == set() and fx.q("SELECT count(*) FROM analyst_action") == [(1,)]
 
 
-def test_a_throttled_run_stops_and_parks_nothing(yahoo, monkeypatch):
+def test_a_run_whose_names_and_the_probe_fail_stops_and_parks_nothing(yahoo, monkeypatch):
     monkeypatch.setattr(up, "FAIL_STREAK", 2)
     yahoo.update(dict.fromkeys(("MSFT", "ORCL", up.PROBE), "Expecting value: line 1"))
     check = fx.run(up.NAME, "2026-10-28")                 # HEI answers, then two failures in a row
@@ -102,13 +102,13 @@ def test_a_throttled_run_stops_and_parks_nothing(yahoo, monkeypatch):
     yahoo.update({"MSFT": [NIGHT], "ORCL": [FIRST], up.PROBE: [FIRST]})
     yahoo.asked.clear()
     fx.run(up.NAME, "2026-10-29")
-    assert yahoo.asked == ["MSFT", "ORCL", "TM"]
+    assert yahoo.asked == ["TM", "MSFT", "ORCL"]
 
 
 def test_a_run_yahoo_refuses_from_the_first_name_on_fails_and_parks_nothing(yahoo):
     yahoo.update(dict.fromkeys(("HEI", "MSFT", "ORCL", "TM", up.PROBE), "an empty answer"))
     check = fx.run(up.NAME, "2026-10-28")
-    assert check["result"] == "failed" and "every request failed (4, first HEI), NVDA too" in check["note"], check["note"]
+    assert check["result"] == "failed" and "every request failed (4, first HEI); NVDA failed too" in check["note"], check["note"]
     assert up.newest() == {}
 
 
@@ -121,12 +121,38 @@ def test_names_yahoo_never_answers_neither_fail_the_run_nor_hold_the_others_back
     assert fx.run(up.NAME, "2026-10-29")["result"] != "failed" and yahoo.asked == []
 
 
-def test_a_name_refused_in_the_words_of_a_throttle_is_asked_on_the_next_run(yahoo):
+def test_the_first_too_many_requests_ends_the_run_and_the_name_is_asked_last_the_next_day(yahoo):
     yahoo["MSFT"] = "Too Many Requests. Rate limited. Try after a while."
-    fx.run(up.NAME, "2026-10-28")
+    check = fx.run(up.NAME, "2026-10-28")
+    assert yahoo.asked == ["HEI", "MSFT"], yahoo.asked                       # not even the probe after it
+    assert "2 not asked: Yahoo refused MSFT as one request too many" in check["note"], check["note"]
     yahoo.asked.clear()
     fx.run(up.NAME, "2026-10-29")
-    assert yahoo.asked[0] == "MSFT"
+    assert yahoo.asked == ["ORCL", "TM", "MSFT"]
+
+
+def test_a_name_yahoo_always_refuses_does_not_keep_one_refused_once_from_its_answer(yahoo):
+    yahoo["HEI"] = yahoo["MSFT"] = "Too Many Requests. Rate limited. Try after a while."
+    fx.run(up.NAME, "2026-10-28")                                              # HEI ends it
+    fx.run(up.NAME, "2026-10-29")                                              # MSFT ends it
+    yahoo["MSFT"] = [FIRST]
+    for day in ("2026-10-30", "2026-10-31"):
+        fx.run(up.NAME, day)
+    assert set(up.newest()) == {"MSFT", "ORCL", "TM"}
+
+
+def test_a_run_refused_at_its_first_name_fails_after_one_request(yahoo):
+    yahoo["HEI"] = "an empty answer, which is how yfinance gives an HTTP error: HTTP Error 429: Too Many Requests"
+    check = fx.run(up.NAME, "2026-10-28")
+    assert check["result"] == "failed" and yahoo.asked == ["HEI"] and up.newest() == {}
+
+
+def test_a_run_asks_its_share_of_the_companies_and_the_next_one_goes_on(yahoo, monkeypatch):
+    monkeypatch.setattr(up, "RUN_COMPANIES", 3)
+    check = fx.run(up.NAME, "2026-10-28")
+    assert "1 not asked: 3 companies are a run's share" in check["note"], check["note"]
+    fx.run(up.NAME, "2026-10-29")
+    assert yahoo.asked == ["HEI", "MSFT", "ORCL", "TM"]
 
 
 def test_a_value_that_goes_back_to_an_earlier_one_is_served(yahoo):
@@ -135,6 +161,14 @@ def test_a_value_that_goes_back_to_an_earlier_one_is_served(yahoo):
         fx.run(up.NAME, day)
     assert fx.q("SELECT target, source_as_of FROM analyst_action") == [(520.0, date(2026, 11, 11))]
     assert _parquet_rows("2026-11-18") == 0
+
+
+def test_an_action_sent_twice_with_two_targets_is_one_row_and_is_not_new_every_week(yahoo):
+    yahoo["MSFT"] = [{**NIGHT, "target": 530.0}, NIGHT]
+    for day in ("2026-10-28", "2026-11-04", "2026-11-11"):
+        fx.run(up.NAME, day)
+        assert fx.q("SELECT target, source_as_of FROM analyst_action") == [(520.0, date(2026, 10, 28))]
+    assert [_parquet_rows(d) for d in ("2026-10-28", "2026-11-04", "2026-11-11")] == [1, 0, 0]
 
 
 def test_a_run_stops_at_its_budget_and_the_next_one_goes_on(yahoo):

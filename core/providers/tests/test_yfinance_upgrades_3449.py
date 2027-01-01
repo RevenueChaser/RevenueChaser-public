@@ -2,6 +2,9 @@
 that renames a column or changes its words for "none" is red here. Yahoo is never asked."""
 from __future__ import annotations
 
+import logging
+import threading
+
 import pytest
 from yfinance.scrapers.quote import Quote
 
@@ -44,6 +47,33 @@ def test_a_company_yahoo_lists_no_action_for_is_an_answer(monkeypatch):
     _yahoo(monkeypatch, _history())
     res = yfp.get_upgrades_downgrades("HEI")
     assert (res.status, res.data) == ("ok", [])
+
+
+def _logs(monkeypatch, text: str) -> None:
+    """yfinance's own way with an HTTP error: the text goes to its logger, the caller gets nothing."""
+    monkeypatch.setattr(Quote, "_fetch", lambda self, modules, *a, **k: logging.getLogger("yfinance").error(text))
+
+
+def test_a_symbol_yahoo_does_not_cover_is_an_answer(monkeypatch):
+    _logs(monkeypatch, 'HTTP Error 404: {"quoteSummary":{"result":null,"error":{"code":"Not Found",'
+                       '"description":"No fundamentals data found for symbol: AACB"}}}')
+    res = yfp.get_upgrades_downgrades("AACB")
+    assert (res.status, res.data) == ("ok", [])
+
+
+def test_what_another_thread_hears_from_yahoo_is_not_this_reads_answer(monkeypatch):
+    def fetch(self, modules, *args, **kwargs):
+        other = threading.Thread(target=logging.getLogger("yfinance").error, args=("HTTP Error 404: No fundamentals data found",))
+        other.start()
+        other.join()
+    monkeypatch.setattr(Quote, "_fetch", fetch)
+    assert yfp.get_upgrades_downgrades("NVDA").status == "failed"
+
+
+def test_another_http_error_is_a_failure_that_says_what_yahoo_said(monkeypatch):
+    _logs(monkeypatch, "HTTP Error 429: Too Many Requests")
+    res = yfp.get_upgrades_downgrades("NVDA")
+    assert res.status == "failed" and "429: Too Many Requests" in res.error["error"]
 
 
 @pytest.mark.parametrize("said", [None, {"quoteSummary": {"result": []}}, RuntimeError("Too Many Requests")],

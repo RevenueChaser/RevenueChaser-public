@@ -261,6 +261,29 @@ def get_earnings_dates(ticker: str, limit: int = 60) -> ProviderResult:
 #: yfinance's words for "Yahoo answered, and lists no analyst action" (``scrapers/quote.py``, 1.7.0 to 1.9.0). It raises
 #: them like a failure; every other exception and an empty frame (a refusal it swallowed) is no answer.
 NO_UPGRADES = "No upgrade/downgrade history found"
+#: Yahoo's own words, in the HTTP 404 yfinance only logs, for a symbol it holds no company data of (554 of 3,515 asked on
+#: 31 Dec 2026): an answer too, and the same one.
+NOT_COVERED = "No fundamentals data found"
+
+
+class _Said(logging.Handler):
+    """What this thread's reads said on the ``yfinance`` logger (warnings and errors) while the block runs."""
+
+    def __init__(self):
+        super().__init__(logging.WARNING)
+        self.messages: list[str] = []
+        self._thread = threading.get_ident()
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if record.thread == self._thread:               # another board's read may fail at the same moment
+            self.messages.append(record.getMessage())
+
+    def __enter__(self) -> "_Said":
+        logging.getLogger("yfinance").addHandler(self)
+        return self
+
+    def __exit__(self, *exc) -> None:
+        logging.getLogger("yfinance").removeHandler(self)
 
 
 def get_upgrades_downgrades(ticker: str) -> ProviderResult:
@@ -268,23 +291,31 @@ def get_upgrades_downgrades(ticker: str) -> ProviderResult:
     target_action, target, prior_target}]``, ``graded_at`` UTC as ``YYYY-MM-DDTHH:MM:SS``. A price target Yahoo has none
     of comes as 0 and is None here.
 
-    One quoteSummary ``upgradeDowngradeHistory`` request. ``ok`` with no rows when Yahoo says it lists none, ``failed``
-    when the read raised or came back empty, which yfinance does with an HTTP error."""
+    One quoteSummary ``upgradeDowngradeHistory`` request. ``ok`` with no rows when Yahoo says it lists none or does not
+    cover the symbol, ``failed`` when the read raised or came back empty, which yfinance does with an HTTP error: then the
+    text is what yfinance logged."""
     import yfinance as yf
 
     endpoint = f"{ticker}.upgrades_downgrades"
 
+    said: list[str] = []
+
     def ask():
-        try:
-            return yf.Ticker(ticker).get_upgrades_downgrades()
-        except Exception as exc:  # noqa: BLE001 - only the one that is an answer stays here
-            if NO_UPGRADES in str(exc):
-                return []
-            raise
+        with _Said() as log:
+            try:
+                got = yf.Ticker(ticker).get_upgrades_downgrades()
+            except Exception as exc:  # noqa: BLE001 - only the one that is an answer stays here
+                if NO_UPGRADES in str(exc):
+                    return []
+                raise
+        said[:] = log.messages
+        if (got is None or getattr(got, "empty", False)) and any(NOT_COVERED in m for m in said):
+            return []
+        return got
 
     frame, error = attempt(ask, endpoint=endpoint, empty=lambda f: f is None or getattr(f, "empty", False))
     if error is None and (frame is None or getattr(frame, "empty", False)):
-        error = "an empty answer, which is how yfinance gives an HTTP error"
+        error = "an empty answer, which is how yfinance gives an HTTP error" + (f": {said[-1][:200]}" if said else "")
     if error is not None:
         return ProviderResult("failed", [], {"error": error, "attempts": 1}, endpoint)
 
