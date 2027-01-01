@@ -984,11 +984,12 @@ _NO_TROUBLE = re.compile(r"\b(?:no|without|despite|improv\w*|eas(?:ed|ing))\b", 
 
 def _retold(words: str, quote: str) -> bool:
     """Whether a guide told only in words is the quote's in other words ("significant growth year over year" of "significant
-    growth for the memory business year over year"): most of its own words, every figure among them, stand in the quote."""
-    if not words or all(quoted(w, quote) for w in words.split("; ")) or not numbers_written(numbers_in(words), quote):
+    growth for the memory business year over year"): most words of each of its parts, and every figure, stand in the quote."""
+    parts = words.split("; ") if words else []
+    if all(quoted(w, quote) for w in parts) or not numbers_written(numbers_in(words), quote):
         return False
-    told, said = ({w[:6] for w in re.findall(r"[a-z]{4,}", x.lower())} for x in (words, quote))
-    return len(told) > 1 and len(told & said) * 3 >= len(told) * 2
+    said, *told = ({w[:6] for w in re.findall(r"[a-z]{4,}", x.lower())} for x in (quote, *parts))
+    return len(set().union(*told)) > 1 and all(t and len(t & said) * 3 >= len(t) * 2 for t in told)
 
 
 def _as_written(field: str, item: dict, src: dict[str, tuple[str, str]]) -> dict:
