@@ -155,7 +155,7 @@ it('option days: a company without listed options is told from days that could n
   expect(strip().textContent).toBe('No listed options were found before these reports.');
   unmount();
   await open({ ...sample.options, flow: { failed: false, unlisted: days.slice(1), reports: [] } });
-  expect(strip().textContent).toBe('No listed options were found before 7 of these 8 reports. The rest is not stored.');
+  expect(strip().textContent).toBe('No listed options were found before 7 of these 8 reports. For the rest, no option days are stored.');
 });
 
 it('option days: a failed read says so and leaves the prices, and a report without one short-dated trade says why that can be', async () => {

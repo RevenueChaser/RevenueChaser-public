@@ -51,7 +51,7 @@ export function OptionDaysStrip({ flow, unlisted, past }: { flow: readonly Optio
 /** Why no report has option days. The stored file ends at some day: a newer report was never asked, and nothing is said of its options. */
 const unread = (all: number, unlisted: number): string => (unlisted === 0 ? 'No option days could be read for these reports.'
   : unlisted === all ? 'No listed options were found before these reports.'
-    : `No listed options were found before ${unlisted} of these ${all} reports. The rest is not stored.`);
+    : `No listed options were found before ${unlisted} of these ${all} reports. For the rest, no option days are stored.`);
 
 function Strip({ report }: { report: OptionDays }) {
   const { places } = report;
