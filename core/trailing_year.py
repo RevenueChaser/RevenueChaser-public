@@ -12,7 +12,8 @@ except that a gross profit the filer does not tag is revenue minus cost of reven
 
 After a company moved its year end, the newest year to date starts at the change and not after the last full year, so the
 rule above would stop there until a full new year is filed. The trailing year is then the sum of its last four quarters
-(#3472; AnaptysBio, a year to December and then one to June).
+(#3472; AnaptysBio, a year to December and then one to June). That needs the short year's closing balance sheet to be
+held as a year's: one dated in the same calendar year as the last full year is a quarter's, and the rule above stays.
 
 Records are the shape ``sec_edgar.extract_annual`` / ``extract_quarterly`` write (and ``core/fundamentals_layer``
 rebuilds): a key per field, ``period_ends`` / ``period_starts`` maps on a year, ``period`` and ``ytd`` on a quarter.

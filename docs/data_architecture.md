@@ -2323,7 +2323,8 @@ cut, in `filing_section`. What each board reads there:
 
 The trailing year (`core/trailing_year.py`) is the fiscal year plus the newest year to date minus the same months a
 year earlier, each flow all or nothing, the balance sheet the quarter's. Between a change of the fiscal year and the first
-full new year it is the sum of the last four quarters, when they follow each other and none is preliminary (#3472).
+full new year it is the sum of the last four quarters, when they follow each other and none is preliminary (#3472); not
+when both year ends fall in one calendar year, where the layer holds the new one as a quarter.
 
 ### The options data (`options.duckdb`, G8)
 
