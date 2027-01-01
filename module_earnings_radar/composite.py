@@ -40,6 +40,7 @@ SHARES_DIRECTION = 18
 # 13: avo's round of 31 Dec 2026. R8 (sentiment) weight 0: no rule votes, so direction and coverage are 0 (#1250). R6 has
 #     one cut (26), leaves the reaction days of past reports out of its beta and says its warning in other words. R3's
 #     inventory minus compares with the year's revenue. R4 and ``select_action`` are as before; the page no longer shows them.
+#     R1 asks the store about a quarter no calendar names, and reads two labels of one quarter as one (#3314); shown, no vote.
 SELECTION_VERSION = "13"
 
 # The cuts a board's freeze hashes for the ledger's model version: every cut above, by name.
