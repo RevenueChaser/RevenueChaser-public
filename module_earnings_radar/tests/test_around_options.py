@@ -39,7 +39,14 @@ def test_nothing_counted_is_not_the_same_as_not_read():
 def test_the_files_day_may_lie_a_session_beside_ours_and_no_further():
     assert [r["day"] for r in _flow(rows.option_days("2026-04-24"))["reports"]] == ["2026-04-23"]
     assert [r["day"] for r in _flow(rows.option_days("2026-04-22"))["reports"]] == ["2026-04-23"]
-    assert _flow(rows.option_days("2026-04-28")) is None
+    assert _flow(rows.option_days("2026-04-28")) == {"reports": [], "failed": False}, "stored, and none of it fits: the screen says so"
+    assert _flow([]) is None, "nothing stored: no word about it"
+
+
+def test_two_quarters_reported_on_one_day_are_one_report():
+    frames = [("2026-07-23", "2026-07-22"), ("2026-07-23", "2026-07-22")]
+    with rows.stores(options=rows.option_days("2026-07-23")):
+        assert [r["day"] for r in around._flow(rows.TICKER, frames)["reports"]] == ["2026-07-23"]
 
 
 def test_a_report_of_which_nothing_was_read_is_left_out():

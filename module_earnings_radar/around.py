@@ -162,10 +162,11 @@ def _other_days(cik: str, since: date) -> dict[str, date]:
 
 
 def _flow(ticker: str, frames: list[tuple[str, str]]) -> dict | None:
-    """The option days of the reports in ``frames`` (``(report day, last untouched close)``), or None when none was read.
+    """The option days of the reports in ``frames`` (``(report day, last untouched close)``), or None when the store holds none.
     A report's places run from its first stored session to the last untouched close, which for a report after the close is
     the report day itself and is never stored. ``why`` says what kept a session from being read; a read session in which
     nothing was counted has None for its dollars. The files go by Compustat's report day, which may lie a session beside ours."""
+    frames = list(dict.fromkeys(frames))              # two quarters reported on one day are one report here
     held = read.security_ids([ticker]).get(ticker) if frames else None
     days = [date.fromisoformat(day) for day, _ in frames]
     stored: dict[date, dict[date, dict]] = {}
@@ -184,7 +185,7 @@ def _flow(ticker: str, frames: list[tuple[str, str]]) -> dict | None:
             here = calendar.next_trading_day(here)
         if any(not p["why"] for p in places):
             out.append({"day": said, "places": places})
-    return {"reports": out, "failed": False} if out else None
+    return {"reports": out, "failed": False} if stored else None
 
 
 def _flow_or_word(ticker: str, frames: list[tuple[str, str]]) -> dict | None:

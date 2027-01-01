@@ -15,7 +15,7 @@ export function OptionDaysStrip({ flow, past }: { flow: readonly OptionDays[]; p
   const [picked, setPicked] = useState('');
   const held = flow.filter((r) => past.includes(r.day));
   const report = held.find((r) => r.day === picked) ?? held[0];
-  const missing = past.length - held.length;
+  const missing = past.filter((day) => !held.some((r) => r.day === day)).length;
   return (
     <div className="rc-er-flow" data-rc="earnings-option-days">
       {report === undefined ? <p className="rc-er-quiet">No option days could be read for these reports.</p> : (
@@ -37,9 +37,10 @@ export function OptionDaysStrip({ flow, past }: { flow: readonly OptionDays[]; p
           {missing > 0 && <p className="rc-er-quiet">{`${missing} of these ${past.length} reports ha${missing === 1 ? 's' : 've'} no option days that could be read.`}</p>}
           {report.places.every((p) => p.short === null) && <p className="rc-er-quiet">No short-dated trade was counted: nothing was large enough, or no expected move is stored for this report.</p>}
           <p className="rc-er-quiet">
-            Trades of at least 10 contracts and $10,000, at strikes near the price and with a clear side. Bullish: calls bought, puts sold. Bearish: puts bought, calls sold. Short-dated: up to
-            45 days after the report. LEAPS: 183 days or more. Bought or sold is read from the quote; a second source said otherwise in
-            about 1 of 4 checks.
+            Trades of at least 10 contracts and $10,000 with a clear side. Bullish: calls bought, puts sold. Bearish: puts bought, calls
+            sold. Two-leg trades count by their direction. Short-dated: up to 45 days after the report, strikes near the price. LEAPS:
+            183 days or more, strikes from half to twice the price. Bought or sold is read from the quote; a second source said
+            otherwise in about 1 of 4 checks.
           </p>
         </>
       )}
