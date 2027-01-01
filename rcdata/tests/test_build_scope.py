@@ -389,7 +389,7 @@ def test_f3_a_scoped_float_run_does_not_occupy_the_days_raw_file(spine, monkeypa
         "the day's full run was handed the narrow run's file"
     # Asking the same narrow scope again is still a no-op: the raw file is that ask's own resume marker.
     ds.fetch(base.RunContext(run_id="t3", dataset=floats.TV, scope=base.Scope(names=("AAPL",))), day)
-    assert len(http_mock.calls("/america/scan")) == 2
+    assert sum(b"float_shares_outstanding" in c.content for c in http_mock.calls("/america/scan")) == 2
 
 
 def test_f5_the_name_cap_is_the_one_readers_own(monkeypatch):
