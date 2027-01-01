@@ -676,11 +676,13 @@ class EarningsPipeline:
             self._filter_stats["passed"] += 1
             self._filter_outcome[t] = ("passed", [])
             
-            # Pre-score
+            # Pre-score. An unknown open interest is not 0: its term is left out and the other three carry the whole weight (#3405).
             pre = (0.35 * math.log(1 + opt_vol) +
                    0.30 * math.log(1 + oi) +
                    0.20 * math.log(1 + dollar_opt_vol) +
                    0.15 * math.log(1 + em * 10))
+            if oi_unknown:
+                pre /= 0.70
             scored.append((t, round(pre, 2)))
         
         # Store scores for use in _score()
