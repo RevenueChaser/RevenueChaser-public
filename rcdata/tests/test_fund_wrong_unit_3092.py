@@ -99,9 +99,12 @@ WRONG_FOR_YEARS = [_year(2020, 11_000, "2021-03-01"), _year(2021, 12_000, "2022-
 
 
 def test_the_first_right_report_of_a_filer_wrong_for_years_stays():
-    """The old years outnumber it. Nothing tells which are wrong, so every figure stays as filed."""
-    filer = _filer(NetIncomeLoss=WRONG_FOR_YEARS)
-    assert wrong_unit.right_units(filer) is filer
+    """The old years outnumber it. Nothing tells which are wrong, so every figure stays as filed, also where two of the
+    old reports agree on another line."""
+    agreed = [_day(f"{n}-12-31", 1_000 * n + 7, filed, "10-K") for n in range(2010, 2013) for filed in ("2022-03-01", "2023-03-01")]
+    for more in ({}, {"Goodwill": agreed}):
+        filer = _filer(NetIncomeLoss=WRONG_FOR_YEARS, **more)
+        assert wrong_unit.right_units(filer) is filer
 
 
 def test_its_profit_per_share_tells_which_reports_of_such_a_filer_are_wrong():
@@ -201,8 +204,12 @@ SPLIT = [(2021, -0.05, "2022-03-01"), (2022, -0.04, "2023-03-01"), (2023, -0.03,
 
 
 def test_a_reverse_split_of_1_for_1000_is_no_wrong_unit():
-    after = _eps(SPLIT, {"2022-03-01": 2e9, "2023-03-01": 2.1e9, "2024-03-01": 2.2e9, "2025-03-01": 2.5e6})
-    assert wrong_unit.right_units(after) is after
+    shares = {"2022-03-01": 2e9, "2023-03-01": 2.1e9, "2024-03-01": 2.2e9, "2025-03-01": 2.5e6, "2026-03-01": 2.6e6}
+    # A second report after the split agrees with the first one: without the shares both would be judged by their size.
+    again = [(2023, -30.0, "2026-03-01"), (2024, -25.0, "2026-03-01"), (2025, -20.0, "2026-03-01")]
+    for rows in (SPLIT, SPLIT + again):
+        after = _eps(rows, shares)
+        assert wrong_unit.right_units(after) is after
 
 
 def test_a_whole_report_with_its_eps_in_the_wrong_unit_is_put_right_where_the_shares_show_no_split():
