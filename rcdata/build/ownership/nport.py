@@ -280,7 +280,7 @@ def typed(name: str) -> bool:
 
 
 def _download(ctx: base.RunContext, pacer: sec.Pacer, name: str, url: str) -> Path:
-    """Stream the set to ``raw/sec/nport/<name>`` through ``.tmp`` and a rename (``common.stream_zip``)."""
+    """Stream the set to ``raw/sec/nport/<name>`` through ``.tmp`` and ``base.publish`` (``common.stream_zip``)."""
     path = sec13f_sets.raw_path(name, SUB)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
@@ -289,7 +289,7 @@ def _download(ctx: base.RunContext, pacer: sec.Pacer, name: str, url: str) -> Pa
     base.write_raw_json(sec13f_sets._meta(path), {"url": url, "last_modified": last_modified,
                                                   "fetched_at": time.time(), "run_id": ctx.run_id,
                                                   "bytes": tmp.stat().st_size})
-    os.replace(tmp, path)
+    base.publish(tmp, path)
     return path
 
 

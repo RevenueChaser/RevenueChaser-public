@@ -4,10 +4,10 @@ and ``run_request``, the one fetch → type → build → swap sequence.
 A dataset (``Dataset``) has four steps:
 
 - ``fetch(ctx, as_of)`` downloads raw files under ``<MARKET_RAW_DIR>/raw/<source>/<dataset>/...``. A raw file that
-  exists is never fetched again: it is the resume marker. Raw files are written to ``<name>.tmp`` and renamed, so a
-  file under its real name is always whole.
+  exists is never fetched again: it is the resume marker. Raw files are written to ``<name>.tmp``, synced and renamed
+  (``publish``), so a file under its real name is always whole, also after a power cut.
 - ``to_parquet(ctx, raw)`` types a raw file into its Parquet partition under ``<MARKET_RAW_DIR>/parquet/...``, also
-  through ``.tmp`` and a rename (``write_parquet``), so a partition that exists is complete; ``to_parquet_all`` does
+  through ``.tmp`` and ``publish`` (``write_parquet``), so a partition that exists is complete; ``to_parquet_all`` does
   a run's raw files together, so a partition several of them touch is written once.
 - ``build(ctx, con)`` creates the dataset's tables in the new serving file from its Parquet (no network).
 - ``check(ctx, con)`` compares the new tables with the live file and returns the ``dataset_check`` row.
@@ -907,16 +907,24 @@ def newest_meta(folder: Path) -> dict | None:
     return None
 
 
-def _publish(tmp: Path, final: Path) -> None:
+def publish(tmp: Path, final: Path) -> None:
+    """Rename the finished, closed ``tmp`` to ``final``, its bytes on the disk first: without the sync a power cut up
+    to about 30 s later leaves a **new** name with nothing in it, and an empty file counts as fetched (#3506).
+
+    The one way a raw or Parquet file gets its name. The folder is not synced: a cut may lose the new name, and the
+    next run asks again. ``spine/wrds_worker.py`` and ``sec_forms/cutter_worker.py`` run outside this package and sync
+    by themselves."""
+    with open(tmp, "rb+") as f:
+        os.fsync(f.fileno())
     os.replace(tmp, final)
 
 
 def write_raw(path: Path, data: bytes) -> Path:
-    """Write a raw file whole or not at all (``.tmp`` then rename); gzip when the name ends in ``.gz``."""
+    """Write a raw file whole or not at all (``.tmp``, then ``publish``); gzip when the name ends in ``.gz``."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_bytes(gzip.compress(data) if path.suffix == ".gz" else data)
-    _publish(tmp, path)
+    publish(tmp, path)
     return path
 
 
@@ -968,7 +976,7 @@ def raw_only_run(on: bool = True):
 
 
 def write_parquet(con: duckdb.DuckDBPyConnection, select: str, final: Path) -> Path:
-    """Write ``select`` to ``final`` through ``<final>.tmp`` and a rename, so a partition that exists is whole.
+    """Write ``select`` to ``final`` through ``<final>.tmp`` and ``publish``, so a partition that exists is whole.
 
     In a raw-only run (``--no-parquet``) nothing is written and ``final`` is returned as it is: the callers collect
     the paths into the list their ``to_parquet_all`` returns, and in that mode the files are simply not there.
@@ -979,7 +987,7 @@ def write_parquet(con: duckdb.DuckDBPyConnection, select: str, final: Path) -> P
     tmp = final.with_name(final.name + ".tmp")
     started = time.monotonic()
     _copy(con, select, tmp)
-    _publish(tmp, final)
+    publish(tmp, final)
     measure.parquet(final, time.monotonic() - started, _parquet_rows(con, final))
     return final
 

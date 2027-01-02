@@ -1197,9 +1197,10 @@ CFTC COT rows are futures-only: the TFF dataset's `Combined` rows (futures and o
 them instead is a later choice.
 
 **Raw and Parquet.** A raw file that exists is never fetched again: it is the resume marker. Raw files and Parquet
-partitions are written to `<name>.tmp` and renamed, so a file under its real name is whole (zstd Parquet, row groups
-of 100k rows). The SPX slice is one raw file per session: `raw/uw/spot_expiry_strike/<date>/SPX.json.gz`, Parquet
-`parquet/uw/spot_expiry_strike/date=<date>/`. An ordinary session is one call (UW's page is at most 500 rows); a
+partitions are written to `<name>.tmp`, synced to the disk and renamed (`base.publish`), so a file under its real name
+is whole, also after a power cut (#3506; zstd Parquet, row groups of 100k rows). The SPX slice is one raw file per
+session: `raw/uw/spot_expiry_strike/<date>/SPX.json.gz`, Parquet `parquet/uw/spot_expiry_strike/date=<date>/`.
+An ordinary session is one call (UW's page is at most 500 rows); a
 session that fills the page (OPEX and most Thursdays and Fridays: 575 rows on 21 Mar 2025, 683 on 15 Oct 2026) is
 paged with `page=1, 2, ...` (0-based, the same `limit`, `date` and `expirations[]`) until a page is shorter than
 500, an empty one after a page of exactly 500. Every page is a call against the day cap. The day is written only
