@@ -6,12 +6,14 @@ beside it, so it cannot pass where nothing is read at all.
 """
 from __future__ import annotations
 
+import json
 from datetime import date
 
 import duckdb
 import pytest
 
 from revenuechaser.core.providers import sec_edgar
+from revenuechaser.rcdata import ops
 from revenuechaser.rcdata.build import base
 from revenuechaser.rcdata.build.fundamentals import companyfacts, filings
 
@@ -130,6 +132,31 @@ def test_a_filing_an_old_raw_names_held_by_its_cover_facts_is_read():
     assert _values(_typed(accessions=[OLD, NEW]))[("revenue", YEAR[1])] == 500_000_000_000
 
 
+def test_a_report_the_secs_answer_has_only_a_note_of_is_read_3473():
+    # DAVI: the answer has the number of segments of the 20-F for 2025, and nothing else of it. With a balance sheet line
+    # of the report the answer holds it. The note the answer has is not served twice, and stays as the SEC gives it.
+    _on_disk(_report(REVENUE, _tag("ProfitLoss", "9,000"), _tag("NumberOfOperatingSegments", "3", unit="sh")))
+
+    def with_note(concept: str, value: float, unit: str, start: str | None, form: str = "20-F") -> dict:
+        body = fx.tm_facts()
+        body["facts"]["ifrs-full"].setdefault(concept, {"units": {}})["units"].setdefault(unit, []).append(
+            fx._fact(value, YEAR[1], NEW, FILED, form, "FY", 2025, start))
+        return body
+
+    body = with_note("ProfitLoss", 8e9, "JPY", YEAR[0])
+    rows = _values(_typed(body))
+    assert rows[("revenue", YEAR[1])] == 500_000_000_000 and rows[("net_income", YEAR[1])] == 80_000_000
+    for form in ("20-F", "20-F/A", "40-F"):
+        assert ("revenue", YEAR[1]) in _typed(with_note("NumberOfOperatingSegments", 3, "shares", YEAR[0], form)), form
+    for line in ("Assets", "EquityAndLiabilities"):
+        rows = _typed(with_note(line, 9e13, "JPY", None))
+        assert ("revenue", YEAR[1]) not in rows, line
+    # Once: a note that is the report's own balance is there one time.
+    body = with_note("NumberOfOperatingSegments", 3, "shares", YEAR[0])
+    companyfacts.own_xbrl.merge(body, CIK, companyfacts._with_statements(body))
+    assert len(body["facts"]["ifrs-full"]["NumberOfOperatingSegments"]["units"]["shares"]) == 1
+
+
 def test_a_report_that_arrives_after_the_typing_makes_the_company_untyped_once():
     _typed()
     assert companyfacts._untyped(CIK) is None
@@ -180,7 +207,17 @@ def test_a_financing_note_in_a_wrong_scale_costs_itself_not_the_report():
     _on_disk(_report(REVENUE, slip, same))
     values = _values(_typed(body))
     assert values[("revenue", YEAR[1])] == 500_000_000_000 and values[("total_debt", BEFORE[1])] == 16_800_000
-    for more in ((), (same, _tag("LongtermBorrowings", "1,000", "bend", scale="3"))):
+    # The note of the newest day goes with it: nothing says in which scale that one is.
+    _on_disk(_report(REVENUE, slip, same, _tag(note, "1,700", "end", scale="3")))
+    assert ("revenue", YEAR[1]) in _typed(body)
+    # A figure that matches proves the scale only where it is not 0 and a field reads it.
+    body["facts"]["ifrs-full"]["ShorttermBorrowings"] = {"units": {"JPY": [
+        fx._fact(0, BEFORE[1], OLD, "2025-06-25", "20-F", "FY", 2025)]}}
+    body["facts"]["ifrs-full"]["KeyManagementPersonnelCompensation"] = _with_debt()["facts"]["ifrs-full"][
+        "KeyManagementPersonnelCompensation"]
+    for more in ((), (same, _tag("LongtermBorrowings", "1,000", "bend", scale="3")),
+                 (_tag("ShorttermBorrowings", "0", "bend"),),
+                 (_tag("KeyManagementPersonnelCompensation", "92,235", "bend", scale="3"),)):
         _on_disk(_report(REVENUE, slip, *more))
         assert ("revenue", YEAR[1]) not in _typed(body)
 
@@ -305,6 +342,18 @@ def test_a_figure_with_the_sign_lost_leaves_the_secs_own_and_the_new_year_open()
     assert rows[("revenue", BEFORE[1])] == 480_000_000_000
 
 
+def test_another_line_under_the_tag_of_a_flow_that_cannot_be_negative_is_not_read():
+    # Alpha Compute's 20-F/A of August 2026: -86 and 1,014 thousand tagged as depreciation, which was 35 and 193.
+    concept = "DepreciationAndAmortisationExpense"
+    body = fx.tm_facts()
+    revenue = body["facts"]["ifrs-full"]["Revenue"]["units"]["JPY"][0]
+    body["facts"]["ifrs-full"][concept] = {"units": {"JPY": [{**revenue, "val": 35e9}]}}
+    _on_disk(_report(REVENUE, _tag(concept, "1,014,000"), _tag(concept, "86,000", "b", more='sign="-"')))
+    rows = _values(_typed(body))
+    assert ("depreciation", YEAR[1]) not in rows and rows[("depreciation", BEFORE[1])] == 350_000_000
+    assert rows[("revenue", YEAR[1])] == 500_000_000_000
+
+
 def test_one_years_slip_of_a_sign_costs_that_year_only():
     body, equity = fx.tm_facts(), "EquityAttributableToOwnersOfParent"
     ends = {"2024-03-31": 3e12, BEFORE[1]: -2e12}                    # Polestar: the older year typed with a minus
@@ -368,7 +417,7 @@ def test_a_40f_is_read_from_the_file_the_sec_extracts_from_its_exhibits(monkeypa
         check = fx.run(companyfacts.NAME, day)
         assert f"1 not served (asked again): {CIK}" in check["note"], check["note"]
     check = fx.run(companyfacts.NAME, "2026-10-09")
-    assert "1 XBRL files of 40-Fs the SEC lacks fetched" in check["note"], check["note"]
+    assert "1 XBRL files of reports the SEC lacks fetched" in check["note"], check["note"]
     rows = {f: (v, form, accn) for f, v, form, accn in fx.q(
         "SELECT field, value, form, accn FROM fundamental_fact WHERE cik = ? AND period_end = DATE '2026-03-31'", CIK)}
     assert {f: v for f, (v, _, _) in rows.items()} == pytest.approx({
@@ -376,6 +425,142 @@ def test_a_40f_is_read_from_the_file_the_sec_extracts_from_its_exhibits(monkeypa
     assert {r[1:] for r in rows.values()} == {("40-F", NEW)}
     fx.run(companyfacts.NAME, "2026-10-12")
     assert len(http_mock.calls("d1_htm.xml")) == 4                      # served once: the stored file is the marker
+
+
+COVER = "0001171843-26-003000"
+
+
+@pytest.mark.parametrize("accn, form", [(NEW, "20-F"), ("0001171843-26-002783", "20-F/A")])
+def test_a_20f_without_a_figure_is_read_from_the_file_the_sec_extracts(monkeypatch, http_mock, accn, form):
+    # #3436: HMY and SSL file their statements in a second document; AUGO's 20-F has none, its newest 20-F/A has.
+    monkeypatch.setattr(sec_edgar, "SEC_WWW_BASE", "https://sec.test")
+    monkeypatch.setattr(sec_edgar, "SEC_DATA_BASE", "https://data.sec.test")
+    monkeypatch.setattr(companyfacts.fx_rates, "held_rates", _flat)
+    fx.spine()
+    fx.sec_routes(http_mock, {"789019": fx.msft_facts(), "46619": fx.hei_facts(), CIK: fx.tm_facts()})
+    fx.run(companyfacts.NAME, mode="backfill", to="2026-10-05")
+    _on_disk("<html><body>cover</body></html>")
+    # Beside it: an older amendment with figures, a newer one without XBRL, one with a tagged cover page alone, and one
+    # of another year.
+    listed = [(NEW, "20-F", FILED, YEAR[1], form == "20-F"),
+              ("0001171843-26-002147", "20-F/A", "2026-06-20", YEAR[1], 1),
+              ("0001171843-26-002783", "20-F/A", "2026-07-20", YEAR[1], 1),
+              ("0001171843-26-002999", "20-F/A", "2026-07-22", YEAR[1], 0),
+              (COVER, "20-F/A", "2026-07-24", YEAR[1], 1),
+              ("0001171843-26-003111", "20-F/A", "2026-08-20", BEFORE[1], 1)]
+    body = fx.submissions(CIK, [(a, f, filed, end, "report.htm", "") for a, f, filed, end, _ in listed])
+    body["filings"]["recent"]["isXBRL"] = [int(tagged) for *_, tagged in listed]
+    base.write_raw_json(filings._subs_dir(CIK) / "2026-08-21.json.gz", body)
+    for one, facts in ((accn, _fact("Revenue", "50000000000000")), (COVER, "")):
+        folder = f"{one.replace('-', '')}/"
+        http_mock.add(f"{folder}index.json", {"directory": {"item": [{"name": "report.htm"}, {"name": "r_htm.xml"}]}})
+        http_mock.add(f"{folder}r_htm.xml", _instance(facts).encode())
+    new_year = "SELECT value, form, accn FROM fundamental_fact WHERE cik = ? AND period_end = DATE '2026-03-31'"
+    fx.run(companyfacts.NAME, "2026-10-06")                              # typed: no figure in the main document
+    assert fx.q(new_year, CIK) == []
+    read = 1 if form == "20-F" else 2                                    # the cover page alone first, then the next one
+    for day in range(read):
+        fx.run(companyfacts.NAME, f"2026-10-0{7 + day}")
+    assert fx.q(new_year, CIK) == [(pytest.approx(500_000_000_000), form, accn)]
+    fx.run(companyfacts.NAME, "2026-10-09")
+    assert len(http_mock.calls("_htm.xml")) == len(http_mock.calls("index.json")) == read
+
+
+def _sec_runs(monkeypatch, http_mock, **answers) -> None:
+    """The dataset over the mock SEC: an answer for every company but the ones ``answers`` say otherwise of."""
+    monkeypatch.setattr(sec_edgar, "SEC_WWW_BASE", "https://sec.test")
+    monkeypatch.setattr(sec_edgar, "SEC_DATA_BASE", "https://data.sec.test")
+    monkeypatch.setattr(companyfacts.fx_rates, "held_rates", _flat)
+    fx.spine()
+    fx.sec_routes(http_mock, {"789019": fx.msft_facts(), "46619": fx.hei_facts(), CIK: fx.tm_facts(), **answers})
+
+
+NEW_YEAR = "SELECT value, form, accn FROM fundamental_fact WHERE cik = ? AND period_end = DATE '2026-03-31'"
+
+
+def test_a_40f_without_xbrl_takes_its_newest_amendment_that_has_it_3473(monkeypatch, http_mock):
+    # CZZL's 40-F has no XBRL, its 40-F/A of 25 November 2026 has. Beside it: an older amendment, a newer one without
+    # XBRL and one of another year.
+    _sec_runs(monkeypatch, http_mock)
+    fx.run(companyfacts.NAME, mode="backfill", to="2026-10-05")
+    _on_disk("<html><body>cover</body></html>", form="40-F")
+    base.write_raw_json(filings._exhibit_path(CIK, NEW, "index.json"), {"directory": {"item": [{"name": "report.htm"}]}})
+    amended = "0001171843-26-002783"
+    listed = [(NEW, "40-F", FILED, YEAR[1], 0), ("0001171843-26-002147", "40-F/A", "2026-06-20", YEAR[1], 1),
+              (amended, "40-F/A", "2026-07-20", YEAR[1], 1), ("0001171843-26-002999", "40-F/A", "2026-07-22", YEAR[1], 0),
+              ("0001171843-26-003111", "40-F/A", "2026-08-20", BEFORE[1], 1)]
+    body = fx.submissions(CIK, [(a, f, filed, end, "report.htm", "") for a, f, filed, end, _ in listed])
+    body["filings"]["recent"]["isXBRL"] = [tagged for *_, tagged in listed]
+    base.write_raw_json(filings._subs_dir(CIK) / "2026-08-21.json.gz", body)
+    http_mock.add("index.json", {"directory": {"item": [{"name": "r_htm.xml"}]}})
+    http_mock.add(f"{amended.replace('-', '')}/r_htm.xml", _instance(_fact("Revenue", "50000000000000")).encode())
+    for day in ("2026-10-06", "2026-10-07"):
+        fx.run(companyfacts.NAME, day)
+        assert fx.q(NEW_YEAR, CIK) == [(pytest.approx(500_000_000_000), "40-F/A", amended)]
+    assert len(http_mock.calls("_htm.xml")) == len(http_mock.calls("index.json")) == 1
+
+
+def test_a_company_the_sec_has_no_answer_of_is_typed_from_its_own_report_3473(monkeypatch, http_mock):
+    # MAKO, NICM, SCZM and BMM: companyfacts answers 404, the 40-F for 2025 carries its figures.
+    answers = []
+    _sec_runs(monkeypatch, http_mock, **{CIK: lambda _r: (200, json.dumps(answers[0]).encode(), {}) if answers
+                                         else (404, b"", {})})
+    fx.run(companyfacts.NAME, mode="backfill", to="2026-10-05")
+    assert fx.q("SELECT count(*) FROM fundamental_fact WHERE cik = ?", CIK) == [(0,)]
+    _on_disk("<html><body>cover</body></html>", form="40-F")
+    base.write_raw_json(filings._subs_dir(CIK) / "2026-06-20.json.gz", fx.submissions(
+        CIK, [(NEW, "40-F", FILED, YEAR[1], "report.htm", "")], name="MAKO MINING"))
+    base.write_raw_json(filings._exhibit_path(CIK, NEW, "index.json"), {"directory": {"item": [{"name": "d1_htm.xml"}]}})
+    http_mock.add("d1_htm.xml", _instance(_fact("Revenue", "50000000000000")).encode())
+    asked = len(http_mock.calls(f"CIK{int(CIK):010d}"))
+    check = fx.run(companyfacts.NAME, "2026-10-07")
+    assert f"read from the report itself: merged without any answer of the SEC 1 ({CIK})" in check["note"], check["note"]
+    assert fx.q(NEW_YEAR, CIK) == [(pytest.approx(500_000_000_000), "40-F", NEW)]
+    # The rows carry the day the report's file was read, not one the SEC answered on.
+    assert fx.q("SELECT DISTINCT f.source_as_of, c.facts_as_of, c.entity_name FROM fundamental_fact f JOIN "
+                "fundamental_company c USING (cik) WHERE cik = ?", CIK) == [
+                    (date(2026, 10, 7), date(2026, 10, 7), "MAKO MINING")]
+    check = fx.run(companyfacts.NAME, "2026-10-08")
+    assert "typed now" not in check["note"] and len(http_mock.calls(f"CIK{int(CIK):010d}")) == asked
+    fx.run(companyfacts.NAME, "2026-11-05")                              # a month after the 404: once, and 404 again
+    assert len(http_mock.calls(f"CIK{int(CIK):010d}")) == asked + 1
+    assert fx.q(NEW_YEAR, CIK) == [(pytest.approx(500_000_000_000), "40-F", NEW)]
+    body = fx.tm_facts()
+    for concept, value, start in (("Revenue", 51e12, YEAR[0]), ("Assets", 9e13, None)):
+        body["facts"]["ifrs-full"].setdefault(concept, {"units": {"JPY": []}})["units"]["JPY"].append(
+            fx._fact(value, YEAR[1], NEW, FILED, "40-F", "FY", 2025, start))
+    answers.append(body)
+    fx.run(companyfacts.NAME, "2026-12-07")
+    assert fx.q(NEW_YEAR + " AND field = 'revenue'", CIK) == [(pytest.approx(510_000_000_000), "40-F", NEW)]
+    assert fx.q("SELECT DISTINCT source_as_of FROM fundamental_fact WHERE cik = ?", CIK) == [(date(2026, 12, 7),)]
+
+
+def test_a_company_without_an_answer_or_a_figure_gets_no_row_and_is_read_once_3473():
+    # A 20-F without XBRL beside no answer. It is looked at again when the code that types changes.
+    base.write_raw_json(companyfacts.cik_dir(CIK) / "2026-10-05.absent.json",
+                        {"cik": CIK, "as_of": "2026-10-05", "fetched_at": 1.0, "run_id": "r"})
+    _on_disk("<html><body>no figure</body></html>")
+    folder = companyfacts.common.parquet_dir(companyfacts.NAME) / f"cik={CIK}"
+    mark = companyfacts._untyped(CIK)
+    assert mark is not None
+    companyfacts.CompanyFacts._type_company(CIK, mark, [], _flat())
+    assert companyfacts._untyped(CIK) is None and not list(folder.glob("*.parquet"))
+    assert companyfacts.own_xbrl.read_sidecar(folder)["skipped"] == {NEW: "no tagged figure"}
+    (folder / "extract_version").write_text("1", encoding="utf-8")
+    assert companyfacts._untyped(CIK) == mark
+
+
+def test_a_whole_40f_file_that_is_no_valid_xml_is_named_once_3375(monkeypatch, http_mock):
+    # A cut-off file is asked for again (the test above); this one would come the same again.
+    _sec_runs(monkeypatch, http_mock)
+    fx.run(companyfacts.NAME, mode="backfill", to="2026-10-05")
+    _on_disk("<html><body>cover</body></html>", form="40-F")
+    base.write_raw_json(filings._exhibit_path(CIK, NEW, "index.json"), {"directory": {"item": [{"name": "d1_htm.xml"}]}})
+    http_mock.add("d1_htm.xml", _instance(_fact("Revenue", "50000000000000"), "<x:Note>a < b</x:Note>").encode())
+    for day in ("2026-10-06", "2026-10-07"):
+        fx.run(companyfacts.NAME, day)
+        assert [i["key"] for i in ops.open_issues_of_kind(companyfacts.NAME, "xbrl_invalid")] == [f"{CIK}:{NEW}:d1_htm.xml"]
+    assert len(http_mock.calls("d1_htm.xml")) == 1 and fx.q(NEW_YEAR, CIK) == []
 
 
 def test_no_file_is_asked_for_a_40f_the_sec_holds():
@@ -435,4 +620,4 @@ def test_the_sec_is_asked_again_after_thirty_days(monkeypatch, http_mock):
     assert len(http_mock.calls(f"CIK{int(CIK):010d}")) == before          # 29 days after the last answer
     check = fx.run(companyfacts.NAME, "2026-11-04")
     assert len(http_mock.calls(f"CIK{int(CIK):010d}")) == before + 1
-    assert "1 asked again for a 20-F or 40-F the SEC lacks" in check["note"], check["note"]
+    assert "1 asked again for a report the SEC lacks" in check["note"], check["note"]

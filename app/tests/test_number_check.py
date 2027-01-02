@@ -234,6 +234,30 @@ def test_a_repaired_number_goes_and_one_still_wrong_keeps_its_first_day(world, c
     assert (truths["year"]["state"], truths["year"]["since"]) == ("named", "2026-12-28")
 
 
+def test_a_quarter_given_anew_after_the_years_report_counts_as_it_stood_then(world):
+    # #3442: a 10-Q leaves a business out that was sold since, and the year still holds it until the next 10-K.
+    def rows(cik, whole, days):
+        """Quarters of 100 m, one of them made 50 m by a report ``days`` after the year's end, 30 days before the 10-K or after it."""
+        def fact(kind, end, value, filed, span, first=None):
+            return {"cik": cik, "field": "net_income", "period_type": kind, "period_start": end - timedelta(days=span), "period_end": end,
+                    "value": value, "derived": False, "preliminary": False, "accn": "0", "filed": filed, "form": None, "source": "test",
+                    "first_value": first or value, "first_filed": end + timedelta(days=20)}
+        quarters = [YEAR_END - timedelta(days=91 * n) for n in range(4)]
+        return [fact("annual", YEAR_END, whole, YEAR_END + timedelta(days=50), 364),
+                fact("quarterly", quarters[1], 5e7, YEAR_END + timedelta(days=days), 90, first=1e8),
+                *(fact("quarterly", end, 1e8, end + timedelta(days=20), 90) for end in (quarters[0], *quarters[2:]))]
+    con = fund_store._connect()
+    try:
+        fund_store._insert(con, "fundamental_fact", [*rows("1", 4e8, 80), *rows("3", 4e8, 20), *rows("6", 5e8, 80)])
+    finally:
+        con.close()
+    number_check.main()
+    anew = (YEAR_END - timedelta(days=91)).strftime("%-d %b %Y")
+    assert sorted(said(asked()["year"])) == WRONG["year"] + [
+        ("ZQCC net income", "$400M", "$350M"),      # the 10-K knew the new quarter
+        ("ZQEE net income", "$500M", f"$400M ($350M with {anew} as given anew)")]       # neither sum is the year
+
+
 def test_a_straddle_over_two_sessions_gives_the_range_of_one(world):
     options(front=date(2026, 12, 29), sessions=2)
     pages(points=50.0)

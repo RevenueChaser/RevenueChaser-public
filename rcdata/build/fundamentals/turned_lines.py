@@ -9,6 +9,7 @@ Castle's 10-Qs of 2020 give the tax it paid as one it got back. Nothing is decid
 from __future__ import annotations
 
 from collections import defaultdict
+from datetime import date, timedelta
 
 from ....core.providers import sec_edgar
 from .turned_eps import FUND
@@ -41,8 +42,9 @@ OPERATING = (EBIT, COSTS, EXPENSES)
 #: Computing's year 2025 has a loss of 45.9 m below 45.9 m before tax). A profit per share proves nothing against a
 #: loss: it can have lost its minus too (Oramed, November 2015).
 ENOUGH = {TAX: 1, EBIT: 1, CASH: 1, GROUP: 1, **dict.fromkeys(PRETAX, 2)}
+PARTS = "parts"     # the name of what ``_by_the_parts`` says: no tag
 SAME = 0.005
-DIGITS = 4      # of a figure that the lines of ``BESIDE`` decide: in round millions a small sum hits by chance
+DIGITS = 3      # of a figure that the lines of ``BESIDE`` decide: in round millions a small sum hits by chance
 EXACT = 0.0001  # a report's own subtraction (Alexander's expenses of 2012 are its operating income but for 0.2 %)
 SMALL = 0.01    # of the lines it is the difference of: rounding, or a line left out (Pfizer, June 2023: 4 of 24,403)
 NEAR = 0.2      # a profit line this close with the same sign speaks for the figure (BriaCell's minority owners: 1 %)
@@ -88,6 +90,20 @@ def _with_beside(line: str, said: dict[str, float]) -> list[tuple[str, float]]:
             found += ([said[before] + part - said[tag] for before in PRETAX if before in said] if line == TAX
                       else [said[tag] + said[TAX] - part])
     return [("", value) for value in found]
+
+
+def _by_the_parts(given: dict[tuple, set[float]], both: set[tuple]) -> dict[tuple, set[float]]:
+    """What the two spans that make up the span of a tax make of it, where the reports give it with both signs and each
+    of the two with one (#3400): Hexcel's nine months of 2021 are its half year and the third quarter, -3.5 and 5.1 m."""
+    taxes = {(start, end): next(iter(said)) for (tag, start, end), said in given.items() if tag == TAX and len(said) == 1}
+    found: dict[tuple, set[float]] = defaultdict(set)
+    for tag, start, end in both:
+        for (since, until), first in taxes.items() if tag == TAX else ():
+            if since == start and start < until < end:
+                after = (date.fromisoformat(until) + timedelta(days=1)).isoformat()
+                if (after, end) in taxes:
+                    found[tag, start, end].add(first + taxes[after, end])
+    return found
 
 
 def _digits(value: float) -> int:
@@ -137,6 +153,8 @@ def right_signs(facts: dict) -> dict:
                 said_of[line, start, end].update(_by_the_statement(line, sure) + _with_beside(line, sure))
                 if line in said and _small(line, said[line], sure):
                     small.add((line, start, end, said[line]))
+    for key, sums in _by_the_parts(given, both).items():
+        said_of[key].update((PARTS, value) for value in sums)
     wrong: dict[str, dict[tuple, bool]] = defaultdict(dict)     # tag -> figure -> whether no report has it right
     for (line, start, end), values in given.items():
         if line not in LINES:

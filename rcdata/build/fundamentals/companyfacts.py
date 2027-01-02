@@ -11,6 +11,9 @@ next day's run, while the filing is inside the last ``sec_index.LOOKBACK_DAYS`` 
 facts at all is read too, up to ``NEW_PER_RUN`` a run (a new name; the first fill is the backfill). Requests are
 through the shared SEC bucket (``common.SEC_INTERVAL_S`` apart if it falls back) and counted under ``sec``.
 
+A foreign company files its quarters on a 6-K, the form of its press releases too. One that carries tagged figures, by
+the stored filing list, makes its company due as a statement form does (#3435, ``_quarter_reports``).
+
 A report filed jointly with a subsidiary can be missing from the company's own answer and stand in the co-filer's
 (#2743). After the re-reads, a run looks there for each 10-Q and 10-K of the last ``co_filer.GAP_DAYS`` days that the
 company's filing list or the daily index shows and its facts do not hold; ``co_filer.py`` has the rule and the files.
@@ -31,9 +34,11 @@ refuses their type, so it can come back without a retype) and ``.../company.parq
 ``.../extract_version`` holding the ``sec_edgar.EXTRACT_VERSION`` they were typed under: a bump now retypes every
 company from its held raw at the next fetch, with no SEC request.
 
-A 20-F or 40-F the SEC's answer lacks is read from the report's own XBRL while a company is typed (#2174,
-``own_xbrl.py``); ``.../own_xbrl.json`` says which report, and a company with a new one is typed again with no request.
+A 20-F or 40-F the SEC's answer has no balance sheet of (#3473), and a 10-Q or 10-K that no co-filer's answer holds either (#3364), is read
+from the report's own XBRL while a company is typed (#2174, ``own_xbrl.py``); ``.../own_xbrl.json`` says which report, and a company with a new one is typed again with no request.
 The SEC is asked for such a company again every ``ABSENT_DAYS``: the daily index names a filing for a week only.
+A company the SEC has no answer of at all (404) is typed from its own 20-F or 40-F alone (#3473, MAKO): each row then
+carries the stamps of the report's file, the run's note names the company, and the SEC's answer takes over once it comes.
 
 Staging: ``stg_sec_facts``, ``stg_sec_company``.
 """
@@ -57,6 +62,7 @@ NAME = "sec/companyfacts"
 NEW_PER_RUN = 9000
 ABSENT_DAYS = 30
 STALE_DAYS = 120
+QUARTER_6K = ("6-K", "6-K/A")
 FILING_LISTS = "filing lists"        # the issue key of the stored filing lists, which belong to no one company
 STAGING = {"facts": "stg_sec_facts", "company": "stg_sec_company"}
 
@@ -84,23 +90,45 @@ def _untyped(cik: str) -> Path | None:
     under a missing, unreadable or other ``extract_version`` sidecar, or before a 20-F or 40-F on disk now (#2174)."""
     raws = _raws(cik)
     if not raws:
-        return None
+        return _untyped_alone(cik)
     folder = common.parquet_dir(NAME) / f"cik={cik}"
     part = folder / "company.parquet"
     # shortcut: mtime order, not the as-of in company.parquet; a restore that bumps mtimes only retypes (no request).
-    if not part.exists() or part.stat().st_mtime < max(raws[-1].stat().st_mtime, co_filer.newest_mtime(cik_dir(cik))):
+    if not part.exists() or part.stat().st_mtime < max(raws[-1].stat().st_mtime, co_filer.newest_mtime(cik_dir(cik)),
+                                                       own_xbrl.newest_mtime(cik)):
         return raws[-1]
+    return None if _typed_as_now(cik, folder) else raws[-1]
+
+
+def _typed_as_now(cik: str, folder: Path) -> bool:
+    """Whether the sidecars of ``folder`` name this code's version and the reports of ``cik`` on disk now."""
     try:
         version = int((folder / "extract_version").read_text(encoding="utf-8").strip())
     except (OSError, ValueError):
-        return raws[-1]
-    if version != sec_edgar.EXTRACT_VERSION:        # a newer one too: the code went back (#3141)
-        return raws[-1]
-    return raws[-1] if sorted(own_xbrl.reports(cik)) != own_xbrl.read_sidecar(folder).get("reports", []) else None
+        return False
+    # a newer version is another one too: the code went back (#3141)
+    return version == sec_edgar.EXTRACT_VERSION and (
+        sorted(own_xbrl.reports(cik)) == own_xbrl.read_sidecar(folder).get("reports", []))
+
+
+def _untyped_alone(cik: str) -> Path | None:
+    """The newest 404 mark of a company the SEC never had an answer of, where its own 20-F or 40-F is on disk and was not
+    typed yet (#3473: MAKO, NICM). The mark stands for an empty answer (:func:`_answer`)."""
+    marks = _marks(cik)
+    if not marks or not own_xbrl.reports(cik):
+        return None
+    folder = common.parquet_dir(NAME) / f"cik={cik}"
+    typed = folder / own_xbrl.SIDECAR           # no company.parquet where its report held nothing to read
+    if typed.exists() and typed.stat().st_mtime >= own_xbrl.newest_mtime(cik) and _typed_as_now(cik, folder):
+        return None
+    return marks[-1]
 
 
 def _ask_again(cik: str, as_of: date) -> bool:
-    """True when the SEC's answer lacked a report of ``cik`` and the SEC was last asked ``ABSENT_DAYS`` ago (#2174)."""
+    """True when the SEC's answer lacked a report of ``cik`` and the SEC was last asked ``ABSENT_DAYS`` ago (#2174).
+    Without an answer the company is a new one each time, which ``fetch`` asks as often."""
+    if not _raws(cik):
+        return False
     report = own_xbrl.read_sidecar(common.parquet_dir(NAME) / f"cik={cik}")
     if not report.get("merged") and not report.get("skipped"):
         return False
@@ -108,9 +136,41 @@ def _ask_again(cik: str, as_of: date) -> bool:
     return asked is None or as_of - asked >= timedelta(days=ABSENT_DAYS)
 
 
-def _absent_since(cik: str) -> date | None:
+def _quarter_reports(ctx: base.RunContext, companies: list[str], as_of: date) -> dict[str, set[str]]:
+    """``{cik: accessions}`` of the 6-Ks with tagged figures the newest own answer lacks (#3435). Each is asked for
+    until an answer read more than ``LOOKBACK_DAYS`` after its filing lacks it too: some the SEC never loads. An
+    unreadable filing list is noted, and stops neither the other companies nor the yearly reports."""
+    out, unread = {}, []
+    try:
+        listed = co_filer.listed(companies, as_of, QUARTER_6K)
+    except Exception as e:  # noqa: BLE001
+        ctx.notes.append(f"the stored filing lists cannot be read, no 6-K looked for: {type(e).__name__}: {e}")
+        return out
+    for cik, reports in listed.items():
+        read = _newest_read(cik)
+        late = {a for a, day in reports.items() if read and (read - day).days <= sec_index.LOOKBACK_DAYS}
+        if not late or CompanyFacts._recently_absent(cik, as_of):
+            continue
+        try:
+            tagged = {f["accession"] for f in filings.parse(cik, base.read_raw_json(filings._subs_raws(cik)[-1]))
+                      if f["xbrl"]}
+            if lacking := (late & tagged) - _own_held(cik):
+                out[cik] = lacking
+        except Exception:  # noqa: BLE001
+            unread.append(cik)
+    if unread:
+        ctx.notes.append(f"{len(unread)} companies not looked at for a 6-K, unreadable files: {', '.join(unread[:5])}")
+    return out
+
+
+def _marks(cik: str) -> list[Path]:
+    """The marks of the days the SEC had no answer of ``cik`` (a 404), oldest first."""
     folder = cik_dir(cik)
-    marks = sorted(folder.glob("*.absent.json")) if folder.is_dir() else []
+    return sorted(folder.glob("*.absent.json")) if folder.is_dir() else []
+
+
+def _absent_since(cik: str) -> date | None:
+    marks = _marks(cik)
     return date.fromisoformat(marks[-1].name.split(".", 1)[0]) if marks else None
 
 
@@ -126,9 +186,10 @@ def _held(cik: str) -> set[str]:
 
 
 def _held_by_facts(cik: str) -> set[str]:
-    """As :func:`_held`, read from the facts: a raw's own list from before 14 Dec 2026 names a filing held by its cover."""
+    """As :func:`_own_held`, read from the facts: a raw's own list from before 14 Dec 2026 names a filing held by its
+    cover, and any list a yearly report held by a note (:func:`_with_statements`)."""
     raws = _raws(cik)
-    return _accessions(base.read_raw_json(raws[-1])) if raws else set()
+    return _with_statements(base.read_raw_json(raws[-1])) if raws else set()
 
 
 # The taxonomies a statement's figures are tagged in. A filing counts as held only when one of them carries it: the
@@ -145,6 +206,33 @@ def _accessions(body: dict) -> set[str]:
             for units in ((concept or {}).get("units") or {}).values():
                 out.update(f["accn"] for f in units or [] if f.get("accn"))
     return out
+
+
+def _with_statements(body: dict) -> set[str]:
+    """``_accessions`` but for each 20-F and 40-F ``body`` has no balance sheet of: one tag of its notes is not the
+    report (DAVI's 20-F for 2025 stands there with the number of its segments alone, #3473)."""
+    branches = body.get("facts") or {}
+    held, yearly, sheet = set(), set(), set()
+    for taxonomy in STATEMENT_TAXONOMIES:
+        for tag, concept in (branches.get(taxonomy) or {}).items():
+            for units in ((concept or {}).get("units") or {}).values():
+                for f in units or []:
+                    if accn := f.get("accn"):
+                        held.add(accn)
+                        if str(f.get("form")).startswith((own_xbrl.FORM, own_xbrl.EXHIBIT_FORM)):
+                            yearly.add(accn)
+                        if tag in own_xbrl.SHEET:
+                            sheet.add(accn)
+    return held - (yearly - sheet)
+
+
+def _answer(cik: str, raw: Path) -> tuple[dict, dict]:
+    """``(body, meta)`` of a stored answer; of a 404 mark an empty body with the name from the filing list, and no stamps:
+    its rows take those of the reports they are read from."""
+    if raw.name.endswith(".json.gz"):
+        return co_filer.merged(raw.parent, base.read_raw_json(raw)), base.read_raw_json(common.meta_path(raw))
+    lists = filings._subs_raws(cik)
+    return {"cik": int(cik), "entityName": base.read_raw_json(lists[-1]).get("name") if lists else None, "facts": {}}, {}
 
 
 def read_company(ctx: base.RunContext, cik: str, as_of: date, wanted: set[str] = frozenset()) -> Path | None:
@@ -182,6 +270,11 @@ def sic(cik: str) -> str | None:
         return con.execute(f"SELECT max(sic) FROM read_parquet({base.sql_path(header)})").fetchone()[0]
     finally:
         con.close()
+
+
+def _stamp(meta: dict) -> dict:
+    return {"source_as_of": date.fromisoformat(meta["as_of"]), "fetched_at": float(meta["fetched_at"]),
+            "run_id": meta["run_id"]}
 
 
 class CompanyFacts:
@@ -226,6 +319,9 @@ class CompanyFacts:
         # The own answer alone: a report taken from a co-filer is asked for again until the company's answer holds it.
         due = {cik: accs - _own_held(cik) for cik, accs in wanted.items()}
         due = {cik: accs for cik, accs in due.items() if accs}
+        quarters = _quarter_reports(ctx, companies, as_of)
+        for cik, accs in quarters.items():
+            due.setdefault(cik, set()).update(accs)
         new = [c for c in companies if c not in due and not _raws(c) and not self._recently_absent(c, as_of)]
         out, pending = [], []
         for cik in sorted(due, key=int):
@@ -246,7 +342,7 @@ class CompanyFacts:
                 fetched = own_xbrl.read_instances(ctx, cik, lambda: _held_by_facts(cik), as_of)
             except base.CapReached:
                 raise
-            except base.SourceError:          # one 40-F's file must not keep the facts read above untyped
+            except Exception:  # noqa: BLE001 - one report's file must not keep the facts read above untyped
                 unread.append(cik)
                 in_a_row += 1
                 if in_a_row >= base.MISSING_RUN:       # the host refuses: ask for no other file in this run
@@ -264,10 +360,12 @@ class CompanyFacts:
         held = (p.name[4:] for p in sorted(common.parquet_dir(NAME).glob("cik=*")))
         untyped = [r for c in dict.fromkeys([*companies, *held]) if (r := _untyped(c)) and r not in out]
         out += untyped
-        ctx.notes.append(f"{len(due)} companies filed a statement, {min(len(new), NEW_PER_RUN)} new companies read"
+        ctx.notes.append(f"{len(due)} companies filed a statement"
+                         + (f" ({len(quarters)} on a 6-K)" if quarters else "")
+                         + f", {min(len(new), NEW_PER_RUN)} new companies read"
                          + (f", {len(new) - NEW_PER_RUN} new left for the next run" if len(new) > NEW_PER_RUN else "")
-                         + (f", {len(again)} asked again for a 20-F or 40-F the SEC lacks" if again else "")
-                         + (f", {instances} XBRL files of 40-Fs the SEC lacks fetched" if instances else "")
+                         + (f", {len(again)} asked again for a report the SEC lacks" if again else "")
+                         + (f", {instances} XBRL files of reports the SEC lacks fetched" if instances else "")
                          + (f", {len(unread)} not served (asked again): {', '.join(unread[:5])}" if unread else "")
                          + (f", {len(untyped)} read earlier typed now" if untyped else ""))
         if pending:
@@ -360,12 +458,12 @@ class CompanyFacts:
                 # already on disk only this way, as sec/filings does.
                 out.append(held[-1])
                 continue
-            if self._recently_absent(cik, end):
-                continue
-            raw = read_company(ctx, cik, end)
+            raw = None if self._recently_absent(cik, end) else read_company(ctx, cik, end)
             if raw is not None:
                 out.append(raw)
                 read += 1
+            elif raw := _untyped_alone(cik):
+                out.append(raw)
         ctx.notes.append(f"backfill: {read} companies read, {len(out) - read} retyped from raw")
         self.to_parquet_all(ctx, out)
 
@@ -399,7 +497,7 @@ class CompanyFacts:
         if rescaled:
             ctx.notes.append(f"{rescaled} share count(s) filed in the wrong unit put right")
         if own:
-            ctx.notes.append("20-F or 40-F the SEC lacks, read from the report itself: "
+            ctx.notes.append("reports the SEC lacks, read from the report itself: "
                              + "; ".join(f"{why} {len(c)} ({', '.join(c[:5])})" for why, c in sorted(own.items())))
         if failed:
             ctx.notes.append(f"{len(failed)} company(ies) not typed from their raw: " + ", ".join(failed[:5]))
@@ -410,16 +508,19 @@ class CompanyFacts:
                       own: dict[str, list[str]] | None = None) -> dict:
         """Write one company's Parquet files from ``raw``; ``facts.fact_rows``' counts. ``own``
         collects the companies with a report the SEC lacks, by what was done with it (``own_xbrl.merge``)."""
-        meta = base.read_raw_json(common.meta_path(raw))
-        body = co_filer.merged(raw.parent, base.read_raw_json(raw))
+        body, meta = _answer(cik, raw)
         # From the facts, not the raw's own list: one read before 14 Dec 2026 names a filing held by its cover facts.
-        report = own_xbrl.merge(body, cik, _accessions(body))
-        for why in (["merged"] if report["merged"] else []) + sorted(set(report["skipped"].values())):
+        report = own_xbrl.merge(body, cik, _with_statements(body))
+        folder = common.parquet_dir(NAME) / f"cik={cik}"
+        merged = "merged" if meta else "merged without any answer of the SEC"
+        for why in ([merged] if report["merged"] else []) + sorted(set(report["skipped"].values())):
             if own is not None:
                 own.setdefault(why, []).append(cik)
+        if not meta and not report["merged"] and not (folder / "company.parquet").exists():
+            CompanyFacts._note_typing(folder, report)       # nothing to serve; read again once a file or a rule changes
+            return {}
         rows, company, counts = facts.fact_rows(body, cik, fx, sic(cik))
-        own_read = {"source_as_of": date.fromisoformat(meta["as_of"]), "fetched_at": float(meta["fetched_at"]),
-                    "run_id": meta["run_id"]}
+        own_read = _stamp(meta or base.read_raw_json(raw))
         # A row of a report read from a co-filer's facts (#2743) carries that read's stamps, any other row its own. Once
         # the own answer holds the report, all its rows carry the own read's stamps: that read is the later one, because
         # a report is looked for under a co-filer only while the newest own answer lacks it. As for every other row of a
@@ -427,9 +528,13 @@ class CompanyFacts:
         # is the point-in-time key.
         held = set(meta.get("accessions") or [])
         read = {a: s for a, s in co_filer.stamps(raw.parent).items() if a not in held}
+        # Without an answer (#3473) a row carries the stamps of its report's own file: none says the SEC answered that day.
+        if not meta and report["merged"]:
+            files = own_xbrl.reports(cik)
+            read = {a: _stamp(base.read_raw_json(common.meta_path(files[a]))) for a in report["merged"]}
+            own_read = max(read.values(), key=lambda s: (s["source_as_of"], s["fetched_at"]))
         fixed = {"preliminary": False, "source": facts.SOURCE}
         last = max([own_read, *read.values()], key=lambda s: (s["source_as_of"], s["fetched_at"]))
-        folder = common.parquet_dir(NAME) / f"cik={cik}"
         old = folder / "part-1.parquet"
         con = base.scratch_con()
         try:
@@ -445,11 +550,16 @@ class CompanyFacts:
             written.append(base.write_parquet(con, "SELECT * FROM company", folder / "company.parquet"))
         finally:
             con.close()
-        if not base.raw_only():
-            (folder / own_xbrl.SIDECAR).write_text(json.dumps(report), encoding="utf-8")
-            (folder / "extract_version").write_text(str(sec_edgar.EXTRACT_VERSION), encoding="utf-8")
+        CompanyFacts._note_typing(folder, report)
         out.extend(written)
         return counts
+
+    @staticmethod
+    def _note_typing(folder: Path, report: dict) -> None:
+        if not base.raw_only():
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / own_xbrl.SIDECAR).write_text(json.dumps(report), encoding="utf-8")
+            (folder / "extract_version").write_text(str(sec_edgar.EXTRACT_VERSION), encoding="utf-8")
 
     def build(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict[str, int]:
         folder = common.parquet_dir(NAME)

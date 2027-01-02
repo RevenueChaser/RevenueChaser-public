@@ -44,7 +44,8 @@ def test_an_8ks_year_stands_where_no_annual_report_has_one():
 
 def test_the_partners_year_does_not_stand_beside_a_small_correction_of_the_nine_months():
     corrected = _f(NINE_MONTHS, 470.0, "2026-11-04", fp="Q3")
-    assert _served(Revenues=[*QUARTERS, NINE, YEAR_10K, _f(YEAR, 24.0, "2026-03-25", "8-K", "FY"), corrected])[3] > 100
+    for partner in (_f(YEAR, 24.0, "2026-03-25", "8-K", "FY"), YEAR_8K):
+        assert _served(Revenues=[*QUARTERS, NINE, YEAR_10K, partner, corrected])[3] == 132.676
 
 
 @pytest.mark.parametrize("again", [[], ["2017-03-10"]])

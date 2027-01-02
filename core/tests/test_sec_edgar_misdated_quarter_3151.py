@@ -48,6 +48,13 @@ def test_a_figure_that_is_only_near_another_quarters_is_no_proof(later, told):
     assert _served(Revenues=rows + _later((ENDS[2], later)))[THIRD] == later
 
 
+def test_half_of_a_round_figure_is_no_rounding_3362():
+    """2.4 m is no rounded 2.0 m, though the old 2.6 m is further from it. 2.05 m is."""
+    for told, served in ((2.4, 2.0), (2.05, 2.6)):
+        rows = _ten_qs((6.3, 8.4, 2.6)) + [_f(Q1_26, told, "2026-05-04")]
+        assert _served(Revenues=rows + _later((ENDS[2], 2.0)))[THIRD] == served, told
+
+
 def test_what_two_cumulative_figures_leave_for_that_reports_quarter_is_not_the_old_quarters():
     """Forestar's 10-Q of March 2026 dates its own 1.9 m to December: 5.0 m for the half year less the 3.1 m of before."""
     rows = _ten_qs((3.1,)) + [_f(("2025-01-01", "2025-06-30"), 5.0, "2025-08-05", fp="Q2"), _f(ENDS[0], 1.9, "2025-08-05", fp="Q2")]

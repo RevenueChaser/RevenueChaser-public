@@ -30,7 +30,8 @@ today. What this layer adds:
   reads the balances a filer may tag instead (``FALLBACK_*``, ``_debt_lines``): a whole or noncurrent line of its
   own ladder, plus a current and a short-term line. The second pass never runs for a company the first one answers.
   **A total that its own sheet contradicts is not served** (#2658, ``_not_a_part``). **Nor is a quarter's fallback
-  total that its yearly balance sheet contradicts** (#2857, ``_year_end_debt``). Measured on the real-data check of 2026-10-28 (PR 249): the earlier
+  total that its yearly balance sheet contradicts** (#2857, ``_year_end_debt``). **Debts of several kinds are added
+  only where the filer's own balance sheet proves that they stand beside each other** (#3471, ``_kinds_apart``). Measured on the real-data check of 2026-10-28 (PR 249): the earlier
   three-term sum served HEI 3.4 million instead of 2.17 billion (its long-term line is
   ``LongTermDebtAndCapitalLeaseObligations``), no total for ORCL (``LongTermNotesPayable`` + ``DebtCurrent``), AAPL
   without its 7.98 billion of commercial paper, and JPM its 72 billion of short-term borrowings alone (its 461
@@ -65,7 +66,9 @@ today. What this layer adds:
   years it falls due adds up to it (#3328).
 - **A year's debt that fell further than the filer can have paid down is unknown** (#3318, ``_paid_down``): the line is
   then one part of the debt.
+- **A debt of 0 beside liabilities subject to compromise is unknown** (#3324, ``IN_COURT``).
 - **A share count filed in thousands or millions is put right** (#3000, ``_share_units``), and is then ``derived``.
+- **A credit line that never moves while no interest is paid is its size, no debt** (#3491, ``_drop_unused_line``).
 - **A figure in a wrong unit gives way** where another report proves it (#3092, ``wrong_unit.py``); put right, it is
   ``derived`` too.
 - **A loss per share filed without its minus gets it back** where the report's own net income and shares prove it
@@ -124,8 +127,18 @@ FALLBACK_DEBT_LINES = (FALLBACK_WHOLE_DEBT + FALLBACK_LONG_TERM_DEBT + FALLBACK_
 COMBINED_DEBT = "debt_combined_total"
 PROOF_LINES = ("notes_and_loans_payable", "unsecured_debt", "debt_current")
 PART_OF_DEBT = 1.1
+WHOLE_DEBT_TIMES = 1.5        # #3371: a whole debt this far above the total is not its face value (``_with_the_large_line``)
+CURRENT_LINES = {"debt_current", "lt_debt_current", "convertible_debt_current"}
+MATURITIES = tuple("LongTermDebtMaturitiesRepaymentsOfPrincipal" + t for t in (
+    "InNextTwelveMonths", "InYearTwo", "InYearThree", "InYearFour", "InYearFive", "AfterYearFive"))
+DEBT_DISCOUNTS = ("DebtInstrumentUnamortizedDiscount", "DebtInstrumentUnamortizedDiscountPremiumNet",
+                  "DebtInstrumentUnamortizedDiscountPremiumAndDebtIssuanceCostsNet", "UnamortizedDebtIssuanceExpense",
+                  "DebtInstrumentUnamortizedDiscountNoncurrent", "DebtIssuanceCostsNet", "DeferredFinanceCostsNet")
 # #2857: a quarter's fallback total beside the last yearly balance sheet that names its debt in full (``_year_end_debt``).
 YEAR_DEBT_DAYS, YEAR_DEBT_TIMES = 400, 2
+# #3479: how near the payments must come to a quarter's fall, and the words of a tag that says what was borrowed.
+PAID_BACK, NEW_DEBT = 0.05, ("Debt", "Notes", "Borrow", "Credit", "Loan", "CommercialPaper")
+NO_NEW_DEBT = ("Securities", "Receivable", "SaleOf", "Collection")
 # #3318: the tags of debt that became shares: it left the balance sheet without a repayment.
 CONVERTED_DEBT = ("DebtConversionConvertedInstrumentAmount1", "DebtConversionOriginalDebtAmount1",
                   "StockIssuedDuringPeriodValueConversionOfConvertibleSecurities")
@@ -133,6 +146,46 @@ CONVERTED_DEBT = ("DebtConversionConvertedInstrumentAmount1", "DebtConversionOri
 # name (``_with_parts_left_out``).
 IFRS_DEBT_PARTS = ("CurrentPortionOfLongtermBorrowings", "NoncurrentPortionOfNoncurrentBondsIssued",
                    "CurrentBondsIssuedAndCurrentPortionOfNoncurrentBondsIssued")
+# #3371: what a bank owes besides its deposits: the lines that are borrowed money, and those that are not
+# (``_bank_borrowings``). Tags of one amount may stand side by side: only a sum that closes the balance sheet counts.
+BANK_BORROWINGS = (
+    "LongTermDebt", "LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations", "DebtAndCapitalLeaseObligations",
+    "DebtLongtermAndShorttermCombinedAmount", "OtherLongTermDebt", "OtherBorrowings", "ShortTermBorrowings",
+    "OtherShortTermBorrowings", COMMERCIAL_PAPER, "FederalFundsPurchased", "SecuritiesSoldUnderAgreementsToRepurchase",
+    "FederalFundsPurchasedAndSecuritiesSoldUnderAgreementsToRepurchase", "AdvancesFromFederalHomeLoanBanks",
+    "FederalHomeLoanBankAdvancesLongTerm", "SubordinatedDebt", "SubordinatedLongTermDebt", "JuniorSubordinatedNotes",
+    "JuniorSubordinatedDebentureOwedToUnconsolidatedSubsidiaryTrust", "SeniorNotes", "NotesPayable", "SecuredDebt",
+    "UnsecuredDebt", "LineOfCredit")
+BANK_OTHER = ("OtherLiabilities", "AccruedLiabilitiesAndOtherLiabilities", "InterestPayableAndOtherLiabilities",
+              "AccountsPayableAndAccruedLiabilitiesCurrentAndNoncurrent", "InterestPayableCurrentAndNoncurrent",
+              "OperatingLeaseLiability", "FinanceLeaseLiability")
+# #3471: borrowed money due beyond the year, each kind with the tags of its part due within it, and the other lines that
+# stand between the current liabilities and all liabilities (``_kinds_apart``).
+LATER_MAIN = ("LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations", "LongTermNotesPayable", "LongTermDebt")
+OTHER_DEBT = "OtherLongTermDebtNoncurrent"
+LATER_NOTES = {"LongTermNotesPayable": ("NotesPayableCurrent",)}       # the current part of a main tag that has its own
+LATER_DEBT = {"ConvertibleDebtNoncurrent": ("ConvertibleDebtCurrent", "ConvertibleNotesPayableCurrent"),
+              "ConvertibleLongTermNotesPayable": ("ConvertibleNotesPayableCurrent", "ConvertibleDebtCurrent"),
+              "SeniorLongTermNotes": ("SeniorNotesCurrent",), "SecuredLongTermDebt": ("SecuredDebtCurrent",),
+              "UnsecuredLongTermDebt": ("UnsecuredDebtCurrent",), "LongTermLoansPayable": ("LoansPayableCurrent",),
+              "LongTermLoansFromBank": ("LoansPayableToBankCurrent",), "LongTermLineOfCredit": ("LinesOfCreditCurrent",),
+              OTHER_DEBT: ("OtherLongTermDebtCurrent",),
+              "SubordinatedLongTermDebt": ("SubordinatedDebtCurrent",),
+              "LongTermNotesAndLoans": ("NotesAndLoansPayableCurrent",)}
+LATER_OTHER = (
+    "OtherLiabilitiesNoncurrent", "OperatingLeaseLiabilityNoncurrent", "FinanceLeaseLiabilityNoncurrent",
+    "CapitalLeaseObligationsNoncurrent", "DeferredIncomeTaxLiabilitiesNet", "DeferredTaxLiabilitiesNoncurrent",
+    "DeferredIncomeTaxesAndOtherTaxLiabilitiesNoncurrent", "AccruedIncomeTaxesNoncurrent",
+    "LiabilityForUncertainTaxPositionsNoncurrent", "PensionAndOtherPostretirementDefinedBenefitPlansLiabilitiesNoncurrent",
+    "DefinedBenefitPensionPlanLiabilitiesNoncurrent", "OtherPostretirementDefinedBenefitPlanLiabilitiesNoncurrent",
+    "DeferredCompensationLiabilityClassifiedNoncurrent", "ContractWithCustomerLiabilityNoncurrent",
+    "DeferredRevenueNoncurrent", "DeferredRentCreditNoncurrent", "DeferredCreditsAndOtherLiabilitiesNoncurrent",
+    "OtherDeferredCreditsNoncurrent", "DerivativeLiabilitiesNoncurrent", "AssetRetirementObligationsNoncurrent",
+    "AccruedEnvironmentalLossContingenciesNoncurrent", "OtherAccruedLiabilitiesNoncurrent",
+    "AccountsPayableAndAccruedLiabilitiesNoncurrent", "BusinessCombinationContingentConsiderationLiabilityNoncurrent",
+    "RestructuringReserveNoncurrent", "ProductWarrantyAccrualNoncurrent", "SelfInsuranceReserveNoncurrent",
+    "RegulatoryLiabilityNoncurrent", "LiabilitiesOfDisposalGroupIncludingDiscontinuedOperationNoncurrent",
+    "DueToRelatedPartiesNoncurrent", "NotesPayableRelatedPartiesNoncurrent")
 # #2902: the tags whose older-day balance is checked for a wrong date (``_drop_misdated_debt``).
 DEBT_TAGS = tuple(sorted({c for f in DEBT_LINES + FALLBACK_DEBT_LINES + PROOF_LINES + (COMBINED_DEBT,)
                           for c in sec_edgar.CONCEPTS[f][0]} | {COMMERCIAL_PAPER, WHOLE_LONG_TERM_DEBT}
@@ -224,6 +277,8 @@ WRONG_TAGS = {
 # it has. Its report before that 10-K has 80,000 for nine months of the same year. Zedge's reports of 2026 do the same.
 # shortcut: a list by hand; a rule on "the interest paid equals the taxes paid" misses AvePoint, which files no taxes.
 TAXES_AS_INTEREST = {1777921: ("2022-05-16", "0001437749-21-026771"), 1667313: ("2026-03-16", None)}
+# #3491: the balance days on which a credit line has to stand at one amount to be its size, and the interest that denies it.
+UNUSED_DAYS, INTEREST_LINES = 3, ("interest_paid", "interest_expense", "interest_expense_borrowings", "interest_expense_other")
 DUE = "LongTermDebtMaturitiesRepaymentsOfPrincipal"     # #3328: the tags of the years a debt falls due start with it
 # How far a debt at its face value may stand above all the filer owes, whose own figure is less the discount. Counted on
 # the SEC's frames of 2013 to 2026: 110 sheets have a ``LongTermDebt`` above the bound that their table of due years
@@ -234,6 +289,9 @@ DUE = "LongTermDebtMaturitiesRepaymentsOfPrincipal"     # #3328: the tags of the
 FACE_VALUE = 1.01
 # #3187: the equity that, taken from the assets, leaves what the filer owes (``_most_owed``).
 EQUITY_TAGS = ("StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest")
+# #3324: what a filer under Chapter 11 owes, its notes among it. A total debt of 0 beside it is not served: Wolfspeed's
+# 7.3 bn of September 2025. A total above 0 stays: whether these notes are in it, no tag says.
+IN_COURT = "LiabilitiesSubjectToCompromise"
 # How close a sum must be to the filer's own figure to be proven by it.
 CLOSES = 0.001
 # How far below the financing liabilities all of an IFRS filer's loan lines may stay, and how far below two of the three
@@ -748,6 +806,24 @@ def _drop_taxes_as_interest(facts: dict, cik: str) -> dict:
     return {**facts, "facts": {**facts["facts"], "us-gaap": gaap}}
 
 
+def _drop_unused_line(facts: dict) -> dict:
+    """``facts`` without a ``LineOfCredit`` that is the size of the line and no debt (#3491): one amount on
+    ``UNUSED_DAYS`` balance days or more and no other, and since the first of them the filer says it paid no interest and
+    names none. Taylor Devices files its demand line of 10 m so, in every 10-K since 2023, and drew nothing."""
+    gaap = (facts.get("facts") or {}).get("us-gaap") or {}
+
+    def usd(tag: str) -> list[dict]:
+        return [f for f in ((gaap.get(tag) or {}).get("units") or {}).get("USD") or [] if f.get("val") is not None and f.get("end")]
+    line = usd("LineOfCredit")
+    if len({f["end"] for f in line}) < UNUSED_DAYS or len({f["val"] for f in line}) != 1 or not line[0]["val"]:
+        return facts
+    since = min(f["end"] for f in line)
+    paid = [f["val"] for field in INTEREST_LINES for tag in sec_edgar.CONCEPTS[field][0] for f in usd(tag) if f["end"] >= since]
+    if 0 not in paid or any(paid):
+        return facts
+    return {**facts, "facts": {**facts["facts"], "us-gaap": {t: b for t, b in gaap.items() if t != "LineOfCredit"}}}
+
+
 def _drop_wrong_tags(facts: dict) -> dict:
     """``facts`` without the figures of ``WRONG_TAGS``: an earlier report then serves its year again, and a year
     only the wrong tag gives stays unknown."""
@@ -856,7 +932,8 @@ def _whole_revenue(facts: dict, served: str = "Revenues", other: str = CONTRACT_
     is the revenue. A figure larger than the revenue gives way on the same proof (#3213): Hasbro's ``Revenues`` of 2025
     counts sales between its segments, 5,365.9 m for 4,701.3 m, and Molson Coors puts its sales with the excise tax
     under the tag that says without it. One filing only: Essential Utilities' 8-K holds the figures of the company it merges with, a sum of
-    another filer.
+    another filer. So an 8-K proves nothing against a ``Revenues`` that the lines of the filer's own statement add up to,
+    also where it has both tags (#3363; no company yet).
 
     The same with the tags of before 2018 (#3392): Hasbro's ``Revenues`` of 2015 are the sales of one segment, 1,971.9 m
     beside ``SalesRevenueNet`` of 4,447.5 m, and Crown Holdings' those between its segments. A gross profit above
@@ -867,11 +944,14 @@ def _whole_revenue(facts: dict, served: str = "Revenues", other: str = CONTRACT_
         return facts
     filed: dict[tuple, dict[str, float]] = {}      # (accn, start, end) -> {tag: value}
     day_of: dict[str | None, str] = {}
+    statements = set()
     for tag in {served, other, *(t for profit, costs in REVENUE_SUMS for t in (profit, *costs))}:
         for f in ((gaap.get(tag) or {}).get("units") or {}).get("USD") or []:
             if f.get("start") and f.get("val") is not None:
                 filed.setdefault((f.get("accn"), f["start"], f.get("end")), {})[tag] = float(f["val"])
                 day_of[f.get("accn")] = f.get("filed") or ""
+                if f.get("form") in STATEMENT_FORMS:
+                    statements.add(f.get("accn"))
     unproven: dict[tuple, float] = {}      # (start, end, the side line) -> the other, where no line of the filing says which
     own: dict[tuple, float] = {}      # (accn, start, end) -> the revenue its own report proves (#3170: DSS, Flowserve)
     for (accn, start, end), lines in sorted(filed.items(), key=lambda item: (day_of[item[0][0]], str(item[0]))):
@@ -901,6 +981,12 @@ def _whole_revenue(facts: dict, served: str = "Revenues", other: str = CONTRACT_
     undone = {key[0] for key, whole in own.items() if (side_line := filed[key][served]) > whole and any(
         span == key[1:] and day > day_of[key[0]] and abs(val - side_line) < abs(val - whole) for span, day, val in both)}
     own = {key: whole for key, whole in own.items() if key[0] not in undone}
+    added_up = {(start, end, lines[served]) for (accn, start, end), lines in filed.items()
+                if accn in statements and lines.get(served) and any(
+                    profit in lines and cost in lines and _closes(lines[profit] + lines[cost], lines[served])
+                    for profit, costs in REVENUE_SUMS for cost in costs)}
+    own = {key: whole for key, whole in own.items()
+           if key[0] in statements or (*key[1:], filed[key][served]) not in added_up}
     # (start, end, the side line) -> the revenue; the newest proof wins
     whole_of = {(start, end, filed[accn, start, end][served]): whole for (accn, start, end), whole in own.items()}
     if not whole_of:
@@ -1235,9 +1321,53 @@ def _paid_down(last: dict, now: dict, owed: dict[str, float], facts: dict | None
             or (before in owed and after in owed and owed[before] - owed[after] >= fall))
 
 
+def _borrowed(facts: dict, since: date, until: date) -> float:
+    """The debt the reports say came in between two balance days, added up as ``_debt_gone`` is; a line that nets the two
+    (``ProceedsFromRepaymentsOf...``) counts with its sign, on the longest span: the quarter alone is a part of it."""
+    came: dict[str, float] = {}
+    net: dict[str, tuple[date, float]] = {}
+    for tag, body in ((facts.get("facts") or {}).get("us-gaap") or {}).items():
+        if tag.startswith("ProceedsFrom") and any(w in tag for w in NEW_DEBT) and not any(w in tag for w in NO_NEW_DEBT):
+            for f in (body.get("units") or {}).get("USD") or []:
+                start = _day(f.get("start"))
+                if start and start >= since and _day(f.get("end")) == until and f.get("val") is not None:
+                    if not tag.startswith("ProceedsFromRepaymentsOf"):
+                        came[tag] = max(abs(f["val"]), came.get(tag, 0))
+                    elif start <= net.get(tag, (start,))[0]:
+                        net[tag] = start, f["val"]
+    return sum(came.values()) + sum(val for _, val in net.values())
+
+
+def _paid_back(last: dict, now: dict, owed: dict[str, float], facts: dict | None) -> bool:
+    """Whether a quarter's fall from the yearly ``last`` is what the cash flow statement says was paid back, less what
+    was borrowed anew, within ``PAID_BACK`` (#3479): XPEL's credit line went from 26 m to 13 m by June 2023. Narrower than
+    ``_paid_down``, which only leaves room: of the 97 quarters with that room 46 were a part of the debt. No proof where
+    what the filer owes in all rose by that debt or more (American Homes 4 Rent 2014: the line fell, a loan of 993 m came)."""
+    if facts is None:
+        return False
+    fall, before, after = last["value"] - now["value"], owed.get(str(last["period_end"])), owed.get(str(now["period_end"]))
+    span = facts, last["period_end"], now["period_end"]
+    return (abs(_debt_gone(*span) - _borrowed(*span) - fall) <= PAID_BACK * fall
+            and bool(before and after) and after - before < last["value"])
+
+
+def _one_sheet_one_debt(debt: list[dict]) -> None:
+    """Gives a year and the quarter that ends it one total debt where the balance sheet proved one of them (``_all_kinds``,
+    #3471): the two are read from different reports, and only one may name every kind (Applied Optoelectronics 2024: 161.2 m
+    and 26.7 m). The year's counts where both are proven; a total that is not stays where it is the larger."""
+    quarters = {r["period_end"]: r for r in debt if r["period_type"] == QUARTERLY and not r["withheld"]}
+    for year in debt:
+        quarter = quarters.get(year["period_end"]) if year["period_type"] == ANNUAL and not year["withheld"] else None
+        if quarter and (year["proven"] or quarter["proven"]):
+            right, other = (year, quarter) if year["proven"] else (quarter, year)
+            if other["proven"] or right["value"] > other["value"]:
+                other.update({k: v for k, v in right.items() if k not in ("period_type", "fiscal_year")},
+                             fallback=year["fallback"] and quarter["fallback"])
+
+
 def _year_end_debt(rows: list[dict], owed: dict[str, float], facts: dict | None) -> list[dict]:
     """``rows`` with the quarters' total debt held against the yearly balance sheet (#2857). A yearly total counts only
-    when the debt lines of #239 gave it, never a fallback one.
+    when the debt lines of #239 gave it, never a fallback one. Before that ``_one_sheet_one_debt``.
 
     **The same day** is the same balance sheet, so a quarter with no total of its own takes the year's (ORCL 31 May 2026:
     129.5 bn, where the quarter's facts gave none), and so does one with a smaller fallback total. A larger one stays,
@@ -1249,6 +1379,7 @@ def _year_end_debt(rows: list[dict], owed: dict[str, float], facts: dict | None)
 
     **Any other quarter** loses a fallback total when the newest yearly total of the last ``YEAR_DEBT_DAYS`` is at least
     ``YEAR_DEBT_TIMES`` as large: one note issue is then read as the whole (ORCL 30 Nov 2026: senior notes of 9.95 bn).
+    It stays where the payments of those months are the fall (``_paid_back``, #3479).
     Judged by the next balance of the #239 lines, on 6,435 filers, 25 Dec 2026: 374 such totals were too low, 45 right (a
     real paydown) and 4 too high. From 1.5 to 2 times it was 140 against 59, so that band stays.
 
@@ -1256,12 +1387,13 @@ def _year_end_debt(rows: list[dict], owed: dict[str, float], facts: dict | None)
     (``_paid_down``, #3318): InterGroup's year to June 2026 names only a mortgage of 1.8 m that was repaid in 2025; the
     193.2 m it owes stand under tags of its own. Counted on 5,885 filers, 29 Dec 2026: 21 years. Without that proof it was
     71, real paydowns among them (LightPath 2026). Where last year's own total is ``withheld``, a quarterly sheet of that
-    day judges instead (CISO 2021: 6.3 m, not 14.6 m). A filer not in USD or not us-gaap is not judged.
+    day judges instead, a quarter too (CISO 2021: 6.3 m, not 14.6 m; #3376). A filer not in USD or not us-gaap is not judged.
 
     **A yearly total above all the filer owes** (``withheld``, #3187) is not served, and judges the quarters all the same:
     else a small part of a real debt would take its place (InterGroup 30 June 2024: 2.4 m of 226 m at face value). A
     quarter's total above all it owes (Hyperion DeFi 2021: 14.7 m) takes a smaller year of the same day with it."""
     debt = [r for r in rows if r["field"] == "total_debt"]
+    _one_sheet_one_debt(debt)
     years = sorted((r for r in debt if r["period_type"] == ANNUAL and not r["fallback"]), key=lambda r: r["period_end"])
     by_day = {r["period_end"]: r for r in years}
     quarters = {r["period_end"] for r in rows if r["period_type"] == QUARTERLY and r["field"] == "total_assets"}
@@ -1282,11 +1414,11 @@ def _year_end_debt(rows: list[dict], owed: dict[str, float], facts: dict | None)
             if not yearly and same is not None and same["value"] > r["value"] and r["period_end"] in quarters:
                 continue
             last = next((y for y in reversed(years) if y["period_end"] < r["period_end"]), None)
-            if yearly and last is not None and last["withheld"]:
+            if last is not None and last["withheld"]:
                 last = named.get(last["period_end"], last)
             if (same is None and last is not None and (r["period_end"] - last["period_end"]).days <= YEAR_DEBT_DAYS
                     and last["value"] >= YEAR_DEBT_TIMES * r["value"]
-                    and not (yearly and _paid_down(last, r, owed, facts))):
+                    and not (_paid_down if yearly else _paid_back)(last, r, owed, facts)):
                 continue
         if r["field"] != "total_debt" or r["period_type"] != QUARTERLY:
             out.append(r)
@@ -1296,8 +1428,8 @@ def _year_end_debt(rows: list[dict], owed: dict[str, float], facts: dict | None)
     out += [{**by_day[day], "period_type": QUARTERLY, "fiscal_year": None} for day in sorted(quarters & set(by_day) - answered)
             if not whole.get(day, by_day[day])["withheld"]]
     for r in out:
-        r.pop("fallback", None)
-        r.pop("withheld", None)
+        for key in ("fallback", "withheld", "proven"):
+            r.pop(key, None)
     return out
 
 
@@ -1331,7 +1463,8 @@ class _Index:
     balance sheet can all end on one day, so a lookup asks for its own span first (the Opus review's N5). Per
     ``(concept, start, end, unit)`` also the oldest ``(filed, accn, value)``: the first-reported value (#277 A2).
     ``basis``: ``(accn, end, value)`` to the ``basis`` ``_in_usd`` gave the fact (#2840). ``owed``: ``_most_owed``.
-    ``da_in_reports``: what each annual report gave a D&A line (``DA_LINES``) on a span, in USD (#3344). ``due``: ``_falling_due``."""
+    ``da_in_reports``: what each annual report gave a D&A line (``DA_LINES``) on a span, in USD (#3344). ``due``: ``_falling_due``.
+    ``sheets``: the days with a balance sheet that parts the current liabilities (``_kinds_apart``)."""
 
     def __init__(self, facts: dict):
         self.form: dict[str, str] = {}
@@ -1344,6 +1477,7 @@ class _Index:
         da_tags = {c for line in DA_LINES for c in line}
         self.owed = _most_owed(facts)
         self.due = _falling_due(facts)
+        self.sheets: set[str] = set()
         computed = facts.get("computed_quarters") or ()      # #3120: no filing gave these, so none is a first report
         for taxonomy in (facts.get("facts") or {}).values():
             for concept, body in (taxonomy or {}).items():
@@ -1354,6 +1488,8 @@ class _Index:
                             self.form.setdefault(accn, f["form"])
                         if not (accn and filed and end):
                             continue
+                        if concept == "LiabilitiesCurrent":
+                            self.sheets.add(end)
                         if (filed, accn) > self.at_end.get((concept, end), ("", "")):
                             self.at_end[(concept, end)] = (filed, accn)
                         if f.get("basis"):
@@ -1458,7 +1594,8 @@ def _rows_of(facts: dict, rec: dict, period_type: str, index: _Index, counts: di
     # A total that is too large is not served, but ``_year_end_debt`` still holds the others against it.
     fits = _within_liabilities(found, index)
     terms = fits or found
-    if terms:
+    court = _tagged(index, IN_COURT, balance_end)
+    if terms and not (court and court["value"] > 0 and not any(r["value"] for r in terms)):
         newest = max(terms, key=lambda r: (r["filed"], r["accn"]))
         out["total_debt"] = {"field": "total_debt", "period_type": period_type, "fiscal_year": fiscal_year,
                              "period_start": None, "period_end": max(r["period_end"] for r in terms),
@@ -1466,6 +1603,7 @@ def _rows_of(facts: dict, rec: dict, period_type: str, index: _Index, counts: di
                              "filed": newest["filed"], "form": newest["form"], "derived": True,
                              # Taken off again by ``_year_end_debt``, which needs to know which pass answered.
                              "fallback": any(r["field"] in FALLBACK_DEBT_LINES for r in terms),
+                             "proven": any(r.get("proven") for r in terms),
                              "withheld": not fits}
     return list(out.values())
 
@@ -1805,15 +1943,151 @@ def _debt_lines(out: dict[str, dict], index: _Index, balance_end: str | None, if
     carry no total, and 104 of them carry one of these balances. The rule that a current line alone is not the
     whole is **kept** in both passes, so a year whose only fallback line is a current one still has no total.
     """
+    if not ifrs and (bank := _bank_borrowings(index, balance_end)):
+        return bank
     first = _lines_on_one_sheet(out, index, balance_end, DEBT_LINES, fallback=False, ifrs=ifrs)
+    kinds = [] if ifrs else _kinds_apart(index, balance_end)
     if first:
+        if not ifrs:
+            large, several = _with_the_large_line(first, out, index), _all_kinds(first, kinds, out, index, balance_end)
+            first = several if several and sum(r["value"] for r in several) > sum(r["value"] for r in large) else large
         first = _not_a_part(first, out, index)
         return _with_parts_left_out(first, index) if ifrs else _without_overlap(first, out)
     second = _lines_on_one_sheet(out, index, balance_end, DEBT_LINES + FALLBACK_DEBT_LINES, fallback=True,
                                  ifrs=ifrs)
     # A second-pass total of 0 would say "debt-free", which these tags cannot support: no line of the first pass
     # was tagged, so a zero here is the absence of a reading, not a filer's own zero. The total stays unknown.
+    second = _all_kinds(second, kinds, out, index, balance_end) or second
     return _not_a_part(second, out, index) if sum(r["value"] for r in second) > 0 else []
+
+
+def _bank_borrowings(index: _Index, end: str | None) -> list[dict]:
+    """The borrowings of a bank on ``end``, all but its deposits, when its own balance sheet proves them (#3371).
+
+    A bank has no line for its whole debt: overnight funds, advances, notes and subordinated debt stand beside each
+    other, some of them twice (a detail and its sum). So a sum of ``BANK_BORROWINGS`` counts only where it is, to the
+    thousand, all liabilities less the deposits less lines of ``BANK_OTHER``, and no other sum is. Else nothing: the
+    rules for every other filer answer, as before. That deposits are left out and overnight money is not is our choice."""
+    def lines(tags) -> dict[float, dict]:
+        """One line per amount, in thousands."""
+        found = [row for tag in tags if (row := _tagged(index, tag, end)) and row["value"] > 0]
+        return {round(row["value"] / 1e3): row for row in reversed(found)}
+
+    deposits, owed = _tagged(index, "Deposits", end), _tagged(index, "Liabilities", end)
+    if not (deposits and owed and 0 < deposits["value"] < owed["value"]):
+        return []
+    rest, borrowed, other = round((owed["value"] - deposits["value"]) / 1e3), lines(BANK_BORROWINGS), lines(BANK_OTHER)
+    others = {sum(some) for n in range(1, len(other) + 1) for some in itertools.combinations(other, n)}
+    proven = {sum(some): some for n in range(len(borrowed), 0, -1) for some in itertools.combinations(borrowed, n)
+              if rest - sum(some) in others}
+    return [borrowed[amount] for amount in next(iter(proven.values()))] if len(proven) == 1 else []
+
+
+def _later_debt(index: _Index, end: str) -> dict[float, dict]:
+    """The lines of borrowed money due beyond the year on ``end``, one per amount; of the main tags the first alone, they
+    hold each other (Cummins, June 2014). ``OTHER_DEBT`` counts only beside a line of other liabilities and no main
+    tag: Ethan Allen, Balchem and Wabtec file those liabilities under it."""
+    main = next((tag for tag in LATER_MAIN if (row := _tagged(index, tag, end)) and row["value"] > 0), None)
+    found = [row for tag in [*filter(None, [main]), *LATER_DEBT] if (row := _tagged(index, tag, end)) and row["value"] > 0]
+    rest = _tagged(index, "OtherLiabilitiesNoncurrent", end)
+    return {row["value"]: row for row in reversed(found)
+            if row["field"] != OTHER_DEBT or not main and rest and rest["value"] not in (0, row["value"])}
+
+
+def _closing_debt(index: _Index, end: str) -> list[dict]:
+    """The lines of ``_later_debt`` that are, together, all the filer borrowed beyond the year, where its own balance
+    sheet proves it (#3471): with lines of ``LATER_OTHER`` they are to the dollar what it owes beyond the year, and no
+    other set of them is. Two amounts within ``PART_OF_DEBT`` of each other can be one loan all the same."""
+    later, owed, soon = (_tagged(index, tag, end) for tag in ("LiabilitiesNoncurrent", "Liabilities", "LiabilitiesCurrent"))
+    if not (later or owed and soon):
+        return []
+    rest, sums = later["value"] if later else owed["value"] - soon["value"], [0.0]
+    for amount in {row["value"] for tag in LATER_OTHER if (row := _tagged(index, tag, end)) and row["value"] > 0}:
+        sums += [amount + other for other in sums if amount + other <= rest + 1]
+    sums.sort()
+
+    def closes(amount: float) -> bool:
+        at = bisect.bisect_left(sums, rest - amount - 1)
+        return at < len(sums) and sums[at] <= rest - amount + 1
+    borrowed = _later_debt(index, end)
+    proven = {round(sum(some)): some for n in range(len(borrowed), 0, -1)
+              for some in itertools.combinations(borrowed, n) if closes(sum(some))}
+    amounts = sorted(next(iter(proven.values()))) if len(proven) == 1 else []
+    return [] if any(b <= PART_OF_DEBT * a for a, b in itertools.pairwise(amounts)) else [borrowed[a] for a in amounts]
+
+
+def _kinds_apart(index: _Index, end: str | None) -> list[dict]:
+    """The debts beyond the year that stand beside each other on ``end``, by the filer's own balance sheet
+    (``_closing_debt``), or by its nearest one within ``YEAR_DEBT_DAYS`` that proves the same tags, of two as near the
+    earlier (AMN Healthcare, September 2016: by December its credit line was paid). Two tags can be one loan (#737), so
+    nothing less tells two loans from one named twice."""
+    borrowed = _later_debt(index, end) if end and not _tagged(index, "Deposits", end) else {}
+    if len(borrowed) < 2:
+        return []
+    found = _closing_debt(index, end)
+    if not found:
+        days = [day for day in index.sheets if day != end and abs(_gap(day, end)) <= YEAR_DEBT_DAYS]
+        for day in sorted(days, key=lambda day: (abs(_gap(day, end)), day)):
+            if proof := _closing_debt(index, day):
+                tags = {row["field"] for row in proof}
+                found = [row for row in borrowed.values() if row["field"] in tags]
+                if len(found) < len(tags) or sum(row["value"] for row in found) > _beyond_the_year(index, end):
+                    return []
+                break
+    return found
+
+
+def _beyond_the_year(index: _Index, end: str) -> float:
+    """The most the filer can owe beyond the year on ``end``."""
+    later, soon = (_tagged(index, tag, end) for tag in ("LiabilitiesNoncurrent", "LiabilitiesCurrent"))
+    return later["value"] if later else index.owed.get(end, 0) - (soon["value"] if soon else 0)
+
+
+def _all_kinds(terms: list[dict], kinds: list[dict], out: dict[str, dict], index: _Index, end: str | None) -> list[dict]:
+    """``kinds`` (``_kinds_apart``) with their parts due within the year, where that is more than ``terms``; else nothing.
+
+    Lumentum, 28 Sep 2019: a secured loan of 483.1 m was served, beside convertible notes of 356.5 m and 6.2 m of the loan
+    due within the year. A noncurrent line of the first pass must be one of them: OPKO's 3.0 m of 2024 is not, and its tag
+    for the part due holds the whole 437.2 m. A 0 is no such line (Stem, June 2023: 0 beside 581 m), and a whole line can be
+    less than all of them (Veritone, September 2025). ``DebtCurrent`` or ``LongTermDebtCurrent`` answers for every kind, as in
+    ``_lines_on_one_sheet``; without them each kind has a tag of its own. A part due that is the line itself again is none: a
+    credit line under both tags (Coffee Holding 2021: 3.8 m), or an amount that another report moved to the other tag (Idaho
+    Strategic 2020; the sum of the lines, Creative Realities 2020). Two kinds may have one amount (Culp, CleanSpark)."""
+    fields = {r["field"] for r in terms}
+    if len(kinds) < 2 or fields & set(LONG_TERM_DEBT) and terms[0]["value"] and not any(_closes(terms[0]["value"], r["value"]) for r in kinds):
+        return []
+    day = _day(end)
+
+    def line(*names: str) -> dict | None:
+        """The first of ``names``, fields or tags, with an amount; a field a record lacks is read from its tags."""
+        rows = ((out.get(f), *(_tagged(index, tag, end) for tag in sec_edgar.CONCEPTS.get(f, ((f,),))[0])) for f in names)
+        return next((r for r in itertools.chain.from_iterable(rows) if r and r["period_end"] == day and r["value"] > 0), None)
+
+    def part(due: dict | None, of: dict) -> dict | None:
+        same = due and due["value"] == of["value"] and (due["accn"] != of["accn"] or of["field"] == "LongTermLineOfCredit")
+        return None if same else due
+    every, portion = line("debt_current"), line("lt_debt_current")
+    if portion and portion["accn"] not in {r["accn"] for r in kinds} and _closes(portion["value"], sum(r["value"] for r in kinds)):
+        portion = None
+    if portion and portion["value"] not in {r["value"] for r in terms}:       # left out by the first pass for the same reason
+        for r in kinds:
+            portion = part(portion, r) if r["field"] in LATER_MAIN else portion
+    parts = [every] if every else [*([portion] if portion else [
+        part(line(*{**LATER_NOTES, **LATER_DEBT}.get(r["field"], ())), r) for r in kinds]),
+        line("short_term_borrowings", COMMERCIAL_PAPER, "short_term_bank_loans")]
+    soon = list({r["value"]: r for r in parts if r}.values())       # one amount is one debt (#2978)
+    other = _best_of({f: r for f, r in out.items() if r["period_end"] == day and r["value"] not in {k["value"] for k in kinds}},
+                     ("convertible_debt_current", *FALLBACK_CURRENT_DEBT))
+    if not every and other and other["value"] > sum(r["value"] for r in soon):
+        soon = [other]
+    answered = terms[0]["field"] if terms else FALLBACK_LONG_TERM_DEBT[0]      # tells ``_year_end_debt`` which pass it was
+    lines = [{**r, "field": answered, "proven": True} for r in kinds + soon]
+    return lines if sum(r["value"] for r in lines) > sum(r["value"] for r in terms) * (1 + CLOSES) else []
+
+
+def _near(a: float, b: float) -> bool:
+    """Whether ``b``, an amount above 0, and the filer's figure ``a`` are one."""
+    return b > 0 and abs(abs(a) - b) <= NEARLY * b
 
 
 def _closes(a: float, b: float) -> bool:
@@ -1889,7 +2163,7 @@ def _with_parts_left_out(terms: list[dict], index: _Index) -> list[dict]:
     1. The sum closes on ``LiabilitiesArisingFromFinancingActivities``, with or without leases, or on ``Borrowings``.
        TSM 31 Dec 2024 (bn TWD): loans of 31.8 were served, beside bonds of 926.6 and a current portion of 59.9; with
        leases of 31.8 that is its 1,050.1. A sum that closes on the first without a part stays (GSK, DEO: ``Borrowings``
-       is net of cash there).
+       is net of cash there), and ``Borrowings`` that are the sum plus the leases prove no part (#3363; no company yet).
     2. A bond line of the same report that is above the whole sum, and above ``Borrowings``, is in neither (TSM 2023:
        bonds of 913.9, loans of 4.4 served). The total stays within the financing liabilities. A current portion of
        that size counts beside it only, and only within that figure: alone it can be another payable (Kamada). Without
@@ -1915,7 +2189,8 @@ def _with_parts_left_out(terms: list[dict], index: _Index) -> list[dict]:
     # A sum that is Borrowings holds the portion (PLDT 2019): only a bond line above it can be left out (SQM 2017).
     lines = [p for p in parts if not served or p["field"] != IFRS_DEBT_PARTS[0] and p["value"] > top]
     subsets = [list(c) for n in range(1, len(lines) + 1) for c in itertools.combinations(lines, n)]
-    for targets in ((whole, whole - leases), () if served else (borrowings,)):
+    with_leases = leases > 0 and _closes(total, borrowings - leases)
+    for targets in ((whole, whole - leases), () if served or with_leases else (borrowings,)):
         # The fewest lines that close; of two as short (TSM 2020: both current lines are 2.6 bn) the nearest.
         near = [(len(c), abs(new - t), i) for i, c in enumerate(subsets) for t in targets
                 if t > 0 and _closes(new := total + sum(p["value"] for p in c), t)]
@@ -1993,7 +2268,10 @@ def _not_a_part(terms: list[dict], out: dict[str, dict], index: _Index) -> list[
         if line is None or line["period_end"] != end:
             return False
         return line["value"] > max(total, first if line["filed"] < filed else 0, 0) * PART_OF_DEBT
-    if above(COMBINED_DEBT):
+    deposits = _tagged(index, "Deposits", end.isoformat())
+    # #3371: a bank's combined line can hold what its customers deposited (Medallion 2025: 2,404 m, 2,084 m of it).
+    if above(COMBINED_DEBT) and not (deposits and deposits["value"] > 0 and abs(
+            out[COMBINED_DEBT]["value"] - total - deposits["value"]) <= NEARLY * out[COMBINED_DEBT]["value"]):
         return _not_a_part([out[COMBINED_DEBT]], out, index)
     now, portion = out.get("debt_current"), out.get("lt_debt_current")
     if (len(terms) == 1 and terms[0]["field"] == "lt_debt_total" and total > 0 and above("debt_current")
@@ -2003,6 +2281,85 @@ def _not_a_part(terms: list[dict], out: dict[str, dict], index: _Index) -> list[
     # A zero line is the same in every currency.
     bases = {index.basis.get((r["accn"], r["period_end"], r["value"])) for r in terms if r["value"]}
     return [] if total < 0 or bases >= {"converted", "restated"} or any(above(f) for f in PROOF_LINES) else terms
+
+
+def _with_the_large_line(terms: list[dict], out: dict[str, dict], index: _Index) -> list[dict]:
+    """``terms``, unless a small line answers for the whole debt while the large one is tagged beside it (#3371).
+
+    The whole ``LongTermDebt`` stands in where the debt line it has more than ``terms`` is on the sheet too, or where it
+    is more than ``WHOLE_DEBT_TIMES`` as large. In between it is as often the same debt at its face value. It never
+    stands in where the difference is the discount the filer names (Wheels Up), or where it is the sum of a table of
+    payments with the interest in it (Willis Towers Watson).
+    Beside a noncurrent line a larger long-term credit line is added; near it, it can be the same loan (Winmark), and
+    beside a whole line it must be ``WHOLE_DEBT_TIMES`` as large (Simpson's whole has it). Neither may bring the debt
+    above all the filer owes, nor a credit line above what it owes beyond the year. Measured on
+    4,914 filers, 1 Jan 2027: the numbers stand in the issue."""
+    total, end = sum(r["value"] for r in terms), max(r["period_end"] for r in terms)
+    if total < 0 or _tagged(index, "Deposits", end.isoformat()):
+        return terms                       # a bank: ``_bank_borrowings`` and ``_not_a_part``
+
+    def tagged(tag: str) -> dict | None:
+        return _tagged(index, tag, end.isoformat())
+
+    def line(field: str) -> dict | None:
+        """The line on this day; a quarter's record lacks one that stands in the 10-K's note alone."""
+        if field in out and out[field]["period_end"] == end:
+            return out[field]
+        found = next((row for tag in sec_edgar.CONCEPTS[field][0] if (row := tagged(tag))), None)
+        return found and {**found, "field": field}
+
+    def amount(tag: str) -> float:
+        return (tagged(tag) or {"value": 0})["value"]
+
+    most = index.owed.get(end.isoformat(), float("inf")) * (1 + CLOSES)
+    whole, credit, fields = line("lt_debt_total"), line("line_of_credit_noncurrent"), {r["field"] for r in terms}
+    # A later report may repeat the balance sheet and not its note: the older whole counts while the line is unchanged.
+    # Where the newest report's whole is the total, another report's is of another day (Columbus McKinnon 2021).
+    if (whole and terms[0]["field"] != "lt_debt_total" and whole["value"] > PART_OF_DEBT * total
+            and not _near(amount("LongTermDebt"), total)
+            and (whole["accn"] == terms[0]["accn"] or terms[0].get("first_value") == terms[0]["value"])):
+        gap, held, now = whole["value"] - total, {r["value"] for r in terms}, line("lt_debt_current")
+        # ``DebtCurrent`` holds the other current lines (Westport 2020).
+        inside = ("lt_debt_current", "short_term_borrowings", "convertible_debt_current") if "debt_current" in fields else ()
+        others = (line(f) for f in DEBT_LINES + FALLBACK_DEBT_LINES if f != "lt_debt_total" and f not in inside)
+        named = any(_near(r["value"], gap) for r in others if r and r["value"] not in held)
+        short = [r for r in terms if r["field"] in ("short_term_borrowings", COMMERCIAL_PAPER)]
+        # A whole that is the filer's combined line has the short-term one (Snail 2022).
+        lines = [whole, *([] if _near(amount("DebtLongtermAndShorttermCombinedAmount"), whole["value"]) else _others(short, whole))]
+        if ((named or whole["value"] > WHOLE_DEBT_TIMES * total) and sum(r["value"] for r in lines) <= most
+                and not _is_discount(gap, total, None if fields & CURRENT_LINES else now, named, amount)
+                and not _payments_with_interest(whole["value"], now, amount)):
+            terms, total = lines, sum(r["value"] for r in lines)
+    times, later = WHOLE_DEBT_TIMES if terms[0]["field"] == "lt_debt_total" else PART_OF_DEBT, amount("LiabilitiesNoncurrent")
+    # A long-term line above all that is owed beyond the year is the limit, not the loan (Applied Materials 2010: 1 bn). A
+    # later report may have moved the loan to the current ones: the smaller figure counts (Optical Cable 2023). A first
+    # figure of 0 says nothing: the loan stood under another tag (Balchem 2017).
+    soon = (row := tagged("LiabilitiesCurrent")) and min(row["value"], row.get("first_value") or row["value"])
+    room = max(later, most - soon if soon else 0) or most
+    # It has to fit in there beside what the total has beyond the year, or it holds that loan too (Simpson 2022).
+    due = max(amount(tag) for f in CURRENT_LINES for tag in sec_edgar.CONCEPTS[f][0]) if times == WHOLE_DEBT_TIMES else 0
+    beyond = max(terms[0]["value"] - due, 0)
+    if credit and min(credit["value"], credit.get("first_value") or credit["value"]) > times * total and (
+            total + credit["value"] <= most and beyond + credit["value"] <= room * (1 + CLOSES)):
+        return [*terms, {**credit, "field": "LongTermLineOfCredit"}]       # not a fallback total (``_year_end_debt``)
+    return terms
+
+
+def _is_discount(gap: float, total: float, now: dict | None, named: bool, amount) -> bool:
+    """Whether ``gap``, what the whole line has more than ``total``, is a discount by the filer's own figures (#3371).
+
+    It is all of it (Wheels Up), or all but the current portion ``now`` that ``total`` lacks (Dragonfly 2025). Or it leads
+    from the total to the face value, no other line is the gap, and the whole has a fee on top (Spruce 2026)."""
+    discounts, face = [abs(amount(tag)) for tag in DEBT_DISCOUNTS], amount("DebtInstrumentCarryingAmount")
+    return any(d and (_near(d, gap) or (now and _near(d, gap - now["value"]))
+                      or (face and not named and _closes(total + d, face))) for d in discounts)
+
+
+def _payments_with_interest(whole: float, now: dict | None, amount) -> bool:
+    """Whether ``whole`` is the sum of a table of payments with the interest in it (Willis Towers Watson; #3371)."""
+    later = amount("LiabilitiesNoncurrent")
+    return bool(now and later and amount(MATURITIES[0]) > PART_OF_DEBT * now["value"] and whole > later + now["value"]
+                and _closes(whole, sum(amount(tag) for tag in MATURITIES)))
 
 
 def _best_of(lines: dict[str, dict], fields: tuple[str, ...]) -> dict | None:
@@ -2268,7 +2625,7 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None, sic: str | None = N
     accession; ``share_units``, share counts whose unit was put right.
     """
     counts: dict[str, int] = {}
-    facts = _drop_neighbour_years(_drop_taxes_as_interest(_drop_wrong_tags(facts), cik))
+    facts = _drop_neighbour_years(_drop_taxes_as_interest(_drop_unused_line(_drop_wrong_tags(facts)), cik))
     # Both read from the filer's own facts, before ``as_gaap`` keeps only the mapped concepts (the 16 Nov review:
     # 60 IFRS filers got ``is_us`` NULL off the forms of 17 concepts). ``us_gaap`` False: the statements are read
     # from ifrs-full (no us-gaap facts, or a mover), so the board does not infer debt from absent tags (#737, #946).

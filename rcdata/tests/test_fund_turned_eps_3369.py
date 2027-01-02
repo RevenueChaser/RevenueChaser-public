@@ -85,3 +85,9 @@ def test_an_investment_companys_signs_are_left_alone():
     assert _eps(fund)["2026-03-31"] == (-0.15, True)
     fund[1]["InvestmentCompanyInvestmentIncomeLossPerShare"] = 0.15
     assert _eps(fund)["2026-03-31"] == (0.15, False)
+
+
+def test_the_share_count_under_the_tag_of_a_figure_per_share_is_left_out():
+    # #3324: Cheniere's 10-Q of March 2013. A real figure above 1,000 per share stays.
+    assert _eps(_report(Q1, 215_634_000, -117_093_000, 215_634_000)) == {}
+    assert _eps(_report(Q1, 1_200, 117_000_000, 97_500)) == {"2026-03-31": (1_200, False)}

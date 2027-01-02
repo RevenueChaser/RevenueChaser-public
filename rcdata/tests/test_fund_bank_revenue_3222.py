@@ -185,3 +185,27 @@ def test_the_sic_code_comes_from_the_filing_list():
                                       "AND period_type = 'annual' ORDER BY period_end").fetchall()
     assert served == [(7_385 * M,), (8_166 * M,)]
     assert companyfacts.sic("6") is None
+
+
+def test_a_later_report_without_a_total_speaks_where_it_restates_the_year():
+    # #3376: the next 10-K gives the year anew, 1 % higher, and files no total.
+    def year(**next_lines):
+        body = _bank({2024: {NET: 300, OTHER: 200, TOTAL: 500}, 2025: {NET: 320, OTHER: 210, TOTAL: 530}})
+        for tag, val in next_lines.items():
+            body["facts"]["us-gaap"][tag]["units"]["USD"].append(
+                fx._fact(val * M, "2024-12-31", "K2025", "2026-02-20", "10-K", "FY", 2025, "2024-01-01"))
+        row = _rows(body)["annual", "2024-12-31"]
+        return row["value"] / M, row["accn"]
+    assert year(InterestIncomeExpenseNet=303, NoninterestIncome=202) == (505, "K2025")
+    # The same two lines again say no other revenue than the total of the year's own report.
+    assert year(InterestIncomeExpenseNet=300, NoninterestIncome=200) == (500, "K2024")
+
+
+def test_a_total_that_still_holds_the_interest_paid_is_not_the_revenue_in_one_year_either():
+    # #3376: the tag is the sum in the other years, so it passed for a total in this one.
+    lines = {NET: 300, OTHER: 200, EARNED: 400, PAID: 100}
+    years = {year: {**lines, TOTAL: 500} for year in (2021, 2022, 2023)}
+    assert _years(_bank({**years, 2024: {**lines, TOTAL: 600}}))[2024] == 500
+    assert _years(_bank({**years, 2024: {**lines, TOTAL: 650}}))[2024] == 650       # other income beside the two lines
+    # It pays hardly any interest: a total 3 % above the two lines is no sign of it.
+    assert _years(_bank({**years, 2024: {**lines, EARNED: 305, PAID: 5, TOTAL: 515}}))[2024] == 515

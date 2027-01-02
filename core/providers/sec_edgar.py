@@ -637,7 +637,16 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 #    had no balance), and a balance sheet with a wrong day gets the right one (HeartSciences, 30 April 2026).
 # 29: every copied line of a year goes, not only its revenue and profit, and the proof of a paydown reads the corrected
 #    figures (#3358; Fidus 2021, operating cash flow: 167.9 m, not -105.5 m).
-EXTRACT_VERSION = 29
+# 30: a yearly report the SEC's answer holds only notes of, a 40-F whose XBRL came with its amendment and a company the SEC
+#    has no answer of are read from the report's own file (``own_xbrl.py``, #3473; DAVI 2025). The proofs of a wrong unit
+#    and of a rounded copy are stricter (#3362), and so are two of ``facts.py`` no company needs today (#3363).
+#    Total debt: the large line where a small one answered for the whole, a bank's borrowings that close its balance
+#    sheet (#3371; Friedman, Medallion), debts of several kinds that the balance sheet proves apart (#3471; Lumentum 2019:
+#    845.8 m, not 483.1 m), a quarter's paydown that the cash flow statement shows (#3479; XPEL, June 2023), no credit line
+#    that is only its size (#3491; Taylor Devices) and no zero beside debt in a court's hands (#3324; Wolfspeed).
+#    A small tax gets its sign from the report's own lines (#3400; IMAX 2017), a share count is no figure per share
+#    (#3324), and a bank's year restated within 2 % is the newest one (#3376).
+EXTRACT_VERSION = 30
 
 
 _CIK_MAP_CACHE: list[dict] = []          # one slot; get_fundamentals asks per ticker, on a thread pool
@@ -1137,15 +1146,15 @@ def _under_other_dates(latest: dict[tuple[str, str], tuple], states: dict[tuple[
                    for row in _adjoining(year, _months_of(days) // 3, quarters) if span in row)
 
     def of_a_told_one(value: float, rank: tuple, span: tuple[str, str], old: float) -> bool:
-        """Also as a note rounds it (Commercial Metals: 8.1 m for 8,059,000), or as two cumulative figures leave it, but
-        never where the old figure is as near."""
+        """Also as a note rounds it (Commercial Metals: 8.1 m for 8,059,000), at most 5 % off as in ``_worse_copy`` (10 m
+        is no rounded 13 m, #3362), or as two cumulative figures leave it, but never where the old figure is as near."""
         def left(year: tuple[str, str]) -> list[float]:
             return [latest[year][1] - (old if k == span else fact[1]) for k, fact in latest.items() if k[0] == year[0]
                     and _QUARTER_DAYS[0] <= (_span_days(k[1], year[1]) or 0) <= _QUARTER_DAYS[1]]
 
         digits = str(int(abs(value)))
         rounded = 10 ** (len(digits) - len(digits.rstrip("0"))) / 2 if value and value % 1000 == 0 else 0
-        near = max(rounded, 1e-9 * abs(value))      # 1.11 - 0.6 is not quite 0.51
+        near = max(min(rounded, 0.05 * abs(value)), 1e-9 * abs(value))      # 1.11 - 0.6 is not quite 0.51
         said = [f[1] for k, facts in told.items() if k[1] != span[1] and tells(rank, k[1]) for f in facts]
         said += [val for k in latest if k[1] != span[1] and tells(rank, k[1]) for val in left(k)]
         return bool(value) and any(abs(val - value) <= near and abs(val - value) < abs(old - value) for val in said)

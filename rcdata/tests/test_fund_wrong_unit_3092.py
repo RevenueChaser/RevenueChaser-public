@@ -99,9 +99,12 @@ WRONG_FOR_YEARS = [_year(2020, 11_000, "2021-03-01"), _year(2021, 12_000, "2022-
 
 
 def test_the_first_right_report_of_a_filer_wrong_for_years_stays():
-    """The old years outnumber it. Nothing tells which are wrong, so every figure stays as filed."""
-    filer = _filer(NetIncomeLoss=WRONG_FOR_YEARS)
-    assert wrong_unit.right_units(filer) is filer
+    """The old years outnumber it. Nothing tells which are wrong, so every figure stays as filed, also where two of the
+    old reports agree on another line."""
+    agreed = [_day(f"{n}-12-31", 1_000 * n + 7, filed, "10-K") for n in range(2010, 2013) for filed in ("2022-03-01", "2023-03-01")]
+    for more in ({}, {"Goodwill": agreed}):
+        filer = _filer(NetIncomeLoss=WRONG_FOR_YEARS, **more)
+        assert wrong_unit.right_units(filer) is filer
 
 
 def test_its_profit_per_share_tells_which_reports_of_such_a_filer_are_wrong():
@@ -123,6 +126,33 @@ def test_a_report_with_one_wrong_figure_keeps_its_new_ones():
     rows = [_year(2022, 20_100_000, "2023-03-01"), _year(2023, 21_200_000, "2024-03-01"), _year(2024, 23_300_000, "2025-03-01"),
             _year(2023, 21_200, "2026-03-01"), _year(2024, 23_300_000, "2026-03-01"), _year(2025, 24_400, "2026-03-01")]
     assert ("2026-03-01", 24_400) in _left(_filer(NetIncomeLoss=rows), PROFIT)
+
+
+def test_a_profit_that_fits_no_scale_takes_no_vote_from_a_report_3362():
+    """The report of 2026 repeats 2022 and 2023 in thousands and 20 balances as the report before it has them: it is right
+    but for a table, and its new cash of 24,400 dollars stays. Its cover has 30 times the shares its EPS stands on."""
+    profits = [_year(2020, 11_000_000, "2021-03-01"), _year(2021, 12_000_000, "2022-03-01"), *RIGHT,
+               _year(2022, 20_100, "2026-03-01"), _year(2023, 21_200, "2026-03-01"), _year(2025, 24_400_000, "2026-03-01")]
+    same = [_day(f"{n}-12-31", 1_000 * n + 7, filed, "10-K") for n in range(2005, 2025) for filed in ("2025-03-01", "2026-03-01")]
+    cash = [*(_day(f"{n}-12-31", 1_000_000 * n, f"{n + 1}-03-01", "10-K") for n in (2022, 2023)),
+            _day("2025-12-31", 24_400, "2026-03-01", "10-K")]
+    for cover in (10e6, 3e8):
+        filer = _told(_filer(NetIncomeLoss=profits, Goodwill=same, Cash=cash), TRUE)
+        for f in filer["facts"]["dei"]["EntityCommonStockSharesOutstanding"]["units"]["shares"]:
+            f["val"] = cover if f["filed"] > "2025" else f["val"]
+        eps = filer["facts"]["us-gaap"]["EarningsPerShareBasic"]["units"]
+        eps["USD/shares"] = [f for f in eps["USD/shares"] if f["filed"] < "2026" or f["end"] > "2025"]
+        assert ("2026-03-01", 24_400) in _left(filer, "Cash"), cover
+        assert not {20_100, 21_200} & {val for _, val in _left(filer, PROFIT)}, cover
+
+
+def test_one_reports_own_two_values_prove_nothing_about_it_3362():
+    """Its statement has the profits in dollars, its pay table the same in thousands: its revenue is no thousandfold."""
+    table = [_year(2023, 21_200, "2025-03-01"), _year(2024, 23_300, "2025-03-01")]
+    filer = _told(_filer(NetIncomeLoss=table + [{**f, "val": f["val"] * 1_000} for f in table], ProfitLoss=table,
+                         Revenues=[_year(2024, 90_000_000, "2025-03-01")]), TRUE)
+    assert _left(filer, "Revenues") == [("2025-03-01", 90_000_000)]
+    assert wrong_unit.right_units(filer) is filer
 
 
 def test_a_figure_that_only_another_form_has_right_is_put_right():
@@ -174,8 +204,12 @@ SPLIT = [(2021, -0.05, "2022-03-01"), (2022, -0.04, "2023-03-01"), (2023, -0.03,
 
 
 def test_a_reverse_split_of_1_for_1000_is_no_wrong_unit():
-    after = _eps(SPLIT, {"2022-03-01": 2e9, "2023-03-01": 2.1e9, "2024-03-01": 2.2e9, "2025-03-01": 2.5e6})
-    assert wrong_unit.right_units(after) is after
+    shares = {"2022-03-01": 2e9, "2023-03-01": 2.1e9, "2024-03-01": 2.2e9, "2025-03-01": 2.5e6, "2026-03-01": 2.6e6}
+    # A second report after the split agrees with the first one: without the shares both would be judged by their size.
+    again = [(2023, -30.0, "2026-03-01"), (2024, -25.0, "2026-03-01"), (2025, -20.0, "2026-03-01")]
+    for rows in (SPLIT, SPLIT + again):
+        after = _eps(rows, shares)
+        assert wrong_unit.right_units(after) is after
 
 
 def test_a_whole_report_with_its_eps_in_the_wrong_unit_is_put_right_where_the_shares_show_no_split():

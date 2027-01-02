@@ -102,6 +102,19 @@ def _fact(val, end, accn, filed, form, fp, fy, start=None):
 K25, Q26, Q27 = "0000950170-25-100001", "0000950170-25-130001", "0000950170-26-130001"
 
 
+def thousands(val, end, accn, filed, form, fp, start=None):
+    """``_fact`` for a figure in thousands, of the fiscal year it was filed in."""
+    return _fact(val * 1_000, end, accn, filed, form, fp, int(filed[:4]), start)
+
+
+def total_debt(tags: dict[str, list[dict]], kind: str, day: str) -> float | None:
+    """The total debt, in thousands, that ``fact_rows`` serves for ``day`` from the us-gaap USD facts ``tags``."""
+    from revenuechaser.rcdata.build.fundamentals import facts
+    body = {"cik": 5, "entityName": "X", "facts": {"us-gaap": {t: {"units": {"USD": found}} for t, found in tags.items()}}}
+    return next((r["value"] / 1_000 for r in facts.fact_rows(body, "5")[0]
+                 if (r["field"], r["period_type"], str(r["period_end"])) == ("total_debt", kind, day)), None)
+
+
 def msft_facts(with_new_quarter: bool = False) -> dict:
     def series(fy_val, q_val, q27_val=None, instant=False):
         fy_start, q_start, q27_start = (None, None, None) if instant else ("2024-07-01", "2025-07-01", "2026-07-01")
