@@ -26,6 +26,13 @@ export type Measure = {
   rows: Array<{ strike: string; cells: MapCell[] }>;
   totals: string[];
 };
+/** What the straddle of a fitted expiry prices, in percent, and that range around the close; nulls without both quotes. */
+export type Move = { date: string; move: number | null; low: number | null; high: number | null };
+/** Put and call volatility at 25 delta of a fitted expiry, and the first less the second. */
+export type Skew = { date: string; put: number | null; call: number | null; skew: number | null };
+type Dated = { value: number | null; as_of: string | null };
+/** The figures above the charts (`app/option_figures.py` `beside_a_fit`); `words` says why some could not be read. */
+export type Options = { words: string | null; moves: Move[]; iv30: Dated; iv_rank: Dated; iv_rv: Dated };
 export type Name = FilterRow & { dim?: boolean };
 export type Answer = {
   ticker: string; asof: string | null; spot: number | null; source: string; generated_at: string;
@@ -33,6 +40,7 @@ export type Answer = {
   sub: string; sync: string; share_price: string; disclaimer: string; help: string;
   boxes: Array<{ value: string; label: string; line: string }>;
   map: { note: string; measures: Measure[] } | null;
+  skew: Skew[]; options: Options;
   /** Null where the option list could not be read; `error` says so. */
   universe: Name[] | null;
   filters: FilterMeta;
@@ -66,6 +74,38 @@ export function figures(e: Expiry, spot: number | null): Figure[] {
   ];
   return e.density_flag ? rows.map((r, i) => ({ ...r, tone: i === rows.length - 1 ? 'neg' : undefined })) : rows;
 }
+
+const UNREAD = 'could not be read';
+/** The sentence above the charts, of the expiry picked. An expiry without a move keeps the line; only a store that could
+ * not be read has none, and its notice says so. */
+export function expects(d: Answer, e: Expiry): string | null {
+  const m = d.options.moves.find((x) => x.date === e.date);
+  if (m?.move != null) return `Options price a move of about ±${num(m.move, 1)}% by ${plainDays(e.date)}, from $${num(m.low)} to $${num(m.high)}.`;
+  return d.options.words === null ? `No expected move by ${plainDays(e.date)}: no two quotes at the money.` : null;
+}
+/** The four tiles: the move of the expiry picked, then the name's 30-day volatility; each says the close it is of. */
+export function tiles(d: Answer, e: Expiry): Array<{ label: string; value: string; line: string }> {
+  const { iv30, iv_rank, iv_rv, words } = d.options;
+  const move = d.options.moves.find((x) => x.date === e.date)?.move ?? null;
+  const of = (day: string | null, missing: string) => (day !== null ? `close of ${plainDays(day)}` : words === null ? missing : UNREAD);
+  return [
+    { label: 'Expected move', value: move === null ? MISSING : `±${num(move, 1)}%`, line: move === null ? of(null, 'no two quotes at the money') : `by ${plainDays(e.date)} · ${of(d.asof, '')}` },
+    { label: 'IV30', value: iv30.value === null ? MISSING : `${num(iv30.value, 1)}%`, line: of(iv30.as_of, 'not stored') },
+    { label: 'IV rank', value: num(iv_rank.value, 0), line: of(iv_rank.as_of, 'needs a year of history') },
+    { label: 'IV30 less realized', value: iv_rv.value === null ? MISSING : `${iv_rv.value > 0 ? '+' : ''}${num(iv_rv.value, 1)} pts`, line: of(iv_rv.as_of, 'not stored') },
+  ];
+}
+/** What v1's boxes said beside the ticker and the price: how much was fitted, how far ahead, and at which rate. */
+export const fitLine = (d: Answer): string => {
+  const [, , fitted, horizon] = d.boxes;
+  return fitted === undefined || horizon === undefined ? '' : `Fitted: ${fitted.value} ${fitted.value === '1' ? 'expiry' : 'expiries'} ${fitted.line}, up to ${horizon.value} days ahead · ${horizon.line}`;
+};
+/** The put minus call table, in points; empty where no expiry has both sides. */
+export const skewRows = (d: Answer): Array<{ date: string; day: string; put: string; call: string; gap: string }> =>
+  d.skew.every((s) => s.skew === null) ? [] : d.skew.map((s) => ({
+    date: s.date, day: plainDays(s.date), put: pct(s.put), call: pct(s.call),
+    gap: s.skew === null ? MISSING : `${s.skew > 0 ? '+' : ''}${num(s.skew * 100, 1)}`,
+  }));
 
 /** v1 `quantTable`: the price at each quantile, the forward and the mean. */
 export function quantiles(e: Expiry): Array<[string, string]> {

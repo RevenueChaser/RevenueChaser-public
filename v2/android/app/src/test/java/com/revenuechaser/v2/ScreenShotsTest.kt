@@ -949,6 +949,19 @@ class ScreenShotsTest {
         capture()
     }
 
+    /** The move and the volatility figures over the fan (#3267), then the put minus call table under it (#3260). */
+    @Test fun oipdExpectedMove() {
+        oipdShot()
+        scrollTo("Options price a move of about")
+        capture()
+    }
+
+    @Test fun oipdPutMinusCall() {
+        oipdShot { expiry = "2027-03-20" }
+        scrollTo("Above zero the put is the dearer one")
+        capture()
+    }
+
     @Test fun oipdExpiry() {
         oipdShot { expiry = "2027-03-20" }
         scrollTo("Chance of ending below")

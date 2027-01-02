@@ -14,13 +14,13 @@ import { PairList } from '../components/panel';
 import { SuggestBox } from '../components/suggest';
 import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
 import { useJobEnds } from '../components/jobs';
-import { footerLine } from '../format/format';
+import { footerLine, MISSING, plainDays } from '../format/format';
 import { FilterEditor } from '../screener/editors';
 import { useBoardFilters } from '../screener/filterState';
 import { barFilters, defaults, facetCounts, filtersFrom, gicsNodes, passAll, themeNodes, without } from '../screener/filters';
 import { panelName, useWatchLists, WatchSheet } from '../screener/watch';
 import {
-  cumulativeChart, densityChart, fanChart, figures, greeks, listed, num, odds, placeFrom, plain, quantiles, smileChart, tabOf, THIN, titleOf, unreliable,
+  cumulativeChart, densityChart, expects, fanChart, figures, fitLine, greeks, listed, num, odds, placeFrom, plain, quantiles, skewRows, smileChart, tabOf, THIN, tiles, titleOf, unreliable,
   type Answer, type Expiry, type Measure, type Name, type Place,
 } from './data';
 import { useOdds } from './odds';
@@ -127,6 +127,7 @@ export default function OipdScreen() {
   const own = d !== null && d.ticker === open ? d : null;
   const shown = useMemo(() => own && plain(own), [own]);
   const expiry = shown?.expiries.find((e) => e.date === day) ?? shown?.expiries[0];
+  const says = shown === null || expiry === undefined ? null : expects(shown, expiry);
   const map = shown?.map ?? null;
   const measure = map?.measures.find((m) => m.key === place.measure) ?? map?.measures[0];
   // The odds are about no ticker, so they show whatever became of the chain; a chain with no fit has its map alone.
@@ -290,11 +291,13 @@ export default function OipdScreen() {
             {shown === null && loaded.status === 'loading' && <SkeletonRows widths={['24%', '26%', '24%', '26%']} rows={10} running={running} />}
             {shown !== null && shown.error !== null && <Notice tone="neg">{shown.error}</Notice>}
             {shown !== null && shown.error !== null && map === null && <p className="rc-op-quiet">Nothing to show yet.</p>}
-            {shown !== null && shown.error === null && (
+            {shown !== null && shown.error === null && expiry !== undefined && (
               <>
+                {says !== null && <p className="rc-op-says" data-rc="oipd-says">{says}</p>}
                 <div className="rc-tile-strip" data-rc="oipd-boxes">
-                  {shown.boxes.map((b) => <Tile key={b.label} label={b.label} value={b.value} comparison={b.line} />)}
+                  {tiles(shown, expiry).map((b) => <Tile key={b.label} label={b.label} value={b.value} comparison={b.line} />)}
                 </div>
+                {shown.options.words !== null && <Notice tone="neg">{shown.options.words}</Notice>}
                 {shown.warnings.length > 0 && (
                   <Banner>
                     {shown.warnings.map((w) => <span key={w} className="rc-op-warning">{w}</span>)}
@@ -314,10 +317,14 @@ export default function OipdScreen() {
             )}
             {shown !== null && shown.error === null && tab === 'prob' && expiry !== undefined && (
               <>
-                <section className="rc-op-panel">
-                  <h2>Probability fan</h2>
-                  {shown.fan === null ? <p className="rc-op-quiet">Every fitted expiry is flagged, so no fan is drawn.</p> : <Fan d={shown} />}
-                </section>
+                <div className="rc-op-wide">
+                  <section className="rc-op-panel">
+                    <h2>Probability fan</h2>
+                    {shown.fan === null ? <p className="rc-op-quiet">Every fitted expiry is flagged, so no fan is drawn.</p> : <Fan d={shown} />}
+                    <p className="rc-op-quiet" data-rc="oipd-fit">{fitLine(shown)}</p>
+                  </section>
+                  <SkewTable d={shown} at={expiry.date} />
+                </div>
                 <div className="rc-op-days" role="group" aria-label="Expiry">
                   <span>Expiry</span>
                   {shown.expiries.map((e) => (
@@ -350,6 +357,24 @@ export default function OipdScreen() {
 function Fan({ d }: { d: Answer }) {
   const body = useMemo(() => (d.fan === null ? null : fanChart(d.fan, d.spot)), [d]);
   return body === null ? null : <ChartBlock body={body} dataAsof={d.asof} height={320} label="Market-implied price fan" />;
+}
+
+/** What a put costs above a call as far from the price, by expiry; the picked one is marked. */
+function SkewTable({ d, at }: { d: Answer; at: string }) {
+  const rows = skewRows(d);
+  if (rows.length === 0) return null;
+  return (
+    <section className="rc-op-panel" data-rc="oipd-skew">
+      <h2>Put minus call volatility</h2>
+      <table className="rc-op-skew" aria-label="Put minus call volatility by expiry">
+        <thead><tr><th scope="col">Expiry</th><th scope="col">Put</th><th scope="col">Call</th><th scope="col">Gap, pts</th></tr></thead>
+        <tbody>
+          {rows.map((r) => <tr key={r.date} aria-current={r.date === at || undefined}><th scope="row">{r.day}</th><td>{r.put}</td><td>{r.call}</td><td>{r.gap}</td></tr>)}
+        </tbody>
+      </table>
+      <p className="rc-op-quiet">{`The put and the call nearest 25 delta, close of ${d.asof === null ? MISSING : plainDays(d.asof)}. Above zero the put is the dearer one.`}</p>
+    </section>
+  );
 }
 
 /** One expiry: its eight figures, its three charts, the odds of a typed price, the quantiles and the Greeks. */

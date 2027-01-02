@@ -835,6 +835,7 @@ def api_oipd_v2():
     """What v2's Implied Probability screen draws: the stored chain of ``?ticker=`` (v1's default without one), fitted
     as v1's page does it on ``?refresh=1``, and re-used while no data file changed, unless ``?refresh=1`` asks for
     a new fit. It writes no file, so v1's page keeps the name it showed last. Starts nothing."""
+    from revenuechaser.app import option_figures
     from revenuechaser.module_oipd import config as oipd_config, v2_split
     if _from_another_site():                     # a fit takes seconds: an <img> on another page must not start one
         return jsonify(ok=False, error="not requested from this dashboard"), 403
@@ -845,7 +846,9 @@ def api_oipd_v2():
     answer = _OIPD_MEMO.pop(key, None)
     if answer is None or request.args.get("refresh") is not None:
         answer = v2_split.answer(ticker)
-    if answer["universe"] is not None:           # an unreadable option list is a moment's fault: ask again next time
+        answer["options"] = option_figures.beside_a_fit(answer)
+    # an unreadable option list or store is a moment's fault: ask again next time
+    if answer["universe"] is not None and answer["options"]["words"] is None:
         _OIPD_MEMO[key] = answer
         while len(_OIPD_MEMO) > _OIPD_MEMO_SIZE:
             _OIPD_MEMO.popitem(last=False)

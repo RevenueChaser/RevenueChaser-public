@@ -358,6 +358,24 @@
     }
    ]
   },
+  "skew": [
+   {"date": "2026-12-31", "put": 0.418, "call": 0.397, "skew": 0.021},
+   {"date": "2027-03-20", "put": 0.352, "call": 0.311, "skew": 0.041},
+   {"date": "2027-05-21", "put": null, "call": null, "skew": null},
+   {"date": "2027-07-15", "put": 0.338, "call": 0.342, "skew": -0.004}
+  ],
+  "options": {
+   "words": null,
+   "moves": [
+    {"date": "2026-12-31", "move": 4.3, "low": 98.9729, "high": 107.8671},
+    {"date": "2027-03-20", "move": 10.9, "low": 92.1472, "high": 114.6928},
+    {"date": "2027-05-21", "move": null, "low": null, "high": null},
+    {"date": "2027-07-15", "move": 16.1, "low": 86.7694, "high": 120.0706}
+   ],
+   "iv30": {"value": 38.6, "as_of": "2026-12-22"},
+   "iv_rank": {"value": 41.2, "as_of": "2026-12-22"},
+   "iv_rv": {"value": 4.7, "as_of": "2026-12-22"}
+  },
   "disclaimer": "Risk-neutral, not a forecast. These probabilities are consistent with option prices after discounting — they are not the real-world odds of the stock ending at a price. Equity options are American and this board does not de-americanise them, so index products (e.g. SPX) fit the model more cleanly than single names. A negative g-min flags a butterfly-arbitrage patch in the fitted smile. Checked on SPY, Feb 2017 to Oct 2026, with ranges rebuilt from closing quotes: the 5-95% range a week out held in 452 of 493 weeks (95% interval 88.8 to 94.1%, wider if misses hang together for more than 6 weeks). 16 of 509 weeks are left out: 14 whose range passed the quoted strikes, 2 without a sound fit. Longer expiries and other names were not checked.",
   "help": "Option prices already contain a view of the future. This board fits an SVI volatility smile to the listed chain at each expiry, then converts the fitted smile into a risk-neutral probability distribution (Breeden–Litzenberger / Gatheral). The fan shows the 5–95% and 25–75% price bands across maturities; the median is the 50th percentile. Use the expiry tabs to inspect one distribution's PDF/CDF, its fitted smile, and tail probabilities. All figures are risk-neutral — a pricing convention, not a real-world forecast. The Expiry map sums open interest times gamma, vega or vanna by strike and expiry. Its signs are a convention, not known positions: calls count positive and puts negative, as if dealers were long calls and short puts, and every contract counts as 100 shares. A level on it is not a price forecast. The chains come from the nightly options build (Alpaca indicative quotes; spot is the 16:00 close): the option watch list, names reporting within 28 days and names that reported in the last 30 (SPY for the S&P 500). Add a name to the option list on the Watch lists board: its quotes are saved from the next stored session, and its older history only once its own pull has run. REFRESH fits the stored chain again; the board itself calls no provider.",
   "universe": [
@@ -518,6 +536,14 @@
      "low": false
     }
    ]
+  },
+  "skew": [],
+  "options": {
+   "words": null,
+   "moves": [],
+   "iv30": {"value": null, "as_of": null},
+   "iv_rank": {"value": null, "as_of": null},
+   "iv_rv": {"value": null, "as_of": null}
   },
   "disclaimer": "Risk-neutral, not a forecast. These probabilities are consistent with option prices after discounting — they are not the real-world odds of the stock ending at a price. Equity options are American and this board does not de-americanise them, so index products (e.g. SPX) fit the model more cleanly than single names. A negative g-min flags a butterfly-arbitrage patch in the fitted smile. Checked on SPY, Feb 2017 to Oct 2026, with ranges rebuilt from closing quotes: the 5-95% range a week out held in 452 of 493 weeks (95% interval 88.8 to 94.1%, wider if misses hang together for more than 6 weeks). 16 of 509 weeks are left out: 14 whose range passed the quoted strikes, 2 without a sound fit. Longer expiries and other names were not checked.",
   "help": "Option prices already contain a view of the future. This board fits an SVI volatility smile to the listed chain at each expiry, then converts the fitted smile into a risk-neutral probability distribution (Breeden–Litzenberger / Gatheral). The fan shows the 5–95% and 25–75% price bands across maturities; the median is the 50th percentile. Use the expiry tabs to inspect one distribution's PDF/CDF, its fitted smile, and tail probabilities. All figures are risk-neutral — a pricing convention, not a real-world forecast. The Expiry map sums open interest times gamma, vega or vanna by strike and expiry. Its signs are a convention, not known positions: calls count positive and puts negative, as if dealers were long calls and short puts, and every contract counts as 100 shares. A level on it is not a price forecast. The chains come from the nightly options build (Alpaca indicative quotes; spot is the 16:00 close): the option watch list, names reporting within 28 days and names that reported in the last 30 (SPY for the S&P 500). Add a name to the option list on the Watch lists board: its quotes are saved from the next stored session, and its older history only once its own pull has run. REFRESH fits the stored chain again; the board itself calls no provider.",
@@ -692,6 +718,14 @@
     }
    ]
   },
+  "skew": [],
+  "options": {
+   "words": null,
+   "moves": [],
+   "iv30": {"value": null, "as_of": null},
+   "iv_rank": {"value": null, "as_of": null},
+   "iv_rv": {"value": null, "as_of": null}
+  },
   "disclaimer": "Risk-neutral, not a forecast. These probabilities are consistent with option prices after discounting — they are not the real-world odds of the stock ending at a price. Equity options are American and this board does not de-americanise them, so index products (e.g. SPX) fit the model more cleanly than single names. A negative g-min flags a butterfly-arbitrage patch in the fitted smile. Checked on SPY, Feb 2017 to Oct 2026, with ranges rebuilt from closing quotes: the 5-95% range a week out held in 452 of 493 weeks (95% interval 88.8 to 94.1%, wider if misses hang together for more than 6 weeks). 16 of 509 weeks are left out: 14 whose range passed the quoted strikes, 2 without a sound fit. Longer expiries and other names were not checked.",
   "help": "Option prices already contain a view of the future. This board fits an SVI volatility smile to the listed chain at each expiry, then converts the fitted smile into a risk-neutral probability distribution (Breeden–Litzenberger / Gatheral). The fan shows the 5–95% and 25–75% price bands across maturities; the median is the 50th percentile. Use the expiry tabs to inspect one distribution's PDF/CDF, its fitted smile, and tail probabilities. All figures are risk-neutral — a pricing convention, not a real-world forecast. The Expiry map sums open interest times gamma, vega or vanna by strike and expiry. Its signs are a convention, not known positions: calls count positive and puts negative, as if dealers were long calls and short puts, and every contract counts as 100 shares. A level on it is not a price forecast. The chains come from the nightly options build (Alpaca indicative quotes; spot is the 16:00 close): the option watch list, names reporting within 28 days and names that reported in the last 30 (SPY for the S&P 500). Add a name to the option list on the Watch lists board: its quotes are saved from the next stored session, and its older history only once its own pull has run. REFRESH fits the stored chain again; the board itself calls no provider.",
   "universe": [
@@ -772,6 +806,14 @@
    {"value": "—", "label": "Horizon (days)", "line": "r = 4.00% · default"}
   ],
   "map": null,
+  "skew": [],
+  "options": {
+   "words": null,
+   "moves": [],
+   "iv30": {"value": null, "as_of": null},
+   "iv_rank": {"value": null, "as_of": null},
+   "iv_rv": {"value": null, "as_of": null}
+  },
   "disclaimer": "Risk-neutral, not a forecast. These probabilities are consistent with option prices after discounting — they are not the real-world odds of the stock ending at a price. Equity options are American and this board does not de-americanise them, so index products (e.g. SPX) fit the model more cleanly than single names. A negative g-min flags a butterfly-arbitrage patch in the fitted smile. Checked on SPY, Feb 2017 to Oct 2026, with ranges rebuilt from closing quotes: the 5-95% range a week out held in 452 of 493 weeks (95% interval 88.8 to 94.1%, wider if misses hang together for more than 6 weeks). 16 of 509 weeks are left out: 14 whose range passed the quoted strikes, 2 without a sound fit. Longer expiries and other names were not checked.",
   "help": "Option prices already contain a view of the future. This board fits an SVI volatility smile to the listed chain at each expiry, then converts the fitted smile into a risk-neutral probability distribution (Breeden–Litzenberger / Gatheral). The fan shows the 5–95% and 25–75% price bands across maturities; the median is the 50th percentile. Use the expiry tabs to inspect one distribution's PDF/CDF, its fitted smile, and tail probabilities. All figures are risk-neutral — a pricing convention, not a real-world forecast. The Expiry map sums open interest times gamma, vega or vanna by strike and expiry. Its signs are a convention, not known positions: calls count positive and puts negative, as if dealers were long calls and short puts, and every contract counts as 100 shares. A level on it is not a price forecast. The chains come from the nightly options build (Unusual Whales, after the close): the option watch list, names reporting within 28 days and names that reported in the last 30 (SPY for the S&P 500). Add a name to the option list on the Watch lists board: its quotes are saved from the next stored session, and its older history only once its own pull has run. REFRESH fits the stored chain again; the board itself calls no provider.",
   "universe": [

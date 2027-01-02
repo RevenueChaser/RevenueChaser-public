@@ -81,6 +81,27 @@ class OipdMeasure(o: JsonObject) {
     }
     val totals = o.texts("totals")
 }
+/** What the straddle of a fitted expiry prices, in percent, and that range around the close. */
+class OipdMove(o: JsonObject) {
+    val date = o.str("date") ?: ""
+    val move = o.num("move")
+    val low = o.num("low")
+    val high = o.num("high")
+}
+/** The figures above the charts (`app/option_figures.py` `beside_a_fit`); [words] says why some could not be read. */
+class OipdOptions(private val o: JsonObject) {
+    val words = o.str("words")
+    val moves = o.objects("moves").map(::OipdMove)
+    fun figure(key: String) = o.obj(key)?.num("value")
+    fun day(key: String) = o.obj(key)?.str("as_of")
+}
+/** Put and call volatility at 25 delta of a fitted expiry, and the first less the second. */
+class OipdSkew(o: JsonObject) {
+    val date = o.str("date") ?: ""
+    val put = o.num("put")
+    val call = o.num("call")
+    val gap = o.num("skew")
+}
 class OipdAnswer(o: JsonObject) {
     val ticker = o.str("ticker") ?: ""
     val asof = o.str("asof")
@@ -94,6 +115,9 @@ class OipdAnswer(o: JsonObject) {
     val error = o.str("error")
     val warnings = o.texts("warnings")
     val boxes = o.objects("boxes").map { RelTile(it.str("label") ?: "", it.str("value") ?: "", listOfNotNull(it.str("line"))) }
+    /** Null in an answer kept from an older server: the [boxes] stand in its place. */
+    val options = o.obj("options")?.let(::OipdOptions)
+    val skew = o.objects("skew").map(::OipdSkew)
     val expiries = o.objects("expiries").map(::OipdExpiry)
     val fan = o.obj("fan")?.let(::OipdFan)
     val mapNote = o.obj("map")?.str("note") ?: ""
@@ -131,6 +155,38 @@ fun oipdAway(ticker: String, d: OipdAnswer?) =
 
 fun oipdPct(x: Double?) = x?.takeIf { it.isFinite() }?.let { "${fixed(it * 100, 1)}%" } ?: DASH
 fun oipdNum(x: Double?, digits: Int = 2) = x?.takeIf { it.isFinite() }?.let { fixed(it, digits) } ?: DASH
+
+// ── above the charts, the web's `expects`, `tiles`, `fitLine` and `skewRows` ──
+
+private fun signed(x: Double, digits: Int) = "${if (x > 0) "+" else ""}${fixed(x, digits)}"
+/** An expiry without a move keeps the line; only a store that could not be read has none, and its notice says so. */
+fun oipdExpects(d: OipdAnswer, e: OipdExpiry): String? {
+    val options = d.options ?: return null
+    val m = options.moves.firstOrNull { it.date == e.date }
+    return m?.move?.let { "Options price a move of about ±${fixed(it, 1)}% by ${plainDays(e.date)}, from $${oipdNum(m.low)} to $${oipdNum(m.high)}." }
+        ?: if (options.words == null) "No expected move by ${plainDays(e.date)}: no two quotes at the money." else null
+}
+/** The move of the expiry picked, then the name's 30-day volatility; each says the close it is of. */
+fun oipdTiles(d: OipdAnswer, e: OipdExpiry): List<RelTile> {
+    val options = d.options ?: return d.boxes
+    val move = options.moves.firstOrNull { it.date == e.date }?.move
+    fun of(day: String?, missing: String) = if (day != null) "close of ${plainDays(day)}" else if (options.words == null) missing else "could not be read"
+    fun tile(key: String, label: String, missing: String, say: (Double) -> String) = RelTile(label, options.figure(key)?.let(say) ?: DASH, listOf(of(options.day(key), missing)))
+    return listOf(
+        RelTile("Expected move", move?.let { "±${fixed(it, 1)}%" } ?: DASH, listOf(if (move == null) of(null, "no two quotes at the money") else "by ${plainDays(e.date)} · ${of(d.asof, "")}")),
+        tile("iv30", "IV30", "not stored") { "${fixed(it, 1)}%" },
+        tile("iv_rank", "IV rank", "needs a year of history") { fixed(it, 0) },
+        tile("iv_rv", "IV30 less realized", "not stored") { "${signed(it, 1)} pts" },
+    )
+}
+/** What v1's boxes said beside the ticker and the price; null where the boxes themselves are drawn. */
+fun oipdFitLine(d: OipdAnswer): String? {
+    val (fitted, horizon) = d.boxes.takeIf { d.options != null && it.size == 4 }?.drop(2) ?: return null
+    return "Fitted: ${fitted.value} ${if (fitted.value == "1") "expiry" else "expiries"} ${fitted.lines.joinToString("")}, up to ${horizon.value} days ahead · ${horizon.lines.joinToString("")}"
+}
+/** By expiry: its day, the put, the call and the gap in points; empty where no expiry has both sides. */
+fun oipdSkewRows(d: OipdAnswer): List<Pair<String, List<String>>> = if (d.skew.all { it.gap == null }) emptyList()
+    else d.skew.map { s -> s.date to listOf(plainDays(s.date), oipdPct(s.put), oipdPct(s.call), s.gap?.let { signed(it * 100, 1) } ?: DASH) }
 
 class OipdFigure(val label: String, val value: String, val line: String, val tone: String)
 

@@ -7,11 +7,15 @@ name, each with the session it is of. Nothing is fetched or written, and a store
 """
 from __future__ import annotations
 
+import logging
 from datetime import date, timedelta
 
+from revenuechaser.core import calendar
 from revenuechaser.core.vol_metrics import clean_ohlc, yang_zhang
 from revenuechaser.module_earnings_radar import pipeline, stored_inputs
 from revenuechaser.rcdata import read
+
+logger = logging.getLogger(__name__)
 
 #: The calendar days that hold a year of sessions, as ``pipeline.iv_from_store`` reads them.
 IV_DAYS = 400
@@ -79,3 +83,32 @@ def levels(ticker: str, today: date) -> dict:
     page = v2_stock.answer(ticker, day.isoformat(), [{"t": ticker, "day": None}]) if row in listed else None
     return {"session": day, **{k: row[k] for k in ("put_wall", "gamma_flip", "call_wall")},
             "partial": any(c["t"] == "Partial" for c in (page or {}).get("chips", ()))}
+
+
+def beside_a_fit(answer: dict) -> dict:
+    """What v2's Implied Probability screen says above its charts (#3267, #3260): the move each fitted expiry's straddle prices
+    on the chain's own session and the range that is of the close, and the volatility figures, each with its session. A store
+    that cannot be read is said in ``words`` and leaves the fit standing."""
+    dates = [e["date"] for e in answer["expiries"]]
+    out = {"words": None, "moves": [{"date": d, "move": None, "low": None, "high": None} for d in dates],
+           **{k: {"value": None, "as_of": None} for k in ("iv30", "iv_rank", "iv_rv")}}
+    if not dates:
+        return out
+    try:
+        ticker, session = answer["ticker"], date.fromisoformat(answer["asof"])
+        # the session strictly before the day after it: the chain's own, or none
+        rows = {str(r["expiry"])[:10]: r for r in read.straddles_before({ticker: session + timedelta(days=1)}, 1)}
+        for m in out["moves"]:
+            row = rows.get(m["date"])
+            found = row and next_move([row], session)
+            if found:
+                share = found[0] / 100
+                m.update(move=found[0], low=row["spot"] * (1 - share), high=row["spot"] * (1 + share))
+        iv = volatility(ticker, calendar.today_ny())
+        for k in ("iv30", "iv_rank", "iv_rv"):
+            if iv.get(k) is not None:
+                out[k] = {"value": iv[k], "as_of": iv["session"].isoformat()}
+    except Exception as exc:  # noqa: BLE001 - the fit took seconds and does not hang on these figures
+        logger.warning("implied probability: the option figures could not be read for %s", answer["ticker"], exc_info=True)
+        out["words"] = f"The expected move and the volatility figures could not all be read ({type(exc).__name__}: {exc})"[:300]
+    return out
