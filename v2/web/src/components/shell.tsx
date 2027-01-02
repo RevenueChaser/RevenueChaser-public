@@ -247,7 +247,7 @@ export function ScreenToolbar({ name, state, count, scope, onAction, off = {}, o
       <Badge kind="state" tone="sky">
         {state}
       </Badge>
-      <span className="rc-toolbar-count">{count} items</span>
+      <span className="rc-toolbar-count">{count.toLocaleString('en-US')} items</span>
       <span className="rc-toolbar-scope" title={scope}>{scope}</span>
       <span className="rc-toolbar-spacer" />
       {TOOLBAR_ACTIONS.map((action) => {

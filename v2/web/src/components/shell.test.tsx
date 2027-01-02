@@ -10,6 +10,11 @@ import { forgetTickerNames } from './tickers';
 describe('screen toolbar', () => {
   afterEach(() => act(() => void setDensity('normal')));
 
+  it('writes the number of items with its thousands comma (#3452)', () => {
+    const count = (n: number) => render(<ScreenToolbar name="X" state="ready" count={n} scope="" onAction={() => undefined} />).container.querySelector('.rc-toolbar-count')?.textContent;
+    expect([0, 999, 3730].map(count)).toEqual(['0 items', '999 items', '3,730 items']);
+  });
+
   it('draws the five presses and the density slider in the contract order', () => {
     const { container } = render(<ScreenToolbar name="X" state="ready" count={1} scope="" onAction={() => undefined} />);
     const bar = container.querySelector('[data-rc="screen-toolbar"]')!;

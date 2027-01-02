@@ -59,7 +59,7 @@ export function Panel({
           {scope !== undefined && <span className="rc-panel-scope"> · {scope}</span>}
         </h2>
         <span className="rc-panel-spacer" />
-        {count !== undefined && <Badge tone="neutral">{count}</Badge>}
+        {count !== undefined && <Badge tone="neutral">{count.toLocaleString('en-US')}</Badge>}
         {onAdd !== undefined && (
           <button type="button" className="rc-icon-button" onClick={onAdd} aria-label={`Add to ${title}`}>
             <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
