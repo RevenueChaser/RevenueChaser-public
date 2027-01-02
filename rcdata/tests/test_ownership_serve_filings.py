@@ -867,10 +867,11 @@ def test_a_warrant_or_a_preferred_at_the_price_of_the_share_is_not_the_share_295
 def test_what_a_13f_line_says_it_is_2959():
     """#2959: ``TITLE_KIND`` over titles as filers and the SEC's list write them."""
     for kind, titles in [
-            (serve.SHARE, ["COM", "com", "CL B NEW", "SPONSORED ADS", "AMERICAN DEPOSITARY SHS", "SH BEN INT", "ORD SHS"]),
+            (serve.SHARE, ["COM", "com", "CL B NEW", "SPONSORED ADS", "AMERICAN DEPOSITARY SHS", "AMERN DEP SHS", "SH BEN INT", "ORD SHS",
+                           "COM UNIT LTD PTN", "UNIT LTD PARTN", "S&P500 EQL WT ETF", "EQUAL WT ETF", "COM W/RTS TO PUR"]),
             (serve.WARRANT, ["*W EXP 08/13/202", "WT EXP 010130", "Warrant", "WTS", "RIGHT 99/99/9999"]),
-            (serve.UNIT, ["UNIT 99/99/9999", "COM UNIT LTD PTN"]),
-            (serve.PREFERRED, ["7.25%CNV PFD L", "DEP SHS PFD", "DEPOSITARY SHS", "SPON ADR PFD"]), (None, ["", " ", None])]:
+            (serve.UNIT, ["UNIT 99/99/9999", "UNIT 1 COM & 1/2"]),
+            (serve.PREFERRED, ["7.25%CNV PFD L", "DEP SHS PFD", "PFD UNIT LTD PTN", "DEPOSITARY SHS", "SPON ADR PFD"]), (None, ["", " ", None])]:
         for title in titles:
             assert duckdb.execute(f"SELECT {serve.TITLE_KIND.format('t')} FROM (SELECT ?::TEXT AS t)",
                                   [title]).fetchone() == (kind,), title

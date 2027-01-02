@@ -19,7 +19,8 @@
   62 CUSIPs of 159 in common). So do its other lines (calls, puts, principal), at any total, but for
   ``ASIDE`` of its value. Where more of it is options or principal that the amendment does not give again, that part of
   the report stays and only its kinds of line given again go (``_given``), each at a total within ``SAME`` of the first's,
-  so the shares count once and no option is lost. An addition with the
+  so the shares count once and no option only the first names is lost. Where nothing else is its alone, the newer
+  total counts for an option of the same names, however far off: a correction by 1,000 looks the same. An addition with the
   same names seldom has the same total too: none was found on the live store (30 Dec 2026). An addition left out as given again comes back when no report that counts has a name of it: the
   one that gave it again was itself replaced (UBS O'Connor 2021 Q2). The first report filed once more after a corrected
   one is the filer's newest word, and replaces it.
@@ -326,14 +327,17 @@ REPEATED = 0.5                           # an amendment with more of a report's 
 ASIDE = 0.05                             # options and principal a report given again may lack or change, of its value
 NEAR = 10.0                              # a count this near the filer's next quarter is the same position
 SAME = 1.25                              # a count this near the filer's own of a quarter beside it is the same (#2959)
-# What a line's title says it is (#2959), the first that fits: a warrant or a right, a unit, a preferred or the depositary
-# share of one (an American depositary share is none); any other title is a share's, and no title says nothing.
+# What a line's title says it is (#2959), the first that fits: a warrant or a right (not a share that comes with one, nor an
+# equal-weight fund), a unit (a partnership's common units are its shares), a preferred or the depositary share of one (an
+# American depositary share is none); any other title is a share's, and no title says nothing.
 WARRANT, UNIT, PREFERRED, SHARE = 1, 2, 3, 0
 TITLE_KIND = (r"CASE WHEN coalesce(trim({0}), '') = '' THEN NULL WHEN upper({0}) = 'COM' THEN 0 "
-              r"WHEN regexp_matches(upper({0}), '\bWARR|\bWRNT|\bWTS?\b|\bW\W*EXP\b|\bRTS?\b|\bRIGHTS?\b') THEN 1 "
-              r"WHEN regexp_matches(upper({0}), '\bUNITS?\b|\bUTS?\b') THEN 2 "
+              r"WHEN regexp_matches(upper({0}), '\bWARR|\bWRNT|\bWTS?\b|\bW\W*EXP\b|\bRTS?\b|\bRIGHTS?\b') "
+              r"AND NOT regexp_matches(upper({0}), '\bEQ(UA)?L\b|\bW/ ?(RTS?|RIGHTS?|WTS?|WARR)') THEN 1 "
+              r"WHEN regexp_matches(upper({0}), '\bUNITS?\b|\bUTS?\b') "
+              r"AND NOT regexp_matches(upper({0}), '\bCOM(MON)? UN?I?TS?\b|\bLTD P|PARTN|\bL\.?P\b') THEN 2 "
               r"WHEN regexp_matches(upper({0}), 'PFD|PREF|PERP|%') OR (regexp_matches(upper({0}), '\bDEP\b|DEPOSIT[AO]RY') "
-              r"AND NOT regexp_matches(upper({0}), '\bAD[RS]S?\b|AMERICAN|SPON')) THEN 3 ELSE 0 END")
+              r"AND NOT regexp_matches(upper({0}), '\bAD[RS]S?\b|\bAMER|SPON')) THEN 3 ELSE 0 END")
 AS_FILED = 1.05                          # a value counted this near the filed one is the filed one: no mark (#3167)
 STEADY = 2.0                             # a price that moved less than this to that quarter: that quarter can judge
 SPLIT = 1.45                             # holders' counts that moved by less (3 for 2, rounded) traded: no split
