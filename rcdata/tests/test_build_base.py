@@ -161,5 +161,5 @@ def test_a_raw_file_and_a_parquet_file_are_on_the_disk_before_they_get_their_nam
     """#3506: after a power cut a file renamed without a sync can be empty under its new name."""
     base.write_raw(tmp_path / "x.json.gz", b"{}")
     base.write_raw_json(tmp_path / "x.json", {})
-    base.upsert_partition([{"k": "a"}], [("k", "TEXT")], ["k"], tmp_path / "part-0.parquet")
+    base.upsert_partition([{"k": "a", "fetched_at": 1}], [("k", "TEXT"), ("fetched_at", "DOUBLE")], ["k"], tmp_path / "part-0.parquet")
     assert renamed == {"x.json.gz": True, "x.json": True, "part-0.parquet": True}
