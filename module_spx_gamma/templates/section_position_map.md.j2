@@ -240,7 +240,7 @@ Hourly closes: n/a (historical), the SPY bars were fetched in a later session th
 {% for leg in iron_butterfly.legs %}| {{ loop.index }} | {{ leg.action }} | {{ leg.type }} | {{ leg.strike | fmtnum }} | {{ leg.mid | fmtnum('{:,.2f}') }} | {{ leg.iv | fmtnum('{:,.1%}') }} | {{ leg.theta | fmtnum('{:,.1f}') }} |
 {% endfor %}
 
-Net credit **+{{ iron_butterfly.net_credit | fmtnum }}** · Max risk **{{ iron_butterfly.max_risk | fmtnum }}** · R:R **1 : {{ iron_butterfly.return_on_risk | fmtnum('{:,.2f}') }}** · Net Θ/day **{{ iron_butterfly.net_theta | fmtnum }}** · Breakevens **{{ iron_butterfly.lower_breakeven | fmtnum }} – {{ iron_butterfly.upper_breakeven | fmtnum }}**
+Net credit **{{ iron_butterfly.net_credit | fmtnum('{:+,.0f}') }}** · Max risk **{{ iron_butterfly.max_risk | fmtnum }}** · R:R **{{ iron_butterfly.return_on_risk | fmtnum('1 : {:,.2f}') }}** · Net Θ/day **{{ iron_butterfly.net_theta | fmtnum }}** · Breakevens **{{ iron_butterfly.lower_breakeven | fmtnum }} – {{ iron_butterfly.upper_breakeven | fmtnum }}**
 
 {% if iron_butterfly.alternates %}Alternate widths: {% for a in iron_butterfly.alternates %}**{{ a.width | fmtnum }} pts** (credit {{ a.net_credit | fmtnum }}, R:R 1 : {{ a.return_on_risk | fmtnum('{:,.2f}') }}){% if not loop.last %} · {% endif %}{% endfor %}
 {% endif %}
