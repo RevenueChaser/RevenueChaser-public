@@ -116,7 +116,31 @@ def test_what_does_not_stand_is_dropped_with_its_reason(change, why):
     ("Costs are higher in 2026, for two reasons.", "Costs rose $0.20.", False),
     ("Costs are higher in 2026, for two reasons.", "Costs rose $2000 million.", False),
     ("Costs are higher in 2026, for two reasons.", "Costs rose $2.0 billion.", False),
-    ("We have 9 plants.", "It spent $9,000,000.", False)])
+    ("We have 9 plants.", "It spent $9,000,000.", False),
+    ("We signed a five-year contract.", "It is a 5-year contract.", True),
+    ("Dollars in billions: 7.1", "Sales were $7.1 billion.", True),
+    ("It grows from 3.2 to almost 4 billion.", "It grows from $3.2 billion.", True),
+    ("Sales were $7.1bn.", "Sales were $7.1 billion.", True),
+    ("It is a $1.2-billion deal.", "A $1.2 billion deal.", True),
+    ("Revenue 41,774 -12%", "Sales were $41.8 million, down 12%.", True),
+    ("EPS $1.20 -5%", "EPS was $1.20.", True),
+    ("Sales in Q3 15% higher", "Q3 sales up 15%.", True),
+    ("In Q3 41,774 units", "It sold 41,774 units.", True),
+    ("Margin was 25.4% in the third quarter.", "Q3 25.4% margin.", True),
+    ("Margin fell 2%.", "Margin fell 2 points.", True),
+    ("Margin fell 200 basis points.", "Margin fell 2 percentage points.", True),
+    ("Sales were RMB1,234.5 million.", "Sales were RMB 1,234.5 million.", True),
+    ("We cut 2000 jobs.", "It cut 2,000 jobs.", True),
+    ("It closes on December 31 and June 30.", "It closes on Dec 31 and June 30th.", True),
+    ("It grew 3.4%.", "It grew about 3%.", True),
+    ("Sales fell.", "Sales fell in Q3 42%.", False),
+    ("Sales fell.", "Sales fell in Q4 30 million.", False),
+    ("Sales fell.", "Sales were RMB99 billion.", False),
+    ("It fell for two reasons.", "It fell $2 million.", False),
+    ("It fell for two reasons.", "It fell 2%.", False),
+    ("It fell 1.4%.", "It fell 1%.", False),
+    ("We have twenty-five plants.", "It has 5 plants.", False),
+    ("In 2026 it grew.", "It grew 20.3%.", False)])
 def test_a_figure_is_found_in_the_way_the_call_writes_it_and_no_other(said, point, stands):
     message = cr.build_user("ACME", "2026Q3", [{**TURNS[0], "content": said}], None)
     got = cm.check(cm.parse(json.dumps({"points": [{**SAID, "quote": said, "point": point}]})), cm.build_user(FIRST, message))
@@ -145,6 +169,10 @@ def test_the_source_is_the_line_the_quote_begins_in(named, quote, stands_in):
     ("Gain on investments (73) (195)", "Non-GAAP EPS was boosted by $73 million of gains.", False),
     ("Gain on investments (73) (195)", "Gains of $73 million drove adjusted EPS.", False),
     ("Excluded from adjusted EPS: gain (73)", "Gains of $73 million boosted adjusted EPS.", False),
+    ("Adjusted earnings before interest, taxes, depreciation and amortization rose on a $73 million insurance recovery",
+     "A $73 million recovery lifted adjusted EBITDA.", True),
+    ("Adjusted EPS, which excludes stock compensation, was helped by a $73 million insurance gain", "A $73 million gain helped adjusted EPS.", True),
+    ("Gain on investments (73) (195)", "The $73 million gain drove the gap between GAAP and adjusted EPS.", True),
     ("The gain of 73 added to adjusted EPS", "Gains of $73 million boosted adjusted EPS.", True),
     ("Gain on investments (73) (195)", "Gains of $73 million lifted GAAP EPS with no impact on non-GAAP EPS.", True),
     ("Gain on investments (73) (195)", "Gains of $73 million lifted GAAP EPS, to 195 vs 73 adjusted.", True)])
