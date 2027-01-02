@@ -1,4 +1,4 @@
-"""The figures of a 20-F or 40-F the SEC's companyfacts answer lacks, read from the report's own XBRL (#2174, #2975).
+"""The figures of a report the SEC's companyfacts answer lacks, read from its own XBRL (#2174, #2975, #3364).
 
 The SEC's answer holds no ``ifrs-full`` figure of a report filed after 3 April 2026 (measured 26 Dec 2026: 210
 companies, TSM's 20-F of 16 April among them), while the report itself is on disk (``raw/sec/filings/documents``,
@@ -10,10 +10,22 @@ report. Measured against the SEC's quarterly data set: 7,031 of 7,032 values equ
 
 A 40-F keeps its statements in an exhibit, under any name (#2975). Read is the one file the SEC extracts from all the
 inline XBRL of a filing (``<name>_htm.xml``: 147 of 149 stored 40-F listings name it, none twice), which
-``read_instances`` fetches beside the main document only for a report the SEC's answer lacks.
+``read_instances`` fetches beside the main document only for a report the SEC's answer lacks. The same file is
+read for a 20-F whose main document holds no figure (Harmony Gold and Sasol file theirs in parts), and for the newest
+amendment with figures where the 20-F has none at all (Aura Minerals; #3436).
 
-No 10-K: it reaches companyfacts within days, and one that stays out is a joint report (#2743). Skipped whole, with the
-reason in the sidecar:
+A 10-Q or 10-K usually reaches companyfacts within a day. One that does not is looked for in its co-filers' answers
+first (#2743); where none has it, the same extracted file is read (#3364: 59 reports of 53 companies on 30 December
+2026, three of Citigroup among them, the oldest missing since March; 21 of the 59 carry no XBRL at all, by the filing
+list, and are not asked for). Its cover page says whose it is and which fiscal period it is of: a report of several
+companies gives the parent's figures without a dimension, so it is read for the company its cover names, never for a
+subsidiary.
+
+Skipped whole, with the reason in the sidecar:
+
+- a 10-Q or 10-K that names another company on its cover, or no fiscal period, or that repeats at least
+  ``co_filer.MIN_COMPARED`` figures the SEC holds with fewer than ``co_filer.MIN_AGREE`` of them equal: after a merger
+  the other party's history can become the reported one (Vivmark, formerly Equity Residential: 3 of 134);
 
 - a report that repeats a served money figure at a thousandth (or a thousand times) of what the SEC holds for it: the
   company typed a wrong scale (GRFS, 316,000 for 318.2 million), and its new year cannot be trusted. A wrong scale on
@@ -42,21 +54,27 @@ from typing import Callable
 
 from ....core.providers import sec_edgar
 from .. import base
-from . import common, facts, filings, ixbrl
+from . import co_filer, common, facts, filings, ixbrl
 
 SIDECAR = "own_xbrl.json"
 FORM, EXHIBIT_FORM = "20-F", "40-F"
 INSTANCE = "_htm.xml"          # the end of the name of the SEC's extracted XBRL file
-#: Companies whose new report waits, and why (measured 26 and 27 Dec 2026 on every company with a missing 20-F).
+NO_FIGURE = "no tagged figure"
+PERIODS = ("Q1", "Q2", "Q3", "FY")      # ``dei:DocumentFiscalPeriodFocus`` of a 10-Q or 10-K, the SEC's own ``fp``
+#: Companies whose new report waits, and why (measured on every company with a missing report, 26 to 31 Dec 2026).
 #: Akanda would lose right older values.
 #: shortcut: a list, not a rule; each issue removes its own, with a higher ``EXTRACT_VERSION`` so they are typed again.
-LEFT_OUT = {"1888014": "older values would go (#2981)"}
+LEFT_OUT = {"1888014": "older values would go (#2981)",
+            "24545": "71 quarters of equity would move to another tag (#3337)",            # Molson Coors, 31 Dec 2026
+            "39092": "the debt of a year end would read 0 (#3371)"}                        # Friedman, 31 Dec 2026
 #: The us-gaap tag of the minority owners' part of the profit (``sec_edgar._net_income`` takes it out of the group's).
 _MINORITY = frozenset({sec_edgar._MINORITY_PART})
 #: The tags the served fields are read from, per taxonomy; the last three make a bank's top line (``facts``).
 SERVED = {"ifrs-full": frozenset({*facts.IFRS_AS_GAAP, *facts.IFRS_ADD_ONLY, *facts.IFRS_COLLECT,
                                   "InterestRevenueExpense", "FeeAndCommissionIncomeExpense", "RevenueFromInterest"}),
           "us-gaap": _MINORITY.union(*(tags for tags, _ in sec_edgar.CONCEPTS.values()))}
+#: The tags of a flow that cannot be below zero (``sec_edgar._NON_NEGATIVE_FLOWS``).
+_NEVER_NEGATIVE = frozenset(tag for field in sec_edgar._NON_NEGATIVE_FLOWS for tag in sec_edgar.CONCEPTS[field][0])
 #: A dash line written out: "no borrowings" tagged as a figure (``ixt-sec:numwordsen``). Other number words stay unread.
 _NO = frozenset({"no", "none", "nil", "zero"})
 _DOCUMENT = re.compile(r"(\d{10}-\d{2}-\d{6})\.html\.gz")
@@ -132,12 +150,14 @@ def _parts(tag: str) -> tuple[str, str]:
 
 
 class _Instance:
-    """The same three books as ``_Reader``, of the SEC's extracted file: plain XML, every value whole and signed."""
+    """The same three books as ``_Reader``, of the SEC's extracted file: plain XML, every value whole and signed; and
+    ``cover``, the words of its cover page about the filer itself (no dimension: a joint report names each filer)."""
 
     def __init__(self, document: bytes):
         self.contexts: dict[str, dict] = {}
         self.units: dict[str, list[str]] = {}
         self.facts: list[tuple] = []
+        cover = []
         for _, el in ET.iterparse(io.BytesIO(document)):
             taxonomy, name = _parts(el.tag)
             if name == "context":
@@ -158,7 +178,11 @@ class _Instance:
                     value = None
                 self.facts.append((f"{taxonomy}:{name}", el.get("contextRef"), el.get("unitRef"), "no number", value,
                                    el.get("decimals")))
+            elif "/dei/" in el.tag:
+                cover.append((name, el.get("contextRef"), (el.text or "").strip()))
             el.clear()
+        self.cover = {name: text for name, context, text in cover
+                      if context in self.contexts and not self.contexts[context]["dims"]}
 
 
 def _open(path: Path) -> _Reader | _Instance:
@@ -237,12 +261,16 @@ def _secs(body: dict, key: tuple) -> float | None:
 def _lost_signs(body: dict, found: dict) -> set[tuple]:
     """The figures whose sign cannot be trusted: one the SEC's answer holds with the opposite sign, and with it every
     figure of the same tag and sign in this report, in any unit (the new year of SABESP's depreciation and of NaaS's
-    EPS), unless another year of that sign agrees with the SEC (Polestar's equity: one year's slip)."""
+    EPS), unless another year of that sign agrees with the SEC (Polestar's equity: one year's slip). A flow that cannot
+    be negative, and is where the SEC holds another, positive figure, is another line under that tag: the report's every
+    figure of it goes (Alpha Compute: -242, -86 and 1,014 for a depreciation of 54, 35 and 193 thousand)."""
     held = {key: sec for key in found if (sec := _secs(body, key))}
     flipped = {key for key, sec in held.items() if abs(sec + found[key]) <= 0.005 * abs(sec)}
     agreed = {(*key[:2], sec > 0) for key, sec in held.items() if sec * found[key] > 0}
     lost = {(*key[:2], found[key] > 0) for key in flipped} - agreed
-    return flipped | {key for key, value in found.items() if (*key[:2], value > 0) in lost}
+    other = {key[:2] for key, sec in held.items() if found[key] < 0 < sec and key not in flipped
+             and {**facts.IFRS_AS_GAAP, **facts.IFRS_COLLECT}.get(key[1], key[1]) in _NEVER_NEGATIVE}
+    return flipped | {key for key, value in found.items() if (*key[:2], value > 0) in lost or key[:2] in other}
 
 
 def _broken_sum(body: dict, found: dict, signs: set[tuple]) -> str | None:
@@ -284,35 +312,73 @@ def _documents(cik: str) -> dict[str, tuple[Path, str]]:
     return out
 
 
-def _instance(path: Path, accession: str) -> Path | None:
-    """The stored XBRL file of the 40-F whose main document is ``path``, or None."""
-    return next(iter(path.parent.glob(f"{accession}.*{INSTANCE}.gz")), None)
+def _instances(cik: str) -> dict[str, Path]:
+    """The stored XBRL files of ``cik`` the SEC extracted, by accession."""
+    folder = filings._doc_path(cik, "x").parent
+    return {p.name.split(".", 1)[0]: p for p in sorted(folder.glob(f"*{INSTANCE}.gz"))} if folder.is_dir() else {}
+
+
+def newest_mtime(cik: str) -> float:
+    return max((p.stat().st_mtime for p in _instances(cik).values()), default=0.0)
 
 
 def reports(cik: str) -> dict[str, Path]:
-    """The files on disk that hold the statements of a 20-F or 40-F of ``cik``, by accession."""
-    found = {accn: path if form == FORM else _instance(path, accn) for accn, (path, form) in _documents(cik).items()}
-    return {accn: path for accn, path in found.items() if path is not None}
+    """The files on disk that hold the statements of a report of ``cik``, by accession."""
+    return {accn: path for accn, (path, form) in _documents(cik).items() if form == FORM} | _instances(cik)
+
+
+def _wanted(cik: str) -> dict[str, str]:
+    """``{accession: form}`` of the reports whose XBRL file the SEC extracted is to be read: each stored 40-F, and for a
+    20-F the last typing found no figure in, that report or its newest amendment, the next where the last typing found
+    none in the extracted file either (#3436); and each 10-Q and 10-K looked for in the co-filers' answers in vain
+    (#3364)."""
+    stored = {accn: form for accn, (_, form) in _documents(cik).items()}
+    out = {accn: form for accn, form in stored.items() if form == EXHIBIT_FORM}
+    skipped = read_sidecar(common.parquet_dir("sec/companyfacts") / f"cik={cik}").get("skipped", {})
+    empty = {accn for accn, form in stored.items() if form == FORM and skipped.get(accn) == NO_FIGURE}
+    nowhere = co_filer.not_found(common.raw_dir("sec/companyfacts") / cik)
+    lists = filings._subs_raws(cik) if empty or nowhere else []
+    listed = filings.parse(cik, base.read_raw_json(lists[-1])) if lists else []
+    out.update((f["accession"], f["form"]) for f in listed
+               if f["accession"] in nowhere and f["form"] in co_filer.FORMS and f["xbrl"])
+    bare = {accn for accn in _instances(cik) if skipped.get(accn) == NO_FIGURE}
+    for report in (f for f in listed if f["accession"] in empty):
+        amended = sorted((f for f in listed if f["form"] == f"{FORM}/A" and f["report_date"] == report["report_date"]),
+                         key=lambda f: (str(f["filing_date"]), f["accession"]), reverse=True)
+        one = next((f for f in [report, *amended] if f["xbrl"] and f["accession"] not in bare), None)
+        if one:
+            out[one["accession"]] = one["form"]
+    return out
 
 
 def _is_whole(content: bytes) -> bool:
-    """Whether ``content`` is a whole XBRL file and not a cut-off one or an error page sent with 200."""
+    """Whether ``content`` is a whole XBRL file and not a cut-off one or an error page sent with 200. A whole one that
+    is not valid XML counts (BT Brands' 10-K of March 2026): it would come the same again, and ``merge`` skips it."""
     try:
         for _event, element in ET.iterparse(io.BytesIO(content)):
             element.clear()
     except ET.ParseError:
-        return False
+        return content.rstrip().endswith((b"</xbrl>", b"</xbrli:xbrl>"))
     return element.tag.rpartition("}")[2] == "xbrl"
 
 
 def read_instances(ctx: base.RunContext, cik: str, held: Callable[[], set[str]], as_of: date) -> int:
-    """Fetch the XBRL file of each stored 40-F of ``cik`` the SEC's answer lacks; how many were fetched. ``held`` gives the
-    accessions the answer has, and is asked only for a 40-F whose file is not stored."""
-    fetched = 0
-    for accn, (path, form) in _documents(cik).items():
+    """Fetch the XBRL file of each report of ``cik`` that ``_wanted`` names and the SEC's answer lacks; how many were
+    fetched. ``held`` gives the accessions the answer has, and is asked only for a report whose file is not stored."""
+    fetched, stored = 0, _instances(cik)
+    for accn, form in _wanted(cik).items():
         listing = filings._exhibit_path(cik, accn, "index.json")
-        if form != EXHIBIT_FORM or _instance(path, accn) or not listing.exists() or accn in held():
+        if accn in stored or accn in held():
             continue
+        if not listing.exists():           # ``sec/filings`` stores the one of a report it reads, not an amendment's
+            r = common.sec_get(ctx, filings.index_url(cik, accn), missing_object=True)
+            if r is None:
+                ctx.issue("index_missing", f"{cik}:{accn}", "the archive holds no index.json")
+                continue
+            try:
+                base.write_raw_json(listing, r.json())
+            except ValueError as e:
+                raise base.SourceError(f"SEC {filings.index_url(cik, accn)}: the answer is not JSON") from e
         items = (base.read_raw_json(listing).get("directory") or {}).get("item") or []
         name = next((str(i.get("name")) for i in items if str(i.get("name")).endswith(INSTANCE)), None)
         if name is None:
@@ -341,6 +407,20 @@ def read_sidecar(folder: Path) -> dict:
         return {}
 
 
+def _not_its_own(body: dict, cik: str, cover: dict[str, str], found: dict) -> str | None:
+    """Why a 10-Q or 10-K is not read as the report of ``cik``, or None. No other question of ``co_filer.refusal`` is
+    asked: they tell whose report it is, which the cover does here."""
+    if cover.get("EntityCentralIndexKey", "").lstrip("0") != cik:
+        return "another company's report"
+    if cover.get("DocumentFiscalPeriodFocus") not in PERIODS:
+        return "no fiscal period"
+    pairs = [(value, sec) for key, value in found.items() if (sec := _secs(body, key)) is not None and (value or sec)]
+    equal = sum(value == sec for value, sec in pairs)
+    if len(pairs) >= co_filer.MIN_COMPARED and equal < co_filer.MIN_AGREE * len(pairs):
+        return f"{equal} of {len(pairs)} earlier figures equal"
+    return None
+
+
 def merge(body: dict, cik: str, held: set[str]) -> dict:
     """Add to ``body`` (the SEC's answer, changed in place) the figures of the reports whose accession it lacks
     (``held``: the ones it has); the sidecar's record. ``reports`` in it is every one that was on disk, held or not."""
@@ -356,7 +436,8 @@ def merge(body: dict, cik: str, held: set[str]) -> dict:
             done["skipped"][accn] = LEFT_OUT[cik]
             continue
         try:
-            found, unread = figures(_open(path))
+            reader = _open(path)
+            found, unread = figures(reader)
         except Exception as e:  # noqa: BLE001 - one unreadable report must not keep the SEC's own facts untyped
             done["skipped"][accn] = f"unreadable: {type(e).__name__}: {e}"[:200]
             continue
@@ -367,7 +448,9 @@ def merge(body: dict, cik: str, held: set[str]) -> dict:
         if filed.get(accn) is None:
             done["skipped"][accn] = "not on the filing list"
         elif not any(_money(key[2]) for key in found):
-            done["skipped"][accn] = "no tagged figure"
+            done["skipped"][accn] = NO_FIGURE
+        elif form[accn] in co_filer.FORMS and (other := _not_its_own(body, cik, reader.cover, found)):
+            done["skipped"][accn] = other
         elif wrong := _wrong_scale(body, found):
             done["skipped"][accn] = f"scale: {wrong}"
         elif lost := _lost(body, unread):
@@ -376,6 +459,7 @@ def merge(body: dict, cik: str, held: set[str]) -> dict:
             done["skipped"][accn] = f"sign: {broken}"
         else:
             day = filed[accn].isoformat()
+            period = reader.cover["DocumentFiscalPeriodFocus"] if form[accn] in co_filer.FORMS else "FY"
             done["signs"] += sorted(f"{accn} {key[1]} {key[4]}" for key in signs if key[1] in SERVED[key[0]])
             for (taxonomy, concept, unit, start, end), value in found.items():
                 if (taxonomy, concept, unit, start, end) in signs:
@@ -383,6 +467,6 @@ def merge(body: dict, cik: str, held: set[str]) -> dict:
                 units = body["facts"].setdefault(taxonomy, {}).setdefault(concept, {}).setdefault("units", {})
                 units.setdefault(unit, []).append({
                     **({"start": start} if start else {}), "end": end, "val": value, "accn": accn,
-                    "fp": "FY", "form": form[accn], "filed": day})
+                    "fp": period, "form": form[accn], "filed": day})
             done["merged"].append(accn)
     return done
