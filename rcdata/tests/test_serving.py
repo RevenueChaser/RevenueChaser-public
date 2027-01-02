@@ -440,9 +440,11 @@ def test_a_shrink_under_the_limit_swaps_in_and_leaves_a_build_issue():
 # ---- a drop a pull request means (#3510) -------------------------------------------------------------------------
 
 def _plan(monkeypatch, *entries: tuple) -> None:
-    """``PLANNED_SHRINKS`` holding ``entries``: (kind, table, version, low, high)."""
-    plan = getattr(serving, "PlannedShrink", lambda *fields: fields)
-    monkeypatch.setattr(serving, "PLANNED_SHRINKS", tuple(plan(*e) for e in entries), raising=False)
+    """``PLANNED_SHRINKS`` holding ``entries``: (kind, table, version, low, high), from pull requests 1, 2, ..."""
+    plan = getattr(serving, "PlannedShrink", None)
+    made = [(*e, n) for n, e in enumerate(entries, 1)]
+    made = [plan(**dict(zip(plan._fields, e))) for e in made] if plan else made
+    monkeypatch.setattr(serving, "PLANNED_SHRINKS", tuple(made), raising=False)
 
 
 def _rows(table: str = "t") -> int:
@@ -530,6 +532,45 @@ def test_3510_a_drop_that_lands_below_its_range_by_hand_uses_the_entry_up(monkey
     _build_t(19)
     with pytest.raises(serving.SwapRefused, match="shrinks from 19 to 10"):
         _build_t(10)
+
+
+@pytest.mark.parametrize("grown", [13, 19])
+def test_3510_a_drop_that_lands_above_its_range_by_hand_uses_the_entry_up(monkeypatch, grown):
+    _build_t(20)
+    _plan(monkeypatch, ("market", "t", V, 9, 11))
+    _build_t(13, allow_shrink=("t",))
+    _build_t(grown)
+    with pytest.raises(serving.SwapRefused, match=f"shrinks from {grown} to 10"):
+        _build_t(10)
+
+
+def test_3510_a_build_that_was_allowed_to_shrink_and_did_not_leaves_the_entry_open(monkeypatch):
+    """A request's ``allow_shrink`` names every table of its dataset, whether it gets smaller or not."""
+    _build_t(20)
+    _plan(monkeypatch, ("market", "t", V, 9, 11))
+    _build_t(20, allow_shrink=("t",))
+    _build_t(10)
+    assert _rows() == 10
+
+
+def test_3510_a_new_range_does_not_open_a_used_entry_again(monkeypatch):
+    _build_t(10)
+    _plan(monkeypatch, ("market", "t", V, 4, 6))
+    _build_t(5)
+    _build_t(9)
+    _plan(monkeypatch, ("market", "t", V, 5, 7))
+    with pytest.raises(serving.SwapRefused, match="shrinks from 9 to 5"):
+        _build_t(5)
+
+
+@pytest.mark.parametrize("entries", [(), (("market", "t", V, 4, 6),)])
+def test_3510_a_live_file_that_cannot_be_read_refuses_the_swap(monkeypatch, entries):
+    _build_t(10)
+    serving.live_path("market").write_bytes(b"not a database" * 1000)
+    _plan(monkeypatch, *entries)
+    with pytest.raises(serving.SwapRefused):
+        _build_t(5)
+    assert _leftovers() == []
 
 
 def test_3510_one_build_that_lands_two_drops_of_a_table_uses_both_entries_up(monkeypatch):

@@ -14,7 +14,8 @@ _REPO = Path(__file__).resolve().parents[2]
 BUILD = "rcdata/build/ownership/nport.py"
 GOOD = "Shrinks: fund_debt_holding 55,619 -> 42,531"
 CODE = {"PLANNED_SHRINKS": (("ownership", "fund_debt_holding", 14, 42_000, 43_000),),
-        "SERVING_SCHEMA_VERSION": {"ownership": 14}, "SHRINKS_BY_CHOICE": ("my_universe",)}
+        "SERVING_SCHEMA_VERSION": {"ownership": 14}, "SHRINKS_BY_CHOICE": ("my_universe", "market_news"),
+        "EMPTIES_BY_CHOICE": ("market_news",)}
 
 
 @pytest.mark.parametrize("path, counts", [
@@ -35,10 +36,19 @@ def test_which_files_build_a_store(path, counts):
     ("text\n\n- **Shrinks:** `fund_debt_holding 55619 -> 42531`\r\nmore", "pass"),
     (f"{GOOD}\nShrinks: my_universe 900 -> 700", "pass"),
     (f"{GOOD}.", "pass"),
+    (f"{GOOD} rows", "pass"),
+    ("Shrinks: `fund_debt_holding` 55,619 -> 42,531", "pass"),
+    ("Shrinks: **fund_debt_holding** 55,619 -> **42,531**", "pass"),
+    ("Shrinks: fund_debt_holding 42,531 -> 55,619", "fail"),        # the wrong way round
+    ("Shrinks: fund_holding 10 -> 10", "fail"),
+    ("Shrinks: my_universe 900 -> 0", "fail"),                      # the swap refuses a table that empties
+    ("Shrinks: market_news 900 -> 0", "pass"),                      # but for these
     ("Shrinks: fund_holding 1,000 -> 990", "pass"),                 # the swap lets 1 % go without an entry
     ("Shrinks: fund_holding 1,000 -> 989", "fail"),
     (f"{GOOD}, fund_holding 900 -> 700", "fail"),                   # a second table on the line is not read
     ("Shrinks: my_universe 900 -> 700 and fund_holding 900 \u2192 700", "fail"),
+    (f"{GOOD}, fund_holding 900 to 700", "fail"),
+    ("Shrinks: none - counted; fund_holding 900 -> 700", "fail"),
     ("Shrinks: fund_debt_holding 55.6k -> 42.5k", "fail"),
     ("Shrinks: none - old and new code over the same Parquet, every table has the same count", "pass"),
     ("Shrinks: none", "fail"),
