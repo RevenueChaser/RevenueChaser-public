@@ -27,6 +27,15 @@ one, passed with ``n/a``, doubled Calumet's quarters on the live site (#3279; av
 
 A pull request that changes both kinds of file needs both lines.
 
+One that changes either kind, or a file of ``rcdata/build/``, also says which check of the daily number check
+(``app/number_check/checks.py``) would see its fault come back (#3026; avo, 26 Dec 2026 23:47 Amsterdam, "A (önerim): Her gece
+kontrol"). Asked from pull request ``TRUTH_FROM`` on; the older ones were written before the rule.
+
+  Truth: <key>
+        a key of ``TRUTHS`` at the head. The repair of a wrong number that no check sees adds its check.
+  Truth: n/a - <reason>
+        no wrong number is repaired, or no second stored number can show the fault.
+
 shortcut: it reads that the line is there and names the code, not that the read was done; and of the builders under
 ``rcdata/build/`` it covers only the SEC figures' own, up to what the count can see. ``rcdata/build/base.py`` and
 ``core/config.py`` (``to_float``) can move the count and are not named, since most changes to them do not. It is read when CI
@@ -34,7 +43,7 @@ runs, not when main moves. Widen it if another file puts a wrong number live.
 
 Usage:
   python scripts/live_check_gate.py BASE_REF      the checked-out pull request against its merge-base with BASE_REF. Body and
-                                                  head commit come from the environment (PR_BODY, PR_HEAD). Prints one JSON
+                                                  head commit come from the environment (PR_BODY, PR_HEAD, PR_NUMBER). Prints one JSON
                                                   line and, under GitHub Actions, writes the outputs ``live`` (pass |
                                                   fail | skipped) and ``live_note``. Always exits 0: job ``merge-gate``
                                                   reads the output.
@@ -68,6 +77,9 @@ NOT_A_CALCULATION = {"__init__", "__main__", "cli", "freeze", "graph_layout", "h
 MOVES_ONLY = {f"module_{name}.py" for name in (
     "oipd/v2_split", "portfolio/store", "relatedness/store", "relatedness/v2_split", "spx_gamma/store",
     "swing_potential/v2_split", "watchlists/store", "welcome/v2_split")}
+
+CHECKS = "app/number_check/checks.py"
+TRUTH_FROM = 3600       # every pull request open on 2 Jan 2027 has a lower number
 
 # What the SEC figures are read with: these, and every file of the folder but the ones left out by name, which read another
 # source or come after what ``scripts/sec_count.py`` counts. A new file counts until it is named here.
@@ -150,6 +162,22 @@ def sec_verdict(files: list[str], body: str, unchanged_since, goes_back_to, not_
         "line, 'Live check: <commit>, <N> companies counted, <N> changed, <N> lost, <N> marked'; or 'Live check: take-back to <commit>' for an exact way back to an earlier main.")}
 
 
+def truth_keys(checks: str) -> set[str]:
+    """The keys of ``TRUTHS`` in the text of ``CHECKS``: job ``plan`` has nothing installed to import it with."""
+    return set(re.findall(r'^    Truth\("(\w+)"', checks, re.M))
+
+
+def truth_verdict(files: list[str], body: str, keys: set[str]) -> dict:
+    if not files:
+        return {"live": "skipped", "note": "no calculation and no store builder changed"}
+    for value in pr_body.lines("Truth", body):
+        if pr_body.reason(value) or set(re.split(r"[,\s]+", value)) <= keys:
+            return {"live": "pass", "note": f"Truth: {value}"}
+    return {"live": "fail", "note": (
+        f"a calculation or a store builder changed ({', '.join(files[:3])}{' and more' if len(files) > 3 else ''}): the PR body needs "
+        f"'Truth: <key>', the check in {CHECKS} that sees this fault ({', '.join(sorted(keys))}, or a new one), or 'Truth: n/a - <reason>'.")}
+
+
 def _git(*args: str) -> subprocess.CompletedProcess:
     # A path is a name, not a pattern: a file called ":!core/x.py" would hide the changes of core/x.py.
     return subprocess.run(["git", "--literal-pathspecs", *args], capture_output=True, text=True)
@@ -162,7 +190,7 @@ def _changed(*between: str) -> list[str] | None:
     return None if diff.returncode else [path for path in diff.stdout.split("\0") if path]
 
 
-def from_checkout(base_ref: str, body: str, head: str) -> dict:
+def from_checkout(base_ref: str, body: str, head: str, number: int = 0) -> dict:
     changed, meanwhile = _changed(f"{base_ref}...{head}"), _changed(f"{head}...{base_ref}")
     if changed is None or meanwhile is None:
         raise RuntimeError(f"git diff between {base_ref} and {head} failed")
@@ -184,7 +212,10 @@ def from_checkout(base_ref: str, body: str, head: str) -> dict:
     board = verdict(files, body, lambda commit: _git("diff", "--quiet", commit, head, "--", *files).returncode == 0)
     sec = sec_verdict([path for path in changed if reads_sec(path)], body, same_sec_code, goes_back_to,
                       [path for path in meanwhile if reads_sec(path)])
-    asked = [result for result in (board, sec) if result["live"] != "skipped"]
+    builds = [path for path in changed if calculates(path) or reads_sec(path)
+              or path.startswith("rcdata/build/") and path.endswith(".py") and "tests" not in path.split("/")]
+    truth = truth_verdict(builds if number >= TRUTH_FROM else [], body, truth_keys(_git("show", f"{head}:{CHECKS}").stdout))
+    asked = [result for result in (board, sec, truth) if result["live"] != "skipped"]
     if not asked:
         return board
     return {"live": "fail" if any(result["live"] == "fail" for result in asked) else "pass",
@@ -196,7 +227,8 @@ def main(argv: list[str]) -> int:
         print(__doc__)
         return 2
     try:
-        result = from_checkout(argv[0], os.environ.get("PR_BODY", ""), os.environ.get("PR_HEAD") or "HEAD")
+        result = from_checkout(argv[0], os.environ.get("PR_BODY", ""), os.environ.get("PR_HEAD") or "HEAD",
+                               int(os.environ.get("PR_NUMBER") or 0))
     except Exception as error:  # the gate must never hide the test results of the same run
         result = {"live": "fail", "note": f"live_check_gate.py could not read the diff: {error}"}
     pr_body.say(json.dumps(result))

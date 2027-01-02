@@ -176,6 +176,7 @@ jobs:
           BASE: origin/${{ github.base_ref }}
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: python scripts/live_check_gate.py "$BASE" || { echo "live=fail"; echo "live_note=live_check_gate.py crashed before its verdict"; } >> "$GITHUB_OUTPUT"
       - id: design
         # A pull request that changes a v2 screen says in its body that it was read against the three design skills, or
