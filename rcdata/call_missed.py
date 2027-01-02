@@ -6,8 +6,9 @@ is missing. On those 30 calls it found 37 of the 69, two of them half wrongly, a
 30 told already. The prompt was written from the same calls. So no board shows the points before ten calls nobody had read are counted.
 
 What the trial showed is dealt with in :func:`check`: a point the model itself marks as told already is dropped, at most
-:data:`MAX_POINTS` stay, a quote may run over the release's own line ends, and a one-time item may not say that it moved an adjusted
-figure when its quote does not. Of the 193 points 152 stand: 36 of the important things and half of one, 108 lesser ones, 5 told already, 2 wrong.
+:data:`MAX_POINTS` stay, a quote may run over the release's own line ends, each figure of a point is written somewhere in the call
+or the release, and a one-time item may not say that it moved an adjusted figure when its quote does not. Of the 193 points 152
+stand: 36 of the important things and half of one, 108 lesser ones, 5 told already, 2 wrong.
 The list of the analysts' questions, which the model makes first, stays in the raw reply: it calls far too many unanswered.
 """
 from __future__ import annotations
@@ -28,11 +29,30 @@ GUIDE_QUOTE, NUMBER_QUOTE = 220, 200
 KINDS = ("guide", "one_time", "reason", "danger", "dodged", "people", "deal", "misleading")
 WEIGHTS = ("must_know", "detail")
 TOLD = "told already"
+OVER = "over MAX_POINTS"
 #: A point that says an item moved an adjusted figure: such a figure leaves one-time items out, so the quote has to say it too. On
 #: the trial's calls the model read the sign of a reconciliation table wrongly (Cisco's tax item and its investment gains).
-_MOVED_ADJUSTED = re.compile(r"\b(?:add(?:ed|s)?|lift(?:ed|s)?|boost(?:ed|s)?|help(?:ed|s)?|flatter(?:ed|s)?|rais(?:ed|es)|increas(?:ed|es)|cut|hurt|"
-                             r"reduc(?:ed|es)|lower(?:ed|s))\b"
-                             r"(?:(?!exclud|left out|outside|\bwithout|\bnot\b)(?:[^.;,]|[.,]\d)){0,60}?\b(?:non-gaap|adjusted)\b", re.I)
+_ADJUSTED = r"\b(?:non-gaap|adjusted)\b"
+_MOVED_ADJUSTED = re.compile(
+    r"\b(?:add(?:ed|s|ing)?|lift(?:ed|s|ing)?|boost(?:ed|s|ing)?|help(?:ed|s|ing)?|flatter(?:ed|s|ing)?|rais(?:ed|es|ing)|increas(?:ed|es|ing)|"
+    r"dr(?:ove|ives|iving)|cut(?:s|ting)?|hurt(?:s|ing)?|reduc(?:ed|es|ing)|lower(?:ed|s|ing))\b"
+    r"(?:(?!exclud|left out|remov|outside|\bwithout|\bnot?\b|\bvs\b|\bversus\b|\bagainst\b|\bcompared\b|\bwhile\b|\bbut\b)(?:[^.;,]|[.,]\d)){0,60}?" + _ADJUSTED
+    + "|" + _ADJUSTED + r"(?:[^.;,]|[.,]\d){0,30}? (?:was|were|is|are) (?:\w+ly )?(?:lifted|boosted|helped|flattered|raised|increased|cut|hurt|reduced|lowered) by\b", re.I)
+#: Words by which a quote says that the adjusted figure leaves the item out: it then names the figure and does not say that it moved.
+_LEFT_OUT = re.compile(r"exclud|adjustments?\b|reconcil|not includ|before ", re.I)
+
+#: A period's name or a day, whose digits are no figure: "Q3'27", "2H27", "FY 2026", "2027", "September 30".
+_NO_FIGURE = re.compile(r"\b(?-i:January|February|March|April|May|June|July|August|September|October|November|December) \d{1,2}\b(?![.,]\d|\s*(?:%|percent|thousand|million|billion))|"
+                        r"\b(?:[QH][1-4]|[1-4][QH])(?:[\s-]?(?:FY|CY|of)?\s?['’]?(?:20)?\d\d)?\b|\b(?:FY|CY|fiscal(?: year)?)\s?['’]?(?:20)?\d\d\b|['’]\d\d\b|"
+                        r"(?<![$€£\d.,])\b(?:19|20)\d\d\b(?![.,]?\d|\s*(?:%|percent|thousand|million|billion))", re.I)
+_FIGURE = re.compile(rf"(?<![A-Za-z\d.])(?P<n>{call_read._NUMBER.pattern})\)?\s*(?:(?P<pct>%|percent\b)|(?P<bp>basis points?\b|bps?\b)|(?P<cent>cents?\b|¢)|"
+                     r"(?P<scale>thousand|million|billion|trillion|[KkMB]\b)|(?P<unit>))", re.I)
+_SCALE = {"thousand": 1e3, "k": 1e3, "million": 1e6, "m": 1e6, "billion": 1e9, "b": 1e9, "trillion": 1e12}
+_NUMBER_WORDS = ("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen "
+                 "eighteen nineteen twenty").split()
+_NUMBER_WORD = re.compile(rf"\b({'|'.join(_NUMBER_WORDS)})\b(?!-)(?: (thousand|million|billion|trillion)\b)?", re.I)
+#: What stands between the two ends of a range.
+_TO = re.compile(r"\s*(?:[-–—]|to|and)\s*[$€£]?\s*", re.I)
 
 #: The text that was tried, word for word: another word is another trial and another version.
 SYSTEM = (
@@ -143,16 +163,37 @@ def parse(raw) -> dict | None:
     return {"points": points}
 
 
-def _never_written(point: str, text: str) -> bool:
-    """Whether ``point`` carries a number ``text`` writes nowhere, neither as it stands nor in thousands, millions or more, rounded
-    as the point rounds it: "$41.8M" is the 41,774 of a table in thousands."""
-    have = set(call_read.numbers_in(text)) | {float(n) for n, word in enumerate(call_read._WORDS) if re.search(rf"\b{word}\b", text, re.I)}
-    for m in call_read._NUMBER.finditer(call_read._PERIOD.sub(" ", point)):
-        half = 0.5 * 10.0 ** -len(m[0].partition(".")[2]) * (1 + 1e-9)        # 12.5 is told as 13 and as 12
-        value = float(m[0].replace(",", ""))
-        if not any(abs(h * scale - value) <= half for scale in (1, 1e-3, 1e-6, 1e3, 1e6) for h in have):
-            return True
-    return False
+def _figures(text: str) -> list[tuple[str, float, float]]:
+    """``(kind, value, half of its last digit)`` of every figure ``text`` writes in digits: ``%`` (basis points too), ``scaled``
+    (with its thousand, million ...) or ``plain``; cents are 0.01 of a plain one. The low end of a range takes the unit of its
+    high end ("$70-75 million"). A period's name and a digit in a word ("HBM4") are none."""
+    text = _NO_FIGURE.sub(" ", text)
+    found, out = list(_FIGURE.finditer(text)), []
+    kind, by, start = "plain", 1.0, None
+    for m in reversed(found):
+        own = (("%", 1.0) if m["pct"] else ("%", 0.01) if m["bp"] else ("plain", 0.01) if m["cent"] else
+               ("scaled", _SCALE[m["scale"].lower()]) if m["scale"] else None)
+        if own or start is None or not _TO.fullmatch(text[m.end("n"):start]):
+            kind, by = own or ("plain", 1.0)
+        start = m.start("n")
+        out.append((kind, float(m["n"].replace(",", "")) * by, 0.5 * 10.0 ** -len(m["n"].partition(".")[2]) * by))
+    return out
+
+
+def _all_written(point: str, text: str) -> bool:
+    """Whether ``text`` writes every figure of ``point``, as it is or rounded as the point rounds it. A bare figure may be a table's
+    cell: a percent, or thousands or millions ("$41.8M" is the 41,774 of a table in thousands)."""
+    have = [(kind, value) for kind, value, _half in _figures(text)] + [
+        ("scaled" if m[2] else "plain", _NUMBER_WORDS.index(m[1].lower()) * _SCALE.get((m[2] or "").lower(), 1.0))
+        for m in _NUMBER_WORD.finditer(text)]
+
+    def found(kind: str, value: float, half: float) -> bool:
+        near = min(half, 0.1 * abs(value)) + 1e-9 * abs(value)      # a figure of one digit is not rounded by a quarter of itself
+        return any(abs(other * by - value) <= near for its, other in have
+                   for by in ((1.0, 1e3, 1e6) if its == "plain" and kind == "scaled" else
+                              (1.0,) if its == "plain" or (its == "%") == (kind == "%") else ()))
+
+    return all(found(*figure) for figure in _figures(point))
 
 
 def _why_not(p: dict, src: dict[str, tuple[str, str]], whole: str) -> str:
@@ -171,9 +212,10 @@ def _why_not(p: dict, src: dict[str, tuple[str, str]], whole: str) -> str:
     if not call_read.quoted(quote, text, whole_numbers=True) and not (
             role == "release" and call_read._one_row(call_read._lines(quote, p["source"], src), src)):
         return "quote not in its source"
-    if _never_written(p["point"], whole):
+    if not _all_written(p["point"], whole):
         return "a number the call never writes"
-    if p["kind"] == "one_time" and _MOVED_ADJUSTED.search(p["point"]) and not call_read._ADJUSTED.search(quote):
+    if p["kind"] == "one_time" and _MOVED_ADJUSTED.search(p["point"]) and (
+            not call_read._ADJUSTED.search(quote) or _LEFT_OUT.search(quote)):
         return "moves an adjusted figure, the quote does not say so"
     return ""
 
@@ -186,15 +228,17 @@ def check(answer: dict, message: str) -> dict:
     whole = " ".join(text for role, text in src.values() if role not in ("promise", "filing"))
     points, dropped = [], []
     for i, p in enumerate(answer["points"]):
-        why = _why_not(p, src, whole) or (call_read.OVER if len(points) >= MAX_POINTS else "")
+        why = _why_not(p, src, whole) or (OVER if len(points) >= MAX_POINTS else "")
         if why:
             dropped.append({"field": "points", "index": i, "why": why})
             continue
+        if not call_read.quoted(p["quote"], src[p["source"]][1], whole_numbers=True):       # it stands in lines beside the one named
+            p = {**p, "source": call_read._lines(p["quote"], p["source"], src)[0]}
         points.append({**{k: p[k] for k in ("kind", "weight", "point", "source", "quote")},
-                       "in_quote": call_read._line_stands(p["point"], p["quote"], src[p["source"]][1]),
+                       "in_quote": _all_written(p["point"], p["quote"]),
                        "from": "release" if p["source"].startswith("R") else "call",
                        **call_read._who(p, src, who, {})})
-    told, over = (sum(d["why"] == w for d in dropped) for w in (TOLD, call_read.OVER))
+    told, over = (sum(d["why"] == w for d in dropped) for w in (TOLD, OVER))
     return {"prompt_version": PROMPT_VERSION, "points": points, "dropped": dropped,
             "checked": {"kept": len(points), "dropped": len(dropped) - told - over, "told": told, "capped": over,
                         "release": any(k.startswith("R") for k in src), "rules": CHECK_VERSION}}

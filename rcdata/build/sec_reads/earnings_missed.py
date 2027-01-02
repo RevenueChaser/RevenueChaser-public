@@ -25,8 +25,10 @@ MAX_TOKENS = 8_000
 def scope() -> list[str]:
     listed = transcripts.watch_tickers()
     held = {str(r.get("ticker") or "").strip().upper() for r in read.earnings_transcript_calls()}
-    watched = earnings_call._tickers_by_cik(sorted(t for t in held if t and norm_ticker(t) in listed))
-    return sorted({cik for cik, _hash in earnings_second.answers()} & set(watched))
+    wanted = sorted(t for t in held if t and norm_ticker(t) in listed)
+    if not wanted:
+        return []                                               # no list can be read: nobody is asked
+    return sorted({cik for cik, _hash in earnings_second.answers()} & set(earnings_call._tickers_by_cik(wanted)))
 
 
 def inputs(ciks: list[str]) -> tuple[dict[str, Input], dict[str, str]]:

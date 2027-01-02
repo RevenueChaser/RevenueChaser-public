@@ -104,10 +104,62 @@ def test_what_does_not_stand_is_dropped_with_its_reason(change, why):
     assert _why(**change) == why
 
 
+@pytest.mark.parametrize("said, point, stands", [
+    ("Earnings grew by 15 cents.", "Earnings grew $0.15.", True),
+    ("Margin fell 150 basis points.", "Margin fell 1.5%.", True),
+    ("We opened fifteen sites.", "It opened 15 sites.", True),
+    ("We expect two million users.", "It expects 2 million users.", True),
+    ("We expect it in the second half of 2027.", "It comes in 2H27, not Q3'27 or on June 30, 2027.", True),
+    ("We spend $70 million to $75 million.", "It spends $70-75 million.", True),
+    ("Costs are higher in 2026, for two reasons.", "Costs rose 0%.", False),
+    ("Costs are higher in 2026, for two reasons.", "Costs rose 42%.", False),
+    ("Costs are higher in 2026, for two reasons.", "Costs rose $0.20.", False),
+    ("Costs are higher in 2026, for two reasons.", "Costs rose $2000 million.", False),
+    ("Costs are higher in 2026, for two reasons.", "Costs rose $2.0 billion.", False),
+    ("We have 9 plants.", "It spent $9,000,000.", False)])
+def test_a_figure_is_found_in_the_way_the_call_writes_it_and_no_other(said, point, stands):
+    message = cr.build_user("ACME", "2026Q3", [{**TURNS[0], "content": said}], None)
+    got = cm.check(cm.parse(json.dumps({"points": [{**SAID, "quote": said, "point": point}]})), cm.build_user(FIRST, message))
+    assert [d["why"] for d in got["dropped"]] == ([] if stands else ["a number the call never writes"])
+    assert [p["in_quote"] for p in got["points"]] == [True] * stands
+
+
+@pytest.mark.parametrize("point, in_quote", [
+    ("A $41.8 million impairment.", True),                       # a table in thousands
+    ("A $41.8 million impairment beside sales up 9%.", False)])  # the 9% is another turn's
+def test_in_quote_reads_the_quote_alone_by_the_same_rules(point, in_quote):
+    (kept,) = _points({"kind": "one_time", "source": "R2", "quote": "Impairment of goodwill 41,774 12", "point": point})["points"]
+    assert kept["in_quote"] is in_quote
+
+
+@pytest.mark.parametrize("named, quote, stands_in", [
+    ("R1", "Impairment of goodwill 41,774 12", "R2"),
+    ("R4", "The plan closes two plants and moves their work to Ohio by June.", "R3"),
+    ("R2", "Impairment of goodwill 41,774 12", "R2")])
+def test_the_source_is_the_line_the_quote_begins_in(named, quote, stands_in):
+    (kept,) = _points({"source": named, "quote": quote, "point": "A charge."})["points"]
+    assert kept["source"] == stands_in
+
+
+@pytest.mark.parametrize("quote, point, stands", [
+    ("Gain on investments (73) (195)", "Non-GAAP EPS was boosted by $73 million of gains.", False),
+    ("Gain on investments (73) (195)", "Gains of $73 million drove adjusted EPS.", False),
+    ("Excluded from adjusted EPS: gain (73)", "Gains of $73 million boosted adjusted EPS.", False),
+    ("The gain of 73 added to adjusted EPS", "Gains of $73 million boosted adjusted EPS.", True),
+    ("Gain on investments (73) (195)", "Gains of $73 million lifted GAAP EPS with no impact on non-GAAP EPS.", True),
+    ("Gain on investments (73) (195)", "Gains of $73 million lifted GAAP EPS, to 195 vs 73 adjusted.", True)])
+def test_only_the_quote_lets_an_item_move_an_adjusted_figure(quote, point, stands):
+    release = {**RELEASE, "text": f"Acme reports\n{quote}\nGain on investments (73) (195)"}
+    got = cm.check(cm.parse(json.dumps({"points": [{**SAID, "kind": "one_time", "source": "R2", "quote": quote, "point": point}]})),
+                   cm.build_user(FIRST, cr.build_user("ACME", "2026Q3", TURNS, release)))
+    assert [d["why"] for d in got["dropped"]] == ([] if stands else ["moves an adjusted figure, the quote does not say so"])
+
+
 def test_six_points_stay_in_the_models_order_and_one_told_already_takes_no_place():
     got = _points({"known": "yes"}, *({"weight": "detail"} if n % 2 else {} for n in range(8)))
     assert [p["weight"] for p in got["points"]] == ["must_know", "detail"] * 3
     assert [got["checked"][k] for k in ("kept", "dropped", "told", "capped")] == [6, 0, 1, 2]
+    assert got["dropped"][-1]["why"] == cm.OVER == "over MAX_POINTS"
 
 
 def test_what_the_hash_leaves_out_lends_a_point_no_number():
@@ -186,6 +238,13 @@ def test_the_watch_lists_read_calls_are_asked_once_and_only_on_request(env):
     _store("1", {**FIRST, "cause": []}, at=2.0)                 # a recheck changed the first answer of the same call
     fx.run(reads.NAME, reread=True)
     assert len(env) == 1
+
+
+def test_without_a_watch_list_nobody_is_asked(env, monkeypatch):
+    _store("1")
+    monkeypatch.setattr(transcripts, "watch_tickers", set)
+    monkeypatch.setattr(earnings_call, "_tickers_by_cik", lambda tickers: pytest.fail("no ticker to look up"))
+    assert earnings_missed.scope() == []
 
 
 def test_the_builder_asks_it_after_the_reading_it_completes():
