@@ -19,18 +19,27 @@ one, passed with ``n/a``, doubled Calumet's quarters on the live site (#3279; av
         printed by ``scripts/sec_count.py``. No SEC-reading file differs between the commit and the head, one that came in
         with a merge of main included, and main holds no change to one that the pull request has not taken in.
 
+A file that makes the served fundamentals tables of those figures (``SERVED``: an old and a new company number joined,
+Compustat beside the SEC, the segments) has a line of its own in the same way: the count above ends before it (#3297; avo,
+30 Dec 2026 09:25 Amsterdam, a trial build at every change).
+
+  Live check: <commit>, trial build of <N> companies, <N> changed, <N> lost, <N> marked, <N> tables differ, <N> views redefined
+        printed by ``scripts/trial_build.py``.
+
   Live check: take-back to <commit>
         for a pull request that puts every SEC-reading file, and every other file it changes but tests and notes, back exactly
         as ``main`` had it at that commit: a bad change goes out without the count, which stops while the store is half typed
         (avo, 29 Dec 2026 12:30 Amsterdam, "A"). Not seen: whether that state was a good one, and a file the bad change
         touched that stays as it is and is no SEC-reading one (``tables.py``, ``cik_history.py``). Put those back too.
+        It does for a file of ``SERVED`` as well.
 
-A pull request that changes both kinds of file needs both lines.
+A pull request that changes more than one kind of file needs the line of each.
 
 shortcut: it reads that the line is there and names the code, not that the read was done; and of the builders under
-``rcdata/build/`` it covers only the SEC figures' own, up to what the count can see. ``rcdata/build/base.py`` and
-``core/config.py`` (``to_float``) can move the count and are not named, since most changes to them do not. It is read when CI
-runs, not when main moves. Widen it if another file puts a wrong number live.
+``rcdata/build/`` it covers only the SEC figures' own, up to what the count and the trial build can see.
+``rcdata/build/base.py``, ``rcdata/build/cik_history.py``, ``wrds_fund.py`` and ``core/config.py`` (``to_float``) can move one
+of the two and are not named, since most changes to them do not. It is read when CI runs, not when main moves.
+Widen it if another file puts a wrong number live.
 
 Usage:
   python scripts/live_check_gate.py BASE_REF      the checked-out pull request against its merge-base with BASE_REF. Body and
@@ -46,6 +55,9 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Callable
+from functools import partial
+from typing import NamedTuple
 
 if __package__:
     from . import pr_body
@@ -76,6 +88,8 @@ NOT_COUNTED = {f"{SEC_FOLDER}{name}.py" for name in (
     "av_earnings", "av_estimates", "av_keys", "differences", "earnings", "estimates", "finnhub_earnings", "fsds",
     "nasdaq_earnings", "recommendation", "regions", "sec_releases", "segment_split", "tables", "transcripts", "uw_frozen", "wrds_fund",
     "yf_earnings", "yf_upgrades")}
+# What makes the served tables of the typed figures, so that only ``scripts/trial_build.py`` shows what it moves.
+SERVED = {f"{SEC_FOLDER}{name}.py" for name in ("differences", "fsds", "regions", "segment_split", "tables")}
 
 # A board keeps thresholds in these too (``module_welcome/rules_v2.yaml``, ``module_financials/config/sector_defaults.json``).
 RULES = (".yaml", ".yml", ".json")
@@ -83,6 +97,8 @@ RULES = (".yaml", ".yml", ".json")
 READ = re.compile(r"^`?([0-9a-f]{7,40})`?\s*,\s*\d[\d,.]*\s+names? changed\s*,\s*\d[\d,.]*\s+above\b", re.I)
 COUNT = re.compile(r"^`?([0-9a-f]{7,40})`?\s*,\s*[1-9][\d,.]*\s+companies counted\s*,\s*\d[\d,.]*\s+changed\s*,"
                    r"\s*\d[\d,.]*\s+lost\s*,\s*\d[\d,.]*\s+marked\b", re.I)
+TRIAL = re.compile(r"^`?([0-9a-f]{7,40})`?\s*,\s*trial build of [1-9][\d,.]* companies\s*,\s*\d[\d,.]*\s+changed\s*,"
+                   r"\s*\d[\d,.]*\s+lost\s*,\s*\d[\d,.]*\s+marked\s*,\s*\d[\d,.]*\s+tables differ\b", re.I)
 BACK = re.compile(r"^take-back to `?([0-9a-f]{7,40})\b", re.I)
 
 
@@ -125,29 +141,46 @@ def verdict(files: list[str], body: str, unchanged_since) -> dict:
         "'Live check: <commit>, <N> names changed, <N> above the limit', or 'Live check: n/a - <reason>'.")}
 
 
-def sec_verdict(files: list[str], body: str, unchanged_since, goes_back_to, not_taken_in: list[str]) -> dict:
-    """As ``verdict``, for the files SEC figures are read with: only a count of the companies passes, or an exact way
-    back to a state of main (``goes_back_to(commit)``)."""
+class Proof(NamedTuple):
+    """The one line that does for a kind of file: which files, what they are, what the run is called, its script and its line."""
+    owns: Callable[[str], bool]
+    files: str
+    run: str
+    script: str
+    line: re.Pattern
+    form: str
+
+
+PROOFS = (
+    Proof(reads_sec, "a file that SEC figures are read with", "count", "scripts/sec_count.py", COUNT,
+          "<N> companies counted, <N> changed, <N> lost, <N> marked"),
+    Proof(SERVED.__contains__, "a file that makes the served fundamentals tables", "trial build", "scripts/trial_build.py", TRIAL,
+          "trial build of <N> companies, <N> changed, <N> lost, <N> marked, <N> tables differ, <N> views redefined"))
+
+
+def proof_verdict(proof: Proof, files: list[str], body: str, unchanged_since, goes_back_to, not_taken_in: list[str]) -> dict:
+    """As ``verdict``, for the files of ``proof``: only its own line passes, or an exact way back to a state of main
+    (``goes_back_to(commit)``)."""
     if not files:
-        return {"live": "skipped", "note": "no SEC-reading file changed"}
-    problem = "no line with a count of the companies in the PR body ('n/a' does not do here)"
+        return {"live": "skipped", "note": f"not changed: {proof.files}"}
+    problem = f"no line of a {proof.run} of the companies in the PR body ('n/a' does not do here)"
     if not_taken_in:
-        return {"live": "fail", "note": (f"the base holds a change to {', '.join(not_taken_in)} that this pull request, which changes "
-                                         "SEC-reading files too, has not taken in. Merge the base in and count again.")}
+        return {"live": "fail", "note": (f"the base holds a change to {', '.join(not_taken_in)}, and this pull request, which changes "
+                                         f"{proof.files} too, has not taken it in. Merge the base in and run the {proof.run} again.")}
     for value in pr_body.lines("Live check", body):
-        count = COUNT.match(value)
-        if count and unchanged_since(count[1]):
+        read = proof.line.match(value)
+        if read and unchanged_since(read[1]):
             return {"live": "pass", "note": value}
-        if count:
-            problem = f"the count ran on {count[1]}, and an SEC-reading file differs between that commit and the head"
+        if read:
+            problem = f"the {proof.run} ran on {read[1]}, and such a file differs between that commit and the head"
         back = BACK.match(value)
         if back and goes_back_to(back[1]):
             return {"live": "pass", "note": value}
         if back:
             problem = f"{back[1]} was never main's own state, or a file of the head is not as it was there, or main changed one since"
     return {"live": "fail", "note": (
-        f"a file that SEC figures are read with changed ({', '.join(files)}): {problem}. Run scripts/sec_count.py and add its last "
-        "line, 'Live check: <commit>, <N> companies counted, <N> changed, <N> lost, <N> marked'; or 'Live check: take-back to <commit>' for an exact way back to an earlier main.")}
+        f"{proof.files} changed ({', '.join(files)}): {problem}. Run {proof.script} and add its last line, "
+        f"'Live check: <commit>, {proof.form}'; or 'Live check: take-back to <commit>' for an exact way back to an earlier main.")}
 
 
 def _git(*args: str) -> subprocess.CompletedProcess:
@@ -168,23 +201,23 @@ def from_checkout(base_ref: str, body: str, head: str) -> dict:
         raise RuntimeError(f"git diff between {base_ref} and {head} failed")
     files = [path for path in changed if calculates(path)]
 
-    def same_sec_code(commit: str) -> bool:
+    def same_code(proof: Proof, commit: str) -> bool:
         since = _changed(commit, head)
-        return since is not None and not any(map(reads_sec, since))
+        return since is not None and not any(map(proof.owns, since))
 
-    def goes_back_to(commit: str) -> bool:
+    def goes_back_to(proof: Proof, commit: str) -> bool:
         # --first-parent: a commit inside a merged branch was never what main held.
         full = _git("rev-parse", "--verify", f"{commit}^{{commit}}").stdout.strip()
         mine = [path for path in changed if not path.endswith(".md") and "tests" not in path.split("/")]
         # A file of these that main changed meanwhile would be merged into something that never was main's.
-        return (bool(full) and full in _git("rev-list", "--first-parent", base_ref).stdout.split() and same_sec_code(full)
+        return (bool(full) and full in _git("rev-list", "--first-parent", base_ref).stdout.split() and same_code(proof, full)
                 and not set(mine) & set(meanwhile)
                 and _git("diff", "--quiet", full, head, "--", *mine).returncode == 0)
     # An unknown commit (a typo, a force-push) makes git exit 128, which is not "unchanged".
     board = verdict(files, body, lambda commit: _git("diff", "--quiet", commit, head, "--", *files).returncode == 0)
-    sec = sec_verdict([path for path in changed if reads_sec(path)], body, same_sec_code, goes_back_to,
-                      [path for path in meanwhile if reads_sec(path)])
-    asked = [result for result in (board, sec) if result["live"] != "skipped"]
+    proofs = [proof_verdict(proof, list(filter(proof.owns, changed)), body, partial(same_code, proof), partial(goes_back_to, proof),
+                            list(filter(proof.owns, meanwhile))) for proof in PROOFS]
+    asked = [result for result in (board, *proofs) if result["live"] != "skipped"]
     if not asked:
         return board
     return {"live": "fail" if any(result["live"] == "fail" for result in asked) else "pass",

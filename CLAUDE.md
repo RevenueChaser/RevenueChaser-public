@@ -125,6 +125,11 @@ Code, comments, commit messages, issues and docs are written in **English**.
   needs a new count, and so does one that `main` got: CI does not run again when `main` moves, so look before the merge.
   An exact way back to an earlier `main` needs no count: `Live check: take-back to <commit of main>` (avo 29 Dec 2026).
   Name a commit whose figures were right, and put back every file of the bad change: the gate cannot see either.
+- **A PR that changes how the served fundamentals tables are made names its trial build** (avo 30 Dec 2026, #3297). For
+  `tables.py`, `segment_split.py`, `regions.py`, `differences.py` and `fsds.py` in `rcdata/build/fundamentals/` the same rules
+  hold with another command, because the count above ends before them: `python -m revenuechaser.scripts.trial_build
+  <live commit> <PR head> --out <dir>` on the server builds the store twice on a copy. It needs no question to avo each time,
+  and it holds the builder's lock while it runs.
 - **TDD, read in CI:** "seen red first" is the `red-on-base` job's result (the PR's new tests run against the
   merge-base), quoted in the PR report. It does not cover e2e tests: say "e2e: not checked". A mutation check is a
   commit: push the mutation, read the red run, push the revert; required only for money, store, identity and
