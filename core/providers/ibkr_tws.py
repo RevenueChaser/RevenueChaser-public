@@ -63,10 +63,10 @@ import socket
 import struct
 import time
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, time as clock_time
 from pathlib import Path
 
-from .. import config, ibkr_login
+from .. import calendar, config, ibkr_login
 from . import spend
 
 # The socket seam: the tests replace it with a fake gateway, so the suite opens no socket.
@@ -78,6 +78,9 @@ CLIENT_ID = 73
 CONNECT_TIMEOUT_S = 5.0
 # A year of daily bars comes back in a second or two; a minute leaves room for a busy historical farm.
 READ_TIMEOUT_S = 60.0
+# Interactive Brokers' published daily reset for North America, New York time, Sunday to Friday (interactivebrokers.ie,
+# system status page): its servers may not answer then (#3470).
+RESET = clock_time(0, 15), clock_time(1, 45)
 MAX_FRAME = 16 * 1024 * 1024
 START_API, REQ_HISTORICAL_DATA, REQ_CONTRACT_DETAILS, REQ_HISTORICAL_NEWS, REQ_MKT_DATA = 71, 20, 9, 86, 1
 CANCEL_MKT_DATA = 2
@@ -152,6 +155,12 @@ class OptionContract:
     def fields(self) -> list:
         return [self.con_id, self.symbol, "OPT", self.expiry, self.strike, self.right, self.multiplier, "SMART", "",
                 "USD", "", self.trading_class]
+
+
+def in_daily_reset() -> bool:
+    """Whether Interactive Brokers resets its servers now (:data:`RESET`)."""
+    now = calendar.now_ny()
+    return now.weekday() != 5 and RESET[0] <= now.time() < RESET[1]
 
 
 def contracts_file() -> Path:
