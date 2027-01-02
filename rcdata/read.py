@@ -25,6 +25,7 @@ from datetime import date, timedelta
 from typing import Iterable, Mapping
 
 from ..core import calendar
+from ..core.identity.cik import norm_cik
 from . import ops, serving
 
 logger = logging.getLogger(__name__)
@@ -1826,9 +1827,9 @@ KIND_OF_TABLE.update({t: "fundamentals" for t in ("fundamental_company", "fundam
 
 
 def _cik(cik) -> str:
-    """A CIK as the layer keys it: digits without leading zeros (``0000789019`` and 789019 are ``789019``)."""
-    text = str(cik or "").strip()
-    return str(int(text)) if text.isdigit() else text
+    """A CIK as the layer keys it: digits without leading zeros (``0000789019`` and 789019 are ``789019``). What is no
+    CIK stays as asked, so it finds no row, and nothing asked is ``""``."""
+    return norm_cik(cik) or str(cik or "").strip()
 
 
 def recommendation(ticker: str) -> dict | None:
