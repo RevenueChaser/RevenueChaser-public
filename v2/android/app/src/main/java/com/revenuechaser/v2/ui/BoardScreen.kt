@@ -557,6 +557,21 @@ private fun Countries(v: CountriesView) {
     Text(COUNTRIES_NOTE, color = c.muted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
 }
 
+/**
+ * The widths of [RcSegmented]'s parts in [whole]: equal while every label fits its own; else each takes what its label needs and
+ * an equal share of the rest ("Russell 1000Russell 2000"). Without room for all labels each gives up in proportion to its need:
+ * an equal cut left the shortest at 0, where it is neither seen nor pressed (#3512).
+ */
+internal fun segmentWidths(needs: List<Int>, whole: Int): List<Int> {
+    val sum = needs.sum()
+    val room = whole.coerceAtLeast(0)
+    return when {
+        needs.all { it * needs.size <= room } -> needs.map { room / needs.size }
+        sum > room -> needs.map { it * room / sum }
+        else -> needs.map { it + (room - sum) / needs.size }
+    }
+}
+
 /** Exclusive choices, never a dropdown at five or fewer (contract §7). */
 @Composable
 fun RcSegmented(
@@ -583,9 +598,7 @@ fun RcSegmented(
         val gap = 2.dp.roundToPx()
         val whole = room.maxWidth - gap * (boxes.size - 1)
         val needs = boxes.map { it.maxIntrinsicWidth(room.maxHeight) }
-        // Equal parts while every label fits its own; else each takes what its label needs and an equal share of the rest ("Russell 1000Russell 2000").
-        val spare = (whole - needs.sum()) / boxes.size.coerceAtLeast(1)
-        val parts = if (needs.all { it * boxes.size <= whole }) needs.map { whole / boxes.size } else needs.map { (it + spare).coerceAtLeast(0) }
+        val parts = segmentWidths(needs, whole)
         val placed = boxes.mapIndexed { i, box -> box.measure(Constraints.fixed(parts[i], room.maxHeight)) }
         layout(room.maxWidth, room.maxHeight) {
             var x = 0

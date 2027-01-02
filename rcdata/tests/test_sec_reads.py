@@ -407,6 +407,63 @@ def test_a_portion_that_is_not_written_loses_no_answer_and_the_second_in_a_row_s
     assert len(held) == len(http_mock.requests) and {(r["status"], r["attempts"]) for r in held} == {("ok", 1)}
 
 
+def test_no_request_goes_out_after_the_second_failed_write(http_mock, monkeypatch, one_evren_worker):
+    # #3522: the jobs that waited were cancelled, but the one the worker had taken, here waiting out the gap, was asked.
+    monkeypatch.setattr(asker, "KEEP_S", 0.0, raising=False)
+    monkeypatch.setattr(asker, "TURN_GAP_S", 1.0)
+    real, asked = reads.Reads.to_parquet_all, []
+
+    def full(self, ctx, raws):
+        if raws and len(asked) < 2:
+            asked.append(len(http_mock.requests))
+            raise OSError("No space left on device")
+        return real(self, ctx, raws)
+
+    monkeypatch.setattr(reads.Reads, "to_parquet_all", full)
+    many = {str(1000 + i): f"company {i}" for i in range(6)}
+    http_mock.add("/chat/completions", chat('{"products": ["x"]}'))
+    question(ciks=tuple(many), text=many)
+    assert run()["result"] == "failed"
+    assert len(http_mock.requests) == asked[1]
+
+
+def test_an_exception_in_a_worker_sends_no_further_company(http_mock, monkeypatch, one_evren_worker):
+    calls = []
+
+    def raises(ctx, job, *_):
+        calls.append(job.cik)
+        raise base.SourceError("the provider stops")
+
+    monkeypatch.setattr(asker, "TURN_GAP_S", 0.0)
+    monkeypatch.setattr(asker, "_ask_one", raises)
+    many = {str(1000 + i): f"company {i}" for i in range(40)}
+    question(ciks=tuple(many), text=many)
+    assert run()["result"] == "failed" and len(calls) == 1
+
+
+def test_an_unusable_first_reply_is_stored_with_the_first_usable_one(http_mock, monkeypatch, one_evren_worker):
+    # #3522: it waited for the end of the run, and a power cut lost its attempt.
+    monkeypatch.setattr(asker, "KEEP_S", 0.0, raising=False)
+    monkeypatch.setattr(asker, "TURN_GAP_S", 0.0)
+    many = {str(1000 + i): f"company {i}" for i in range(3)}
+    seen = []
+
+    def reply(req):
+        first = not seen
+        end = time.monotonic() + 10
+        while len(got := {r["cik"]: r["attempts"] for r in reads.held("test.products").values()}) < 2 and len(seen) == 2 \
+                and time.monotonic() < end:
+            time.sleep(0.02)
+        seen.append(got)
+        return 200, json.dumps(chat('{"products": []}' if first else '{"products": ["x"]}')), {}
+
+    http_mock.add("/chat/completions", reply)
+    question(ciks=tuple(many), text=many)
+    run()
+    assert [len(got) for got in seen] == [0, 0, 2] and set(seen[2].values()) == {1}      # both before the third is asked
+    assert rows()[0][1:] != ("ok", 1) and [r[2] for r in rows()] == [1, 1, 1]
+
+
 def test_an_answer_whose_row_was_not_made_comes_with_the_next_portion(http_mock, monkeypatch, one_evren_worker):
     monkeypatch.setattr(asker, "KEEP_S", 0.0, raising=False)
     monkeypatch.setattr(asker, "TURN_GAP_S", 0.0)

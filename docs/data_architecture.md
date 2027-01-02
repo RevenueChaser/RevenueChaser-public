@@ -2518,8 +2518,8 @@ stay served:
   price). Every other root asks nothing: it reads `thetadata/far_contracts`' whole-market `eod` and `open_interest`
   of D, with the closing bid and ask (measured 11 Dec: `greeks/eod` about two minutes a root, some 41 hours for the
   whole market). On the day a cash distribution lowers a root's strikes the open interest still carries the strikes of the evening
-  before: it is moved to the session's own strikes, which every row and price carries, when one amount gives every contract its
-  row, and left empty when an amount fits better than none but not every contract. On the first session after a split
+  before: it is moved to the session's own strikes, which every row and price carries, when one amount gives at
+  least 95 % of the contracts their row (the others get none, #3526), and left empty when an amount fits fewer but better than none. On the first session after a split
   or spin-off that moves the old contracts to `<ROOT>1`, `<ROOT>` still gets their open interest: it is left empty when it is a
   copy of that root's (#3227). One raw file per served root and endpoint under `raw/thetadata/option_chain/<D>/<stem>/` (empty
   for a 472), so a pass stopped by its 45-minute budget or a failed root goes on where it stopped; `done` once every

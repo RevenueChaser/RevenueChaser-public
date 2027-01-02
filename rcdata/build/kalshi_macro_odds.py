@@ -247,8 +247,9 @@ class KalshiMacroOdds:
             con.close()
 
     def to_parquet_all(self, ctx: base.RunContext, raws: list[Path]) -> list[Path]:
-        # Oldest first by day and fetch time, so a day's newest fetch is the one that stays.
-        return [p for raw in sorted(raws, key=lambda r: (r.parent.name, r.name)) for p in self.to_parquet(ctx, raw)]
+        # Oldest first, so a day's newest fetch is the one that stays. By the time in the file, not by its name: a folder is a
+        # New York day and a name the UTC time, so a fetch of the evening (00:10 UTC) sorts before the morning's (#3512).
+        return [p for raw in sorted(raws, key=lambda r: base.read_raw_json(r)["fetched_at"]) for p in self.to_parquet(ctx, raw)]
 
     def backfill(self, ctx: base.RunContext, start: date | None, end: date) -> None:
         raise base.SourceError(f"{NAME} has no history: a day's rows are what the source said on that day")

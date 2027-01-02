@@ -266,6 +266,17 @@ def _in_turn(ctx: base.RunContext, job: Job, started: float, lock: threading.Loc
     return None
 
 
+def _or_halt(ctx: base.RunContext, job: Job, started: float, lock: threading.Lock, run: dict) -> Reply | None:
+    """:func:`_in_turn`; an exception halts the run here, in the worker: cancelling the jobs that wait comes too late for
+    the one it takes next (#3522)."""
+    try:
+        return _in_turn(ctx, job, started, lock, run)
+    except BaseException:
+        with lock:
+            run["halt"] = True
+        raise
+
+
 def _ask_one(ctx: base.RunContext, job: Job, started: float, lock: threading.Lock, run: dict,
              turn: _Turn | None = None) -> Reply | None:
     """:func:`_ask_filled`, with the company's text read just before it is asked when the question has a ``fill``:
@@ -349,6 +360,7 @@ def _ask_filled(ctx: base.RunContext, job: Job, started: float, lock: threading.
             reply.go_on = run["transient"] < TRANSIENT_STOP
             run["halt"] = run["halt"] or not reply.go_on
         reply.go_on = reply.go_on or isinstance(reply.stop, _TurnLost)
+        run["halt"] = run["halt"] or (reply.stop is not None and not reply.go_on)
         run["usable" if reply.status != EMPTY else "unusable"] += 1
         run["halt"] = run["halt"] or (not run["usable"] and run["unusable"] >= UNUSABLE_STOP)
     return reply
@@ -516,7 +528,7 @@ def ask(ctx: base.RunContext, jobs: list[Job], started: float | None = None,
     try:
         run = {"failed": [] if failed is None else failed, "usable": 0, "unusable": 0, "halt": False, "transient": 0,
                "calls": {}, "capped": set(), "slice_s": slice_s(ctx)}
-        futs = [pools[p].submit(_in_turn, ctx, j, started, lock, run)
+        futs = [pools[p].submit(_or_halt, ctx, j, started, lock, run)
                 for p, js in by_provider.items() for j in js]
         for f in as_completed(futs):
             try:
@@ -531,6 +543,9 @@ def ask(ctx: base.RunContext, jobs: list[Job], started: float | None = None,
             if gave_up and r.status == EMPTY:
                 continue                # in flight when the run gave up: dropped like the five, no attempt
             usable = usable or r.status != EMPTY
+            if usable and not gave_up:      # the first usable reply: those before it go into the next portion too
+                replies += held_back
+                held_back.clear()
             (replies if usable else held_back).append(r)
             if r.stop is None and len(held_back) >= UNUSABLE_STOP and not usable and stop is None:
                 gave_up = True
@@ -551,6 +566,8 @@ def ask(ctx: base.RunContext, jobs: list[Job], started: float | None = None,
                     _note_once(ctx, f"a portion of the answers was not written: {type(e).__name__}: {e}"[:200])
                     if not_kept > 1:
                         stop = e
+                        with lock:
+                            run["halt"] = True
                         for g in futs:
                             g.cancel()
                 kept_at = ctx.clock()

@@ -271,9 +271,9 @@ def band(n: int, rows: int) -> str:
 def judged(counts: dict, before: dict, day: str) -> dict:
     """The board's columns after a page of ``day``: ``{"table.column": {label, now, was, since?, kind?}}``.
 
-    ``now`` is the band of this page, ``was`` the share of the last page that had the column filled (a tenth is as fine as
-    it gets, so the state seldom changes), 0 before there was one. ``since`` is the day the column was found empty and
-    stands until it is filled again: ``kind`` is ``went`` when it was filled before, ``start`` when it was empty the first
+    ``now`` is the band of this page, ``was`` the share of the last page that had the column filled (to a hundredth:
+    a tenth lost the 5 values of a table of 40 rows, #3512), 0 before there was one. ``since`` is the day the column was
+    found empty and stands until it is filled again: ``kind`` is ``went`` when it was filled before, ``start`` when it was empty the first
     time it was counted. A table under ``MIN_ROWS`` changes nothing, and a column the page no longer has is forgotten.
     """
     after = {}
@@ -289,11 +289,11 @@ def judged(counts: dict, before: dict, day: str) -> dict:
             now, was = band(n, rows), old["was"] if old else 0
             named = {k: old[k] for k in ("since", "kind") if old and k in old and now != "f"}
             if now == "e" and not named:
-                if was * rows >= MISSED:
+                if round(was * rows) >= MISSED:
                     named = {"since": day, "kind": "went"}
                 elif not old and not column.startswith(ARRIVING):
                     named = {"since": day, "kind": "start"}
-            after[key] = {"label": label, "now": now, "was": round(n / rows, 1) if now == "f" else was, **named}
+            after[key] = {"label": label, "now": now, "was": round(n / rows, 2) if now == "f" else was, **named}
     return after
 
 

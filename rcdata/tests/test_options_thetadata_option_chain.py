@@ -752,11 +752,20 @@ def test_a_round_payout_gives_no_contract_its_neighbours_open_interest():
     assert oc.on_own_strikes(ours, ois) == {(e, k, r): (k, r) for e, k, r in ours}
 
 
-def test_an_amount_that_leaves_one_contract_out_matches_none():
-    ours = _strikes(*GRID)
-    ois = {(e, round(k + 0.17, 3), r): 1 for e, k, r in ours}
-    ois.pop((EXP, 24.0, "C"))
-    assert oc.on_own_strikes(ours, ois) == {}
+def test_one_contract_that_does_not_fit_gets_none_and_the_others_their_own():
+    """#3526: a strike first listed on the payout day left the whole root empty, 25 times in 18 sessions."""
+    ours, new = _strikes(*GRID), (EXP, 40.0, "C")
+    ois = {(e, round(k + 0.17, 3), r): (k, r) for e, k, r in ours}
+    assert oc.on_own_strikes(ours | {new}, ois) == {(e, k, r): (k, r) for e, k, r in ours}      # 24 of 25: 0.96
+    for right in "CP":
+        ois.pop((EXP, 24.0, right))
+    assert oc.on_own_strikes(ours, ois) == {}                            # 22 of 24: 0.92 is too few
+    even = _strikes(*(k - 0.17 for k in range(21, 46)))
+    ois = {(e, round(k + 0.17, 3), r): (k, r) for e, k, r in even}
+    assert oc.on_own_strikes(even | _strikes(45.83), ois) == {(e, k, r): (k, r) for e, k, r in even}, "first listed on top"
+    assert oc.on_own_strikes(even | _strikes(19.83), ois) == {}, "first listed below: 0.17 and 1.17 fit alike, so none is taken"
+    ois |= dict.fromkeys(_strikes(46.0), 1)      # and the highest one, 45.83, gone: 1.17, the wrong amount, fits them all
+    assert oc.on_own_strikes(even | _strikes(19.83), ois) == {}, "the smaller amount fits 25 of 26"
 
 
 def test_new_contracts_on_a_round_payout_day_leave_the_root_empty_not_with_a_neighbours_value():
@@ -766,12 +775,16 @@ def test_new_contracts_on_a_round_payout_day_leave_the_root_empty_not_with_a_nei
     assert oc.on_own_strikes(ours | new, ois) == {}
 
 
-def test_a_payout_as_large_as_the_strike_step_is_seen_by_its_one_to_one_pairs():
-    ours = _strikes(*range(20, 60))
-    ois = {(e, k + 1.0, r): (k, r) for e, k, r in ours}
-    assert oc.on_own_strikes(ours, ois) == {(e, k, r): (k, r) for e, k, r in ours}
-    new = {("2027-02-19", 20.0, right) for right in "CP"}
-    assert oc.on_own_strikes(ours | new, ois) == {}, "a contract listed that day: no longer one to one, so empty"
+def test_a_payout_as_large_as_the_strike_step_or_larger_is_seen_by_one_to_one_pairs_in_every_expiry():
+    for by in (1.0, 1.17, 2.35):
+        one = _strikes(*range(20, 60))
+        assert oc.on_own_strikes(one, {(e, round(k + by, 3), r): 1 for e, k, r in one}) == {}, \
+            "one expiry that gains its lowest strike and loses its highest shows the same two lists"
+        ours = one | {("2027-02-19", k, r) for _, k, r in one}
+        ois = {(e, round(k + by, 3), r): (e, k, r) for e, k, r in ours}
+        assert oc.on_own_strikes(ours, ois) == {key: key for key in ours}, by
+        new = {("2027-03-19", 20.0, right) for right in "CP"}
+        assert oc.on_own_strikes(ours | new, ois) == {}, "a contract listed that day: no longer one to one, so empty"
     few = _strikes(*range(5, 14))
     assert oc.on_own_strikes(few, {(e, k + 1.0, r): 1 for e, k, r in few}) == {}, "too few to prove it"
 
@@ -841,6 +854,19 @@ def test_the_typed_session_leaves_a_renamed_roots_open_interest_empty():
     assert _liquidity(D)["BBB"][0]["call_open_interest"] is None and _liquidity(D)["BBB"][0]["call_volume"] == 15
 
 
+def test_the_nights_report_counts_the_roots_that_traded_without_open_interest():
+    """#3211: 109 roots that trade never get an open interest from ThetaData, and nothing said so."""
+    old = dict.fromkeys((90.0, 95.0, 100.0, 105.0, 110.0), 77)
+    _oi_file({"AAA": old, "BBB": old, "BBB1": old})                      # BBB: not surely its own, so left empty
+    with _ctx(_handler()[0]) as ctx:
+        oc.DATASET.to_parquet_all(ctx, oc.DATASET.fetch(ctx, D))
+    with duckdb.connect() as con:
+        bare = con.execute(f"SELECT root FROM read_parquet('{oc.parquet_path(D, 'x').parent}/*.parquet', union_by_name = true) "
+                           "GROUP BY root HAVING sum(day_volume) > 0 AND count(open_interest) = 0").fetchall()
+    assert ("BBB",) in bare and f", traded roots without open interest {len(bare)}" in oc.evening_report(D)
+
+
+
 def test_an_open_interest_row_that_stands_twice_counts_once():
     """#3403: four of ten equal rows, each twice in the file, read as eight."""
     own = {85.0 + 5 * i: 10 + i for i in range(10)}
@@ -874,6 +900,15 @@ def test_a_late_open_interest_that_comes_after_its_end_of_day_answer_is_typed(mo
     with _ctx(_handler()[0]) as ctx:
         oc.DATASET.to_parquet_all(ctx, oc.DATASET.fetch(ctx, D))
     assert _liquidity(D)["CCC"][0]["call_open_interest"] == 77 and not oc.needs_typing(D)
+
+
+def test_a_root_whose_open_interest_comes_late_leaves_the_nights_count(monkeypatch):
+    monkeypatch.setitem(STOCK_CLOSE, "CCC", "99.5")
+    for stem, counted in (("eod", True), ("oi", False)):
+        _late("CCC", (stem,))
+        with _ctx(_handler()[0]) as ctx:
+            oc.DATASET.to_parquet_all(ctx, oc.DATASET.fetch(ctx, D))
+        assert ("CCC" in base.read_raw_json(oc.typed_path(D))["no_oi"]) is counted, stem
 
 
 def test_late_answers_held_before_the_first_typing_are_typed_with_the_session():

@@ -466,6 +466,27 @@ def test_nothing_the_estimates_request_answers_costs_the_float(http_mock, status
     assert not (base.parquet_root() / "tradingview" / "estimates").exists()
 
 
+def test_estimates_that_failed_are_asked_again_the_same_day_and_only_then(http_mock, monkeypatch):
+    # #3512: the day's float file ended the next fetch before the estimates, so a failed request cost the day's check.
+    good = json.dumps({"data": [{"s": "NASDAQ:AAPL", "d": [2.5, 1801742400, 1790726400, "USD"]}]}).encode()
+    answers = iter([(403, b"", {}), (200, good, {})])
+    _tv_scan(http_mock, lambda _: next(answers))
+    typed = base.parquet_root() / "tradingview" / "estimates" / f"date={TUE}" / "part-0.parquet"
+    first = _ctx(floats.TV)
+    assert _tv_floats(first) == {"AAPL": 14.0, "BRK-B": 13.0} and not typed.exists()
+    assert first.next_check_due == TUE.isoformat()                          # so the next pass of the day takes it up
+    now = calendar._now()
+    monkeypatch.setattr(calendar, "_now", lambda: now + timedelta(days=1))
+    asked = len(http_mock.requests)
+    _tv_floats(_ctx(floats.TV))
+    assert len(http_mock.requests) == asked                                 # a day later the answer is no longer that day's
+    monkeypatch.setattr(calendar, "_now", lambda: now)
+    for _ in range(2):                                                      # asked once more, then it is there
+        assert _tv_floats(_ctx(floats.TV)) == {"AAPL": 14.0, "BRK-B": 13.0}
+    assert len(http_mock.requests) == asked + 1
+    assert [(r["ticker"], r["eps_estimate"]) for r in stage.read_rows(typed)] == [("AAPL", 2.5)]
+
+
 def test_an_odd_date_is_stored_empty(http_mock):
     odd = {"data": [{"s": "NASDAQ:AAPL", "d": [2.5, "2027-02-04", 1801742400000, "USD"]}]}
     _tv_scan(http_mock, lambda _: (200, json.dumps(odd).encode(), {}))

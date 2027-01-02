@@ -120,6 +120,14 @@ class TestSinceErNewYorkClock:
         label, _, _ = _compute_return_since_er([], [103.0], bars, "2026-08-12", "AMC")
         assert label != ""
 
+    def test_amc_on_a_half_day_is_shown_from_that_days_close(self, clock):
+        # #3490: the day after Thanksgiving closes at 13:00.
+        bars = _bars(("2026-11-24", 101.0), ("2026-11-25", 102.0), ("2026-11-27", 103.0))
+        clock("2026-11-27T17:59:00")   # 12:59 ET
+        assert _compute_return_since_er([], [103.0], bars, "2026-11-27", "AMC") == ("", "", "")
+        clock("2026-11-27T18:01:00")   # 13:01 ET
+        assert _compute_return_since_er([], [103.0], bars, "2026-11-27", "AMC")[0] != ""
+
     @pytest.mark.parametrize("now", ["2026-08-12T14:00:00", "2026-08-12T21:00:00", "2026-08-15T15:18:00"])   # open, evening, Saturday
     def test_the_last_point_is_named_by_its_own_close(self, clock, now):
         import json

@@ -322,6 +322,17 @@ def test_a_kpi_change_is_seen_in_every_wording_of_it():
             (15.3, "a 15.3% operating margin, a 20 basis point increase", ""), (20, "20% margin on lower sales", ""),
             (34, "sales grew 8% and 34% of them came from new stores", ""), (10, "stayed at 10% with higher sales", ""),
             (26.7, "gross margin of 26.7%, improving 60 basis points", ""),
+            # #3512: two moves that differ before the figure
+            (5, "Revenue rose and then fell by 5%.", ""), (100, "the decline improved by 100 basis points", ""),
+            (5, "sales grew and volumes rose by 5%", "+"), (5, "sales rose and then contracted sharply by 5%", ""),
+            (5, "the growth rate declined by 5%", ""),
+            # a word of a move that only names what moved
+            (15, "We grew contracted revenue by 15%.", "+"), (10, "We reduced start-up costs by 10%.", "−"),
+            (20, "We reduced growth CapEx by 20%.", "−"), (20, "We reduced our growth CapEx by 20%.", "−"),
+            (15, "an increase in contracted revenue of 15%", "+"),
+            # the same words as a second move
+            (5, "sales rose and then contracted again by 5%", ""), (5, "Orders rose but sales contracted this quarter by 5%", ""),
+            (5, "Revenue grew while backlog contracted year over year by 5%", ""), (5, "Costs fell and growth accelerated by 5%", ""),
             # #3158: the word after the figure is not its move, or turns it round
             (12, "a 12% recovery after a decline", ""), (12, "a 12% recovery despite a decline", ""),
             (12, "a 12% recovery following a decline", ""), (5, "5% negative growth", ""), (5, "5% slower growth", ""),
@@ -377,6 +388,12 @@ def test_a_text_cut_at_the_limit_ends_after_a_whole_word():
     assert len(full) == 200
     rows = call_card._cause_rows({"cause": [{"subject": "Sales", "reason": full}, {"subject": "Costs", "reason": "a plant"}]})
     assert rows[0]["parts"][1]["t"].endswith("word …") and rows[1]["parts"][1]["t"] == "a plant"
+
+
+def test_what_the_guide_leaves_out_is_cut_after_a_whole_word_too():
+    full = "word " * 39 + "words"
+    left, short = call_card._simple({"not_in_guide": [{"item": full}, {"item": "a merger"}]}, "not_in_guide", "item")
+    assert left["parts"][0]["t"].endswith("word …") and short["parts"][0]["t"] == "a merger"
 
 
 def test_peers_are_a_note_of_the_same_industry_only(store):
