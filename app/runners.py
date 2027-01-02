@@ -1531,7 +1531,8 @@ def _news_headlines_pass(rid: str) -> dict | None:
     health = None
     if got["error"] and headlines.ibkr.in_daily_reset():
         # Nothing is wrong: the servers are back within the window, so no gap is shown and the last clean mark stands (#3470).
-        ledger.add_note("News headlines: Interactive Brokers resets its servers now, the next pass fetches them")
+        ledger.add_note("News headlines: Interactive Brokers resets its servers now, the next pass fetches them "
+                        f"({got['error']}; {got['stored']} new stored before that)")
         return None
     if got["error"]:
         kept = f" ({got['stored']} new stored before that)" if got["stored"] else ""

@@ -765,7 +765,7 @@ class ThetaDataOptionChain:
                 out += tables.upsert(SOURCE, tables.IV_DAILY, ivs)
             if late_only:                     # option_quote and the derived tables stay as the evening left them
                 base.write_raw_json(typed_path(session), {
-                    **before, "late": late, "late_contracts": contracts,
+                    **before, "late": late, "late_contracts": contracts, "late_no_oi": no_oi,
                     "liquidity": _row_count([tables.partition_path(SOURCE, tables.OPTION_EXPIRY_LIQUIDITY.name, session)]),
                     "iv": _row_count([tables.partition_path(SOURCE, tables.IV_DAILY.name, session)])})
                 continue
@@ -859,9 +859,10 @@ def evening_report(session: date) -> str:
     plan = base.read_raw_json(plan_path(session))
     left = len(missing(session, plan))
     typed = base.read_raw_json(typed_path(session)) if typed_path(session).exists() else {}
+    no_oi = typed.get("no_oi", 0) + typed.get("late_no_oi", 0)
     return (f"{session}: roots {len(plan['roots']):,}, answers left {left:,}"
             + (f", contracts {typed['contracts']:,}, option_quote rows {typed['quote_rows']:,}" if typed else "")
-            + (f", traded roots without open interest {typed['no_oi']:,}" if typed.get("no_oi") else "")      # #3211
+            + (f", traded roots without open interest {no_oi:,}" if no_oi else "")      # #3211
             + (" (done)" if done_path(session).exists() else ""))
 
 
