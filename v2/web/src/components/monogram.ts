@@ -4,9 +4,10 @@
  * every instrument — an ETF, an index, a name no logo set covers — gets one, offline, with no request."
  */
 
-/** The tints a monogram may take. Token names, never a hex (contract §2). The monogram keeps the two data
- * colours and the state hues it had before `--c1 … --c6` reached the token file (19 Dec 2026): the ramp is for charts. */
-export const MONOGRAM_TINTS = ['--data-1', '--data-2', '--sky', '--amber', '--pos', '--neg'] as const;
+/** The tints a monogram may take. Token names, never a hex (contract §2). None of them is the
+ * colour of a gain, a loss or a warning: red letters beside +2.8 % read as a loss. `--c1 … --c6` are for charts, and read
+ * under 4.5 to 1 on the tile. */
+export const MONOGRAM_TINTS = ['--data-1', '--tint-1', '--tint-2', '--tint-3', '--badge-gray'] as const;
 
 export type MonogramTint = (typeof MONOGRAM_TINTS)[number];
 

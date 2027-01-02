@@ -33,6 +33,7 @@ body {
   --card: var(--shell-2);
   --input-bg: var(--shell-2);
   --hover: var(--shell-on);
+  --hover-soft: var(--shell-2);
   --bright: var(--shell-fg);
   --fg: var(--shell-fg);
   --nav-fg: var(--shell-fg);

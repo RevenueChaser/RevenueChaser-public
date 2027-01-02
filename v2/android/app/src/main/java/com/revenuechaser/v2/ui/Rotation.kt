@@ -186,7 +186,9 @@ fun rotFixed(v: Double, digits: Int): String {
     val down = floor(abs(v) * 10.0.pow(digits))
     return fixed(sign(v) * (down + down % 2) / 10.0.pow(digits), digits)
 }
-fun rotSigned(v: Double?) = if (v == null) DASH else "${if (v < 0) "" else "+"}${rotFixed(v, 1)}%"
+/** What a move reads as with one digit: -0.03 is no move, so it takes no sign and no tone. */
+fun rotRead(v: Double?): Double? = v?.let { rotFixed(it, 1).toDouble().let { shown -> if (shown == 0.0) 0.0 else shown } }
+fun rotSigned(v: Double?) = if (v == null) DASH else if (rotRead(v) == 0.0) "0.0%" else "${if (v < 0) "" else "+"}${rotFixed(v, 1)}%"
 fun rotTitle(word: String) = word.take(1) + word.drop(1).lowercase()
 fun rotLabel(ticker: String, name: String) = if (name.isEmpty()) ticker else "$ticker — $name"
 /** The tone of a figure by its sign. */
@@ -313,8 +315,8 @@ fun rotList(d: RotBoard, p: RotPlace, sort: Sort?, money: (String) -> RotMoney):
 }
 /** The figures of a row, in the web's two sets of columns: label, text, tone. */
 fun rotFigures(f: RotFund, m: RotMoney, tab: String): List<Triple<String, String, String>> {
-    fun axis(label: String, v: Double?) = Triple(label, v?.let { rotFixed(it, 1) } ?: DASH, rotTone(v?.minus(100)))
-    if (tab == "rotation") return listOf("RS 1W", "RS 1M", "RS 3M").mapIndexed { i, label -> Triple(label, rotSigned(f.rs[i]), rotTone(f.rs[i])) } + axis("RS-Ratio", f.ratio) + axis("RS-Mom.", f.momentum)
+    fun axis(label: String, v: Double?) = Triple(label, v?.let { rotFixed(it, 1) } ?: DASH, rotTone(rotRead(v?.minus(100))))
+    if (tab == "rotation") return listOf("RS 1W", "RS 1M", "RS 3M").mapIndexed { i, label -> Triple(label, rotSigned(f.rs[i]), rotTone(rotRead(f.rs[i]))) } + axis("RS-Ratio", f.ratio) + axis("RS-Mom.", f.momentum)
     return listOf(
         Triple("Price", f.price, "zero"), Triple("Flow 1W", m.flow1w.text, rotTone(m.flow1w.n)), Triple("Flow 4W", m.flow4w.text, rotTone(m.flow4w.n)),
         Triple("Holders", m.holders.text, "zero"), Triple("$ held", m.held.text, "zero"),

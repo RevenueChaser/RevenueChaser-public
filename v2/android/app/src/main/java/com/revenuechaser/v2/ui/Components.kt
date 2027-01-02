@@ -146,7 +146,7 @@ fun RcSkeletonRows(columns: List<Float>, rows: Int = 12) {
 @Composable
 fun RcSymbolTile(ticker: String, etf: Boolean = false, onList: Boolean = false, onOpen: (() -> Unit)? = null) {
     val c = LocalRc.current
-    val tints = listOf(c.data1, c.data2, c.sky, c.amber, c.pos, c.neg)   // MONOGRAM_TINTS, same order as the web
+    val tints = listOf(c.data1, c.tint1, c.tint2, c.tint3, c.badgeGray)   // MONOGRAM_TINTS, same order as the web
     val tint = tints[(hashTicker(ticker) % tints.size).toInt()]
     val shape = RoundedCornerShape(if (etf) 13.dp else 6.dp)
     Box(

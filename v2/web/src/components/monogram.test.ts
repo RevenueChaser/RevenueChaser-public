@@ -20,6 +20,10 @@ describe('the symbol tile fallback', () => {
     expect(MONOGRAM_TINTS.some((token) => /^--c[1-6]$/.test(token))).toBe(false);
   });
 
+  it('never wears the colour of a gain, a loss or a warning', () => {
+    expect(MONOGRAM_TINTS.filter((token) => /^--(pos|neg|amber)$/.test(token))).toEqual([]);
+  });
+
   it('spreads instruments over the tints rather than giving everything one', () => {
     const tickers = ['AAPL', 'MSFT', 'SPY', 'ISRG', 'CDNS', 'QQQ', 'XLK', 'IWM', 'NVDA', 'TSLA', 'AMZN', 'META'];
     expect(new Set(tickers.map(monogramTint)).size).toBeGreaterThanOrEqual(3);

@@ -133,6 +133,7 @@ def test_every_text_colour_reads_on_every_ground_it_stands_on(scheme):
     """4.5 to 1 (WCAG AA), tints and the frame included."""
     pairs = [(t, s, _rgba(scheme[s])) for t in ("fg", "bright", "muted", "pos", "neg", "amber", "accent", "data-1", "data-2")
              for s in ("bg", "card", "card-2", "input-bg")]
+    pairs += [(t, "card-2", _rgba(scheme["card-2"])) for t in ("tint-1", "tint-2", "tint-3", "badge-gray")]
     for ground in ("bg", "card", "card-2"):
         for soft, texts in {"accent-soft": ("accent", "fg", "bright", "muted"), "pos-soft": ("pos", "fg", "bright"),
                             "neg-soft": ("neg", "fg", "bright"), "amber-soft": ("amber", "fg", "bright")}.items():

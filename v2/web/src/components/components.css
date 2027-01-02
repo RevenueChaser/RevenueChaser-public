@@ -7,6 +7,10 @@
  * Spacing: the 4 px scale only. A gap that is not on it is a defect.
  */
 
+/* The parts the browser draws: an empty field's words and a ticked box take the app's own colours. */
+::placeholder { color: var(--muted); opacity: 1; }
+input:is([type='checkbox'], [type='radio']) { accent-color: var(--accent); }
+
 /* ---- buttons, inputs, chips, badges ------------------------------------------------------------------- */
 
 .rc-button {

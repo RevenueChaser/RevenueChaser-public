@@ -403,7 +403,7 @@ private fun DrawScope.word(ink: TextMeasurer, text: String, x: Double, y: Double
 private fun DrawScope.grid(f: RotFrame, side: Float, c: RcColors, ink: TextMeasurer) {
     fun line(x1: Double, y1: Double, x2: Double, y2: Double, middle: Boolean) = drawLine(if (middle) c.muted else c.grid, Offset(px(x1), px(y1)), Offset(px(x2), px(y2)), 1.dp.toPx())
     f.fields.forEach { q ->
-        drawRect(c.quadrant(q.quadrant).copy(alpha = 0.08f), Offset(px(q.x), px(q.y)), Size(px(q.w), px(q.h)))
+        drawRect(c.quadrant(q.quadrant).copy(alpha = if (q.quadrant == "LEADING" || q.quadrant == "LAGGING") 0.18f else 0.1f), Offset(px(q.x), px(q.y)), Size(px(q.w), px(q.h)))
         val (right, bottom) = (q.quadrant == "LEADING" || q.quadrant == "WEAKENING") to (q.quadrant == "LAGGING" || q.quadrant == "WEAKENING")
         word(ink, rotTitle(q.quadrant), if (right) f.far - 6 else f.pad + 6, if (bottom) f.far - 10 else f.pad + 10, c.quadrant(q.quadrant), 12, bold = true, end = right)
     }
@@ -583,7 +583,7 @@ private fun Holdings(h: RotHoldings, onList: (String) -> Boolean, onWatch: (Stri
                 Text("${rotFixed(r.weight, 2)}%", color = c.bright, fontSize = 13.sp, style = Tabular)
             }
             if (!h.industries) F13Columns(4, listOf("RS 5D", "RS 21D", "RS 63D").zip(r.rs) + ("Price" to r.close)) { (label, v) ->
-                if (label == "Price") F13Figure(label, v?.let { "$${rotFixed(it, 2)}" } ?: DASH, "zero", null) else F13Figure(label, rotSigned(v), rotTone(v), null)
+                if (label == "Price") F13Figure(label, v?.let { "$${rotFixed(it, 2)}" } ?: DASH, "zero", null) else F13Figure(label, rotSigned(v), rotTone(rotRead(v)), null)
             }
             HorizontalDivider(color = c.border)
         }

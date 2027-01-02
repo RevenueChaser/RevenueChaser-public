@@ -70,6 +70,9 @@ data class RcColors(
     val shellOn: Color,
     val heatPos: Color,
     val heatNeg: Color,
+    val tint1: Color,
+    val tint2: Color,
+    val tint3: Color,
 )
 
 val RcDarkColors = RcColors(
@@ -137,6 +140,9 @@ val RcDarkColors = RcColors(
     shellOn = Color(0xFF74B7FF),  // #74B7FF
     heatPos = Color(0xFF1E8A5B),  // #1E8A5B
     heatNeg = Color(0xFFC04A42),  // #C04A42
+    tint1 = Color(0xFFB9A0FF),  // #B9A0FF
+    tint2 = Color(0xFF45CFE0),  // #45CFE0
+    tint3 = Color(0xFFF290D0),  // #F290D0
 )
 
 val RcLightColors = RcColors(
@@ -144,7 +150,7 @@ val RcLightColors = RcColors(
     fg = Color(0xFF24221E),  // #24221E
     bright = Color(0xFF100F0D),  // #100F0D
     card = Color(0xFFFFFFFF),  // #FFFFFF
-    card2 = Color(0xFFEFEDE7),  // #EFEDE7
+    card2 = Color(0xFFDBE3EE),  // #DBE3EE
     border = Color(0x2B28241E),  // rgba(40,36,30,.17)
     sidebar = Color(0xFFE0DDD5),  // #E0DDD5
     pos = Color(0xFF04623A),  // #04623A
@@ -204,4 +210,7 @@ val RcLightColors = RcColors(
     shellOn = Color(0xFF1F6FD6),  // #1F6FD6
     heatPos = Color(0xFF2F8A60),  // #2F8A60
     heatNeg = Color(0xFFCF5A4F),  // #CF5A4F
+    tint1 = Color(0xFF6437BE),  // #6437BE
+    tint2 = Color(0xFF0A6675),  // #0A6675
+    tint3 = Color(0xFF96296F),  // #96296F
 )

@@ -89,7 +89,8 @@ web's rail (§5.1) and the phone's bar (§5.2; without Chart Setups, on purpose)
 component row changed.
 `contract_version 21` (28 Dec 2026, #1684): §9's `candle-chart` takes 60 minutes a candle too. No token or state changed.
 `contract_version 22` (2 Jan 2027, avo: "renkler birbiriyle çok aynı", "Renkleri de değiştir"): §2.2 takes stronger values for
-most colours and gains twelve tokens: `--on-accent`, the nine `--shell` ones of the navy frame, `--heat-pos` and `--heat-neg`.
+most colours and gains fifteen tokens: `--on-accent`, the nine `--shell` ones of the navy frame, `--heat-pos`, `--heat-neg`
+and `--tint-1 … --tint-3` of the monograms.
 A chosen segment or menu item is the accent's solid ground with `--on-accent` on it; card heads and table heads stand on
 `--card-2`, a table on `--card`. No component row changed.
 
@@ -145,7 +146,7 @@ stored (`v2/web/src/theme/theme.ts`). Android follows the same three values and 
 
 ### 2.2 Colour tokens — "Gece" dark, "Mürekkep" light
 
-64 tokens, both schemes. CI compares this table against `v2/web/src/theme/tokens.css`
+67 tokens, both schemes. CI compares this table against `v2/web/src/theme/tokens.css`
 (`v2/tests/test_design_contract.py`), so the file and the contract cannot drift apart.
 
 | Token | Dark | Light |
@@ -154,7 +155,7 @@ stored (`v2/web/src/theme/theme.ts`). Android follows the same three values and 
 | `--fg` | `#DCE3EC` | `#24221E` |
 | `--bright` | `#FFFFFF` | `#100F0D` |
 | `--card` | `#1A2533` | `#FFFFFF` |
-| `--card-2` | `#233145` | `#EFEDE7` |
+| `--card-2` | `#233145` | `#DBE3EE` |
 | `--border` | `rgba(200,215,235,.17)` | `rgba(40,36,30,.17)` |
 | `--sidebar` | `#111A26` | `#E0DDD5` |
 | `--pos` | `#45D795` | `#04623A` |
@@ -214,6 +215,9 @@ stored (`v2/web/src/theme/theme.ts`). Android follows the same three values and 
 | `--shell-on` | `#74B7FF` | `#1F6FD6` |
 | `--heat-pos` | `#1E8A5B` | `#2F8A60` |
 | `--heat-neg` | `#C04A42` | `#CF5A4F` |
+| `--tint-1` | `#B9A0FF` | `#6437BE` |
+| `--tint-2` | `#45CFE0` | `#0A6675` |
+| `--tint-3` | `#F290D0` | `#96296F` |
 
 ### 2.3 Two notes on colour that a reader will otherwise trip over
 
@@ -444,7 +448,8 @@ one component with one fallback, never two layouts.
   none** (avo, 23 Dec 2026), whatever is drawn on it. A long word of `nvstly/icons` is the mark until Logo.dev has a
   square one (avo, 23 Dec 2026, *"Hepsini ayarla"*); a row with none of these falls back to its monogram.
 - **The monogram is the fallback and it must look finished.** The letters come from the ticker and the tint is a
-  deterministic hash over the palette's data colours, so every instrument — an ETF, an index, a name no logo set
+  deterministic hash over `--data-1`, `--tint-1 … --tint-3` and `--badge-gray`, never the colour of a gain, a loss or a
+  warning, so every instrument — an ETF, an index, a name no logo set
   covers — gets one, offline, with no request.
 - **Square for a share, a pill for an ETF**, in both cases.
 - **The tile is also the watch-list control** (avo, 21 Nov 2026 16:38: *"ticker simgesine basinca watchlist e

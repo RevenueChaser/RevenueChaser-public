@@ -111,8 +111,8 @@ describe("v1's table heads and numbers (SR5)", () => {
   it.each([[2.25, '2.2'], [2.75, '2.8'], [-0.25, '-0.2'], [-0.75, '-0.8'], [1.15, '1.1'], [100.25, '100.2'], [0, '0.0'], [12.34, '12.3']])('rounds %f as Python does', (v, text) => {
     expect(fixed(v, 1)).toBe(text);
   });
-  it('rounds two digits too, and signs a zero as v1 does', () => {
-    expect([fixed(1.125, 2), fixed(1.375, 2), fixed(61.5, 2), signed(0), signed(-1.25), signed(null)]).toEqual(['1.12', '1.38', '61.50', '+0.0%', '-1.2%', '—']);
+  it('rounds two digits too, and gives a move that reads as zero no sign', () => {
+    expect([fixed(1.125, 2), fixed(1.375, 2), fixed(61.5, 2), signed(0), signed(-0.03), signed(-1.25), signed(null)]).toEqual(['1.12', '1.38', '61.50', '0.0%', '0.0%', '-1.2%', '—']);
   });
 });
 
