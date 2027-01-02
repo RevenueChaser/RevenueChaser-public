@@ -131,6 +131,24 @@ def test_the_filings_confirmed_share_wins_over_compustats_3304():
     assert engine._one_per_pair(engine.merge_profile([tagged], [stated])) == [tagged], "the filer's own tag stays first"
 
 
+def test_a_filers_own_short_name_is_the_company_it_defines_3359():
+    """HPK's 10-K defines "Delek" as DK Trading & Supply, LLC, a unit of Delek US; the board showed both with 82 %. Devon
+    writes "Delek" for Delek Logistics, so the word alone is nobody's ticker."""
+    names = engine.aliases.spine_names([
+        {"ticker": "DK", "name": "Delek US Holdings, Inc.", "cik": "1694426", "tier": "A", "security_type": "common"},
+        {"ticker": "DKL", "name": "Delek Logistics Partners, LP", "cik": "1552797", "tier": "A", "security_type": "mlp"}])
+
+    def tickers(filer, tagged, said):
+        tag = {"customer": tagged, "share": 0.82, "period_end": "2025-12-31", "source": "sec/filings"}
+        filed = engine.filing_edges(filer, "", "2026-03-11", [tag], names)
+        named = engine.profile_edges(filer, {"customers": [{"name": said, "share": 0.82}]}, "2026-03-11", names)
+        return sorted(e["dst_ticker"] for e in engine._one_per_pair(engine.merge_profile(filed, named)))
+
+    assert tickers("HPK", "DK Trading & Supply, LLC", "Delek") == ["DK"]
+    assert tickers("DVN", "Delek Logistics Partners, LP", "Delek") == ["DKL"]
+    assert tickers("DVN", "DK Trading & Supply, LLC", "Delek") == ["", "DK"]
+
+
 def test_tens_petco_is_not_the_pet_shop_3198():
     """The tanker owner's customer has the pet shop's name in Compustat; a pet food maker's customer is the shop."""
     names = {engine.aliases._key("Petco Health and Wellness"): "WOOF"}

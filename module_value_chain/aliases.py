@@ -196,7 +196,6 @@ SUBSIDIARIES: dict[str, str] = {
     "CHENIEREMARKETINGLLP": "LNG",           # Cheniere Marketing International LLP
     "CHEVRONUSA": "CVX",                     # Chevron U.S.A. Inc
     "CONOCOPHILLIPSSKANDINAVIAAS": "COP",    # Conocophillips Skandinavia AS
-    "DELEK": "DK",                           # Delek, the short name of Delek US Holdings (#3359)
     "DKTRADINGSUPPLY": "DK",                 # DK Trading & Supply LLC
     "DOLLARTREESTORES": "DLTR",              # DOLLAR TREE STORES INC
     "ENTERPRISECRUDEOIL": "EPD",             # Enterprise Crude Oil LLC
@@ -268,9 +267,8 @@ SUBSIDIARIES: dict[str, str] = {
 # was the British supermarket Morrisons bought in 2004, not the US "Safeway Inc" that Albertsons owns, and
 # ``normalize`` drops both forms, so the two names share the one key ``SAFEWAY`` (#1156; measured read-only on the
 # live store, 8 ``customer_share`` rows carry the British spelling). The form is read off ``_clean``, which keeps
-# it. "Delek Group Ltd" is an Israeli company, not Delek US, with the one key ``DELEK`` (#3359).
+# it.
 SUBSIDIARY_REFUSED_FORMS: dict[str, frozenset[str]] = {
-    "DELEK": frozenset({"GROUP", "LTD", "LIMITED"}),
     "SAFEWAY": frozenset({"PLC"}),
 }
 

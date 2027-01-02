@@ -86,20 +86,11 @@ def test_three_spellings_of_a_listed_customer_reach_it():
     assert len({aliases.counterparty(r) for r in rows}) == 1
 
 
-def test_a_customer_under_its_short_or_its_new_name_is_one_row_3359():
-    """HPK showed "Delek" beside DK and MGA "Mercedes-Benz Group AG" beside Daimler AG: one customer, two rows."""
-    names = aliases.spine_names([_sec("DK", "Delek US Holdings, Inc.", cik="1694426"),
-                                 _sec("DKL", "Delek Logistics Partners, LP", cik="1552797", security_type="mlp"),
-                                 _sec("MBGAF", "Daimler AG", tier="C")])
-    for src, said, full, ticker, stated, filed in (
-            ("HPK", "Delek", "Delek US Holdings, Inc.", "DK", 82.0, 82.0),
-            ("MGA", "Mercedes-Benz Group AG", "Daimler AG", "MBGAF", 15.0, 14.6)):
-        rows = [{"src": src, "dst_name": n, "dst_ticker": (aliases.resolve(n, names) or {}).get("ticker") or "",
-                 "relation": "customer", "share_pct": share, "source": source}
-                for n, share, source in ((said, stated, "profile"), (full, filed, "compustat"))]
-        assert [r["dst_ticker"] for r in rows] == [ticker, ticker]
-        assert len(engine._one_per_pair(rows)) == 1
-    # Companies of their own: the Israeli group, its gas company, and the pipeline partnership.
-    for name in ("Delek Group Ltd.", "Delek Group", "Delek Drilling"):
-        assert aliases.resolve(name, names) is None, name
-    assert aliases.resolve("Delek Logistics Partners, LP", names)["ticker"] == "DKL"
+def test_a_customer_under_its_new_name_is_one_row_3359():
+    """MGA showed "Mercedes-Benz Group AG" beside Daimler AG, the name the listed line still has."""
+    names = aliases.spine_names([_sec("MBGAF", "Daimler AG", tier="C")])
+    rows = [{"src": "MGA", "dst_name": n, "dst_ticker": (aliases.resolve(n, names) or {}).get("ticker") or "",
+             "relation": "customer", "share_pct": share, "source": source}
+            for n, share, source in (("Mercedes-Benz Group AG", 15.0, "profile"), ("Daimler AG", 14.6, "compustat"))]
+    assert [r["dst_ticker"] for r in rows] == ["MBGAF", "MBGAF"]
+    assert len(engine._one_per_pair(rows)) == 1
