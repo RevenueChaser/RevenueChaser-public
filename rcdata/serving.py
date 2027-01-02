@@ -728,7 +728,7 @@ def _window_values(path: Path, windows: dict[str, tuple[str, str]]) -> dict[str,
 def _planned_shrinks(kind: str, table: str) -> dict[str, PlannedShrink]:
     """The entries of :data:`PLANNED_SHRINKS` for ``table`` of ``kind``, by their mark."""
     return {f"{p.table}@{p.version}:{p.low}-{p.high}": p for p in PLANNED_SHRINKS
-            if (p.kind, p.table) == (kind, table)}
+            if (p.kind, p.table) == (kind, table) and p.version <= SERVING_SCHEMA_VERSION[kind]}
 
 
 def _landed_shrinks(kind: str) -> set[str]:
@@ -751,11 +751,11 @@ def _mark_landed_shrinks(con: duckdb.DuckDBPyConnection, kind: str) -> None:
 
     In the file and not beside it, so the way back to the file before opens the entry again; a column and not a table,
     so code from before it can still replace the file (and drops the marks)."""
-    marks = _landed_shrinks(kind)
+    landed, marks = _landed_shrinks(kind), set()
     tables = {r[0] for r in con.execute("SELECT table_name FROM duckdb_tables()").fetchall()}
     for table in {p.table for p in PLANNED_SHRINKS if p.kind == kind} & tables:
         rows = con.execute(f'SELECT count(*) FROM "{table}"').fetchone()[0]
-        marks |= {mark for mark, p in _planned_shrinks(kind, table).items() if p.low <= rows <= p.high}
+        marks |= {mark for mark, p in _planned_shrinks(kind, table).items() if mark in landed or rows <= p.high}
     if marks:
         con.execute(f"ALTER TABLE {VERSION_TABLE} ADD COLUMN IF NOT EXISTS landed_shrinks TEXT")
         con.execute(f"UPDATE {VERSION_TABLE} SET landed_shrinks = ?", (" ".join(sorted(marks)),))
@@ -765,11 +765,11 @@ def _shrink_plan(kind: str, table: str, rows: int) -> str:
     """What :data:`PLANNED_SHRINKS` says to ``table`` coming down to ``rows``: ``"open"``, a pull request meant it;
     ``"closed"``, an entry fits but a build has landed it, or the live file's version is a later one or cannot be read;
     ``"none"``."""
-    planned = {mark: p for mark, p in _planned_shrinks(kind, table).items() if p.low}
+    planned = {mark: p for mark, p in _planned_shrinks(kind, table).items() if p.low <= rows <= p.high}
     if not planned:
         return "none"
     at, landed = live_version(kind), _landed_shrinks(kind)
-    is_open = at is not None and any(mark not in landed for mark, p in planned.items())
+    is_open = at is not None and any(at <= p.version and mark not in landed for mark, p in planned.items())
     return "open" if is_open else "closed"
 
 
