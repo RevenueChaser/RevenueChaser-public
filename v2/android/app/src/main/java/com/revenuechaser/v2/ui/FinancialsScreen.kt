@@ -245,7 +245,7 @@ private fun Statements(d: FinAnswer) = CoPanel {
     val s = d.statements.firstOrNull { it.first == view }?.second ?: d.statements.first().second
     RcTitle("Statements")
     if (d.statements.size > 1) RcSegmented(d.statements.map { it.first to it.first }, view, Modifier) { view = it }
-    s.lead?.let { Text(it, color = c.fg, fontSize = 12.5.sp) }
+    s.lead?.let { Text(it, color = c.bright, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
     s.charts.forEach { p ->
         F13Chart(p, 150.dp)
     }

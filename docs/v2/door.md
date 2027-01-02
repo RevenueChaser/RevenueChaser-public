@@ -109,9 +109,9 @@ And Sector Rotation's: `/api/rotation/v2` (the newest stored snapshot, as v1's R
 (its slow parts: flows, holders, the early-turn record), `/api/rotation/v2/heatmap`,
 `/api/rotation/v2/holdings` (`?ticker=`) and `/api/rotation/v2/trail`. All read the stores and write nothing; the board's
 Fetch (`/run/rotation`) writes the snapshot, belongs to its nightly timer and is 404 here.
-And Financials': `/api/financials/v2` (`?ticker=`: the models of one company, computed from the stores) and
+And Financials': `/api/financials/v2` (`?ticker=`: the models of one company, and its stored statements by year and by quarter, computed from the stores) and
 `/api/financials/v2/names`. Its Fetch (`/run/quick`) writes v1's one report file and is 404 here.
-And SPX Gamma's: `/api/spxgamma/v2` (`?day=`, the newest without it: v1's page of a stored day as data; `?rebuild=1` builds it
+And SPX Gamma's: `/api/spxgamma/v2` (`?day=`, the newest without it: v1's page of a stored day as data, and net GEX by strike and expiry of its stored chain; `?rebuild=1` builds it
 again in memory), `/api/spxgamma/v2/days` (its calendar) and `/api/spxgamma/v2/stock` (`?ticker=`: the stored gamma levels of one
 option watch name; the names alone without it). Its history pull (`/run/spxgamma_history`) is 404 here.
 And Earnings Radar's: `/api/earnings/v2` (the page v1's last Fetch wrote, as data; `?refresh=1` reads it again),

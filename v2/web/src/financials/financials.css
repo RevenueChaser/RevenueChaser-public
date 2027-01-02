@@ -50,7 +50,7 @@
 .rc-fin-blocks h3 > span { color: var(--muted); font-size: var(--fs-xs); font-weight: 400; }
 .rc-fin-table[data-wrap] thead th { height: auto; padding-block: var(--sp-1); background: var(--card-2); color: var(--fg); white-space: normal; }
 .rc-fin-table[data-wrap] :is(th, td):not(:first-child, :last-child) { text-align: center; }
-.rc-fin-lead { color: var(--fg); font-size: var(--fs-base); }
+.rc-fin-lead { color: var(--bright); font-size: var(--fs-md); font-weight: 600; }
 .rc-fin-bridge { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .rc-fin-bridge :is(th, td) { height: 28px; padding: 0 var(--sp-2); border-bottom: 1px solid var(--grid); color: var(--muted); font-weight: 400; text-align: right; white-space: nowrap; }
 .rc-fin-bridge thead th { background: var(--card-2); color: var(--fg); font-size: var(--fs-xs); }

@@ -73,7 +73,7 @@ def _charts(figures: list[dict], of: str) -> tuple[list[dict], list[str]]:
          f"Revenue and net income of each {of}, as filed."),
         ("margins", "Margins", "pct", "line", (("Gross margin", gross), ("Operating margin", [_ratio(p.get("ebit"), p.get("revenue")) for p in figures]),
                                                ("Net margin", [_ratio(p.get("net_income"), p.get("revenue")) for p in figures])),
-         "Gross profit, operating income and net income, each as a share of revenue."),
+         "Each line is a share of revenue."),
         ("cash", "Cash made", "usd", "bars", (("Operating cash flow", line("operating_cash_flow")), ("Free cash flow", free)),
          "Free cash flow is the operating cash flow less capital spending."),
         ("spent", "Cash spent", "usd", "bars", (("Capital spending", line("capex")), ("Share buybacks", line("share_repurchases"))),
