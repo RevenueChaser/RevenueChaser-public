@@ -6,6 +6,7 @@ from datetime import date
 
 import pytest
 
+from revenuechaser.rcdata import ops
 from revenuechaser.rcdata.build import base
 from revenuechaser.rcdata.build.prices import yahoo_bars
 
@@ -155,6 +156,36 @@ def test_a_refusal_stops_the_run_and_keeps_what_was_read(fake, monkeypatch):
     assert "yfinance stopped at FLG" in (row.get("note") or ""), row
     assert not (yahoo_bars.DATASET.raw_dir(date(2026, 10, 27)) / "FLG.json.gz").exists()
     assert (yahoo_bars.DATASET.raw_dir(date(2026, 10, 27)) / "BRK-B.json.gz").exists()
+
+
+def test_a_refused_day_is_an_open_issue_until_a_daily_run_reads_every_name(fake, monkeypatch):
+    """#3529: 7 to 31 Dec 2026 were refused at the first name, and each read like a good day."""
+    _build()
+    answers, asked = {}, []
+    names = [{"ticker": "FLG", "cik": "910073", "tier": "A", "security_type": "common", "security_id": FLG},
+             {"ticker": "NEWF", "cik": None, "tier": None, "security_id": "sym:NEWF"}]
+    monkeypatch.setattr(yahoo_bars, "asked",
+                        lambda want, as_of: [n for n in names if not want.names or n["ticker"] in want.names])
+
+    def lookup(t):
+        asked.append(t)
+        if t in answers:
+            return answers[t]
+        raise RuntimeError("YFRateLimitError: Too Many Requests. Rate limited. Try after a while.")
+    monkeypatch.setattr(yahoo_bars, "_lookup", lookup)
+
+    def run(**params):
+        row = base.run_request({"dataset": yahoo_bars.NAME, "params": {"as_of": "2026-10-27", **params}})
+        return row, [i["detail"] for i in ops.open_issues_of_kind(yahoo_bars.NAME, yahoo_bars.REFUSED)]
+    row, issues = run()
+    assert row["result"] == "skipped" and "Yahoo refused" in row["note"], row
+    assert asked == ["FLG"] * base.HTTP_ATTEMPTS                 # the same name again after each wait, then no other
+    assert len(issues) == 1 and "since the run of 2026-10-27" in issues[0] and "2 of 2 names not read" in issues[0]
+    answers["FLG"] = _yahoo(5.0)
+    assert len(run(names=["FLG"])[1]) == 1                       # a run of one name says nothing about the others
+    answers["NEWF"] = _yahoo(6.0)
+    row, issues = run()
+    assert row["result"] in ("changed", "unchanged") and issues == [], row
 
 
 @pytest.mark.parametrize("split", [0, 0.0, None])

@@ -12,7 +12,10 @@ names, so the whole history costs no more than a window and a split Yahoo learns
 the next run. Yahoo's OHLC is **split-adjusted** even with ``auto_adjust=False`` (its ``Adj Close`` is the only
 dividend-adjusted column), so :func:`nominal` rebuilds the prices as traded: each day times the product of the split
 ratios after it, the volume divided by it. The store's factors then come from the served actions, Yahoo's own
-splits and dividends on the days its bar is served (:data:`ACTIONS_SQL`). A 401 or 429 stops the run, as in ``yfinance/float``; what was read before it is kept.
+splits and dividends on the days its bar is served (:data:`ACTIONS_SQL`). A 401 or 429 that outlasts
+``yfinance/float``'s waits stops the run; what was read before it is kept, and the :data:`REFUSED` issue stands open
+until a daily run has read every name. A run that read none is ``skipped`` and builds nothing: 7 to 31 Dec 2026 were
+refused and read like good days (#3529).
 
 Raw: ``raw/yfinance/bars/<as_of>/<ticker>.json.gz``; a name a file of the day holds is not asked again that day.
 Parquet: ``parquet/yfinance/bars/ticker=<ticker>/part-0.parquet``, the name's whole history from its newest answer,
@@ -26,12 +29,15 @@ from pathlib import Path
 import duckdb
 
 from ....core import calendar
+from ... import ops
 from .. import base, secd
 from . import KIND, scope, stage, universe
-from .floats import STOP, YahooRefused, _num, heard
+from .floats import YahooRefused, _lookup_waiting, _num, _refused, heard
 
 NAME = "yfinance/bars"
 STAGING = "stg_yahoo_bars"
+#: The open issue of a run Yahoo refused before its last name.
+REFUSED = "yahoo_refused"
 #: A name with a Compustat bar this many days before Compustat's newest one is Compustat's: Yahoo is not asked.
 RECENT_DAYS = 14
 #: Compustat's newest priced day more than this many sessions old stops the run (review finding 5).
@@ -291,6 +297,8 @@ class YahooBars:
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
         names = asked(ctx.scope, as_of)
         if not names:
+            if not ctx.scope:
+                ops.sync_issues(NAME, [REFUSED], [], run_id=ctx.run_id)
             raise base.NothingInScope("every name in scope has a Compustat bar in the last "
                                       f"{RECENT_DAYS} days: nothing for Yahoo")
         folder = self.raw_dir(as_of)
@@ -298,23 +306,29 @@ class YahooBars:
         out = [p for p in (sorted(folder.glob("*.json.gz")) if folder.is_dir() else [])
                if not base.read_raw_json(p).get("error")]
         done = {p.name.removesuffix(".json.gz") for p in out}
-        for n in sorted(names, key=lambda n: n["ticker"]):
-            if n["ticker"] in done:
-                continue
+        todo = [n for n in sorted(names, key=lambda n: n["ticker"]) if n["ticker"] not in done]
+        refused = None
+        for i, n in enumerate(todo):
             ctx.check_cap("yfinance")
-            ctx.count("yfinance", calls=1)
             entry = {"ticker": n["ticker"], "cik": n.get("cik"), "security_id": n["security_id"],
                      "as_of": as_of.isoformat(), "fetched_at": calendar._now().timestamp(), "run_id": ctx.run_id}
             try:
-                entry["rows"] = _lookup(n["ticker"])
+                entry["rows"] = _lookup_waiting(ctx, n["ticker"], lambda t: _lookup(t))
             except Exception as e:  # noqa: BLE001 - one name's failure is that name's file, a refusal stops the run
                 text = f"{type(e).__name__}: {e}"
                 ctx.count("yfinance", failures=1)
-                if STOP.search(text) or type(e).__name__ == "YFRateLimitError":
-                    ctx.notes.append(f"yfinance stopped at {n['ticker']}: {text[:120]}")
+                if _refused(text):
+                    refused = (f"yfinance stopped at {n['ticker']}, {len(todo) - i} of {len(names)} names not read: "
+                               f"{text[:120]}")
+                    ctx.notes.append(refused)
                     break
                 entry["rows"], entry["error"] = [], text[:200]
             out.append(base.write_raw_json(folder / f"{n['ticker']}.json.gz", entry))
+        if refused or not ctx.scope:                    # a run of a few names says nothing about the others
+            found = [(REFUSED, None, f"since the run of {as_of}: {refused}")] if refused else []
+            ops.sync_issues(NAME, [REFUSED], found, run_id=ctx.run_id)
+        if refused and not out:
+            raise base.SourceDown(f"Yahoo refused: {refused}")
         return out
 
     def backfill(self, ctx: base.RunContext, start, end: date) -> None:
