@@ -149,8 +149,8 @@ DEAD_DAYS = 45
 UNTRADED_SESSIONS, DELISTED_SESSIONS = 60, 5
 #: How many days before those 60 sessions a Form 25 still counts: BRAG traded for nine days after its own.
 FORM_25_BEFORE = 30
-#: More members than this that Compustat does not even price any more, leaving at once, are a short price file, not
-#: halted companies (8 on 29 Dec 2026, the priced ones counted): none of them leaves (the outside read of #3108).
+#: More members than this leaving at once are a short price file, not halted companies (8 on 29 Dec 2026): none of them
+#: leaves (the outside read of #3108). Not counted: one without a trade in the 60 sessions that Compustat still prices.
 MAX_UNPRICED = 20
 #: How the ``reason`` of a stock that left by this rule begins; the change row is read back (:func:`_untraded_stocks`).
 NO_TRADE, FORM_25 = "no trade", "Form 25 filed"
@@ -378,16 +378,19 @@ def priced_since(tickers: list[str], since: date, traded: bool = False) -> set[s
     return {t for _, t, counts in seen if counts and t in wanted}
 
 
-def _dead_funds(etfs: list[dict], as_of: date) -> set[str]:
+def _dead_funds(etfs: list[dict], live: list[dict] | None, as_of: date) -> set[str]:
     """The funds that are no members because they no longer trade (avo, 2 Dec 2026): AUM from N-CEN only
     (``aum_source`` ``ncen_series``), no 20-session Compustat volume, and no Alpaca or Yahoo bar in :data:`DEAD_DAYS`.
     Measured on 2 Dec 2026: the 2025 BulletShares and iBonds funds, the Putnam ETFs that stopped in June, AEMS, ERNZ,
-    RSHO and PCGG. A fund priced by Compustat has a volume and is never asked here."""
+    RSHO and PCGG. A fund priced by Compustat has a volume and is never asked here. While a bar source is out
+    (:func:`priced_since`), a member stays and a fund that is no member does not come in."""
     cand = [e["ticker"] for e in etfs if e.get("aum_source") == "ncen_series" and e["adv_usd_20d"] is None]
     if not cand:
         return set()
     priced = priced_since(cand, as_of - timedelta(days=DEAD_DAYS))
-    return set() if priced is None else set(cand) - priced
+    if priced is None:
+        return set() if live is None else set(cand) - {r["ticker"] for r in live}
+    return set(cand) - priced
 
 
 def _form_25(ciks: dict[str, str | None], since: date, as_of: date) -> set[str]:
@@ -423,7 +426,8 @@ def _untraded_stocks(stocks: list[dict], live: list[dict] | None, as_of: date,
     """``({ticker: why}, shown)`` of the stocks that are no members because they do not trade (#3320, avo 29 Dec 2026):
     no trade in Compustat's newest :data:`UNTRADED_SESSIONS` sessions, or in its newest
     :data:`DELISTED_SESSIONS` when a Form 25 is filed. A trade is a day with a volume, in Compustat (by the security or
-    its ticker), Alpaca or Yahoo: Compustat and Yahoo go on pricing a halted stock without one (SVA, halted since February 2019, had a Yahoo day in November 2026).
+    its ticker), Alpaca or Yahoo: Compustat and Yahoo go on pricing a halted stock without one (SVA, halted since
+    February 2019, had a Yahoo day in November 2026).
 
     A Form 25 alone says little: it may be for a warrant, a note or another exchange (59 of the 66 members with one in
     60 days traded on). A stock that first entered less than :data:`DEAD_DAYS` days ago is not asked: it may not trade
@@ -560,7 +564,7 @@ def rows(ctx: base.RunContext, con: duckdb.DuckDBPyConnection, rules: Rules | No
     leaving = untraded.keys() & {r["ticker"] for r in live or []} - shown
     if len(leaving) > MAX_UNPRICED:                 # one that left before stays out: it needs a trade to come back
         issues.append(("my_universe_stock_unpriced", "short_file",
-                       f"{len(leaving)} members that no price file shows any more would leave at once: a file is short, "
+                       f"{len(leaving)} members without a trade would leave at once: a price file is short, "
                        "so none of them leaves until it is looked at"))
         untraded = {t: why for t, why in untraded.items() if t not in leaving}
     if untraded:
@@ -573,7 +577,7 @@ def rows(ctx: base.RunContext, con: duckdb.DuckDBPyConnection, rules: Rules | No
             continue
         kept[s["ticker"]] = row(s, STOCK, "stock", f"tier {s['tier']}, {s['security_type']}")
     etfs = _etfs(con, rules)
-    dead = _dead_funds(etfs, as_of)
+    dead = _dead_funds(etfs, live, as_of)
     etfs = [e for e in etfs if e["ticker"] not in dead]
     if dead:
         issues.append(("my_universe_etf_dead", ETF,

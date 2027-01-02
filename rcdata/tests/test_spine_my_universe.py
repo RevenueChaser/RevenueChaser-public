@@ -771,6 +771,13 @@ def test_no_bar_source_at_all_drops_nothing(monkeypatch):
     assert "BSCP" in rows
 
 
+def test_an_outage_brings_no_dead_fund_back(live_my_universe, monkeypatch):
+    live_my_universe(rows=[{"ticker": "DVAL", "kind": "etf", "rule": "etf_aum", "entered_on": date(2026, 8, 1)}])
+    monkeypatch.setattr(my_universe, "priced_since", lambda tickers, since: None)
+    rows = _rows(_con([], [_etf(t, aum=3.6e9, aum_source="ncen_series") for t in ("BSCP", "DVAL")]))[0]
+    assert sorted(rows) == ["DVAL"]
+
+
 def test_a_fund_with_a_compustat_volume_or_its_own_shares_aum_is_never_asked(monkeypatch):
     asked = []
     monkeypatch.setattr(my_universe, "priced_since", lambda tickers, since: asked.extend(tickers) or set())
