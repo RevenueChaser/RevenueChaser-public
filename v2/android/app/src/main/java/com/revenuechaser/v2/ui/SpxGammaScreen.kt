@@ -301,7 +301,7 @@ private fun Blocks(blocks: List<SpxBlock>, day: String, narrow: Boolean = false)
         is SpxBlock.Chain -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             b.rows.forEachIndexed { i, (icon, label, text) ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("${if (i == 0) "" else "↓ "}$icon", color = c.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(64.dp))
+                    Text("${if (i == 0) "" else "↓ "}$icon", color = c.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(64.letters))
                     Column(Modifier.weight(1f)) { Strong(label); Said(text) }
                 }
             }
@@ -576,7 +576,7 @@ private fun Tornado(t: SpxBlock.Tornado) = Column(verticalArrangement = Arrangem
                         if (abs(share) > 1.001f) (if (b.value < 0) 5.dp.toPx() else size.width - 7.dp.toPx()).let { drawRect(c.card, Offset(it, 0f), Size(2.dp.toPx(), size.height)) }
                         drawLine(c.muted, Offset(middle, 0f), Offset(middle, size.height), 1.dp.toPx())
                     }
-                    Text(b.text, color = if (b.value < 0) c.neg else c.pos, fontSize = 12.sp, style = Tabular, textAlign = TextAlign.End, modifier = Modifier.width(64.dp))
+                    Text(b.text, color = if (b.value < 0) c.neg else c.pos, fontSize = 12.sp, style = Tabular, textAlign = TextAlign.End, modifier = Modifier.width(64.letters))
                 }
             }
         }

@@ -18,8 +18,8 @@ from .. import dirty as dirty_set
 from .. import ticker_history
 from ..spine import iso3166
 from . import (KIND, av_earnings, av_estimates, cik_moves, common, companyfacts, differences, earnings, estimates, facts, filings,
-               finnhub_earnings, fsds, fx_rates, partial_cost, recommendation, segment_split, transcripts,
-               uw_frozen, wrds_fund, yf_earnings)
+               finnhub_earnings, fsds, fx_rates, partial_cost, recommendation, sec_releases, segment_split,
+               transcripts, uw_frozen, wrds_fund, yf_earnings, yf_upgrades)
 
 NAME = "fundamentals/tables"
 #: ``ctx.pending`` key: the tickers this build serves no annual figure (for ``annual_figures_lost``).
@@ -150,6 +150,23 @@ RECOMMENDATION = ([("cik", "TEXT NOT NULL"), ("ticker", "TEXT NOT NULL"), ("peri
                   + [("source", "TEXT NOT NULL"), ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"),
                      ("run_id", "TEXT")])
 
+# One row per dated analyst action of a company (``yf_upgrades.py``, #3449): the firm, the grade before and after and the
+# price target before and after. ``source_as_of`` is the day this store first saw the row as it stands, not a day of Yahoo's.
+# ``graded_at`` is UTC, ``graded_on`` its day in New York.
+# ``ticker`` is NULL for a company that left our list and whose ticker is another company's now.
+ANALYST_ACTION = ([("cik", "TEXT NOT NULL"), ("ticker", "TEXT"), ("graded_at", "TIMESTAMP NOT NULL"),
+                   ("graded_on", "DATE NOT NULL")]
+                  + [(c, "TEXT") for c in yf_upgrades.TEXTS] + [(c, "DOUBLE") for c in yf_upgrades.TARGETS]
+                  + [("source", "TEXT NOT NULL"), ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")])
+
+# One row per 8-K or 8-K/A with item 2.02 of any company the SEC ever had (``sec_releases.py``, #3449): the day and the
+# second its results were public on EDGAR, in UTC and in New York. ``ticker`` is NULL for a company not on our list; one
+# that left the market is found by its CIK (``delisted_security.cik``).
+EARNINGS_RELEASE = [("cik", "TEXT NOT NULL"), ("company_name", "TEXT"), ("ticker", "TEXT"),
+                    ("accession", "TEXT NOT NULL"), ("form", "TEXT"), ("filing_date", "DATE"), ("report_date", "DATE"),
+                    ("accepted_at", "TIMESTAMP"), ("accepted_ny", "TIMESTAMP"), ("source", "TEXT NOT NULL"),
+                    ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
+
 # The newest analyst estimates per company, ticker and period (``av_estimates.py``, else ``estimates.py``; the snapshots stay in Parquet).
 ESTIMATE = [(c, "TEXT NOT NULL" if c in ("cik", "ticker", "period") else t) for c, t in estimates.schema()] + [
     ("source", "TEXT NOT NULL")]
@@ -177,6 +194,8 @@ SCHEMAS: dict[str, list[tuple[str, str]]] = {
     "customer_share": CUSTOMER_SHARE,
     "estimate_latest": ESTIMATE,
     "recommendation_trend": RECOMMENDATION,
+    "analyst_action": ANALYST_ACTION,
+    "earnings_release": EARNINGS_RELEASE,
     "peer_group": PEER_GROUP,
     "source_difference": differences.SCHEMA,
 }
@@ -206,6 +225,8 @@ TABLE_KEYS: dict[str, tuple[str, ...]] = {
     "source_difference": ("cik", "source", "field", "period_type", "period_end"),
     "estimate_latest": ("cik", "ticker", "period"),
     "recommendation_trend": ("cik", "period", "source"),
+    "analyst_action": ("cik", "graded_at", "firm"),
+    "earnings_release": ("cik", "accession"),
 }
 VIEWS = ("fundamental_quarter", "edgar_financials", "sec_submissions", "earnings_calendar", "estimate_snapshots")
 
@@ -226,6 +247,8 @@ STAGED: dict[str, list[tuple[str, str]]] = {
     estimates.STAGING: estimates.schema(),
     av_estimates.STAGING: av_estimates.SCHEMA,
     recommendation.STAGING: recommendation.SCHEMA,
+    yf_upgrades.STAGING: yf_upgrades.SCHEMA,
+    sec_releases.STAGING: sec_releases.SCHEMA,
     fsds.STAGING: fsds.SCHEMA,
     filings.STAGING["segments"]: filings.SEGMENT,
     filings.STAGING["customers"]: filings.CUSTOMER,
@@ -584,15 +607,18 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     **The 8-K item 2.02 release day is the truth for a past quarter**: its event day (``filing_item.report_date``),
     not its filing day, which lags it in 18 % of the 155k item 2.02 rows. Per Compustat quarter (``wrds/fundq``):
     the 2.02 release within ``SEC_REPORT_DAYS`` after the quarter's end that lies nearest Compustat's ``rdq`` is served
-    as ``sec/filings``. With no usable ``rdq`` it is the first release; but one within ``EARLY_DAYS`` after the
-    quarter's end gives way to the first within ``REPORT_FILING_DAYS`` before the quarter's own 10-Q or 10-K, however
-    late that was filed, unless Compustat dates another quarter there (a day off counts; #3080), or the next quarter
-    has ended by then and no later release came by its own report: the release is then that quarter's (PIII, 14 Oct
-    2022). That later release may be the one of the quarter after next: asking for one more changed 1 of 307,838 days,
-    and wrongly (Barnes & Noble Education filed two late 10-Qs with one release on 20 Jan 2026). A release so given to a
-    late quarter dates no other, the earlier quarter first (#3210). With no such release, ``rdq`` is served as
-    ``wrds/fundq``, unless it is more than ``SEC_REPORT_DAYS`` after the quarter's end (then it is the 10-K's day, not
-    the release's, and the quarter is left to the fills below). Where the release and ``rdq`` name the same day
+    as ``sec/filings``; one on the ``rdq`` of another quarter (a day off counts, however late it is) is that quarter's
+    and does not date this one, unless its own ``rdq`` is there too (#3418: a year's results in April, then a 10-Q
+    without a release). Where that one is the nearest, ``rdq`` is served, not a release further off.
+    With no usable ``rdq`` it is the first release; but one within ``EARLY_DAYS`` after the quarter's end gives way to
+    the first within ``REPORT_FILING_DAYS`` before the quarter's own 10-Q or 10-K, however late that was filed, unless
+    Compustat dates another quarter there (a day off counts; #3080), or the next quarter has ended by then and no
+    later release came by its own report: the release is then that quarter's (PIII, 14 Oct 2022). That later release
+    may be the one of the quarter after next: asking for one more changed 1 of 307,838 days, and wrongly (Barnes &
+    Noble Education filed two late 10-Qs with one release on 20 Jan 2026). A release so given to a late quarter dates
+    no other, the earlier quarter first (#3210). With no such release, ``rdq`` is served as ``wrds/fundq``, unless it
+    is more than ``SEC_REPORT_DAYS`` after the quarter's end (then it is the 10-K's day, not the release's, and the
+    quarter is left to the fills below). Where the release and ``rdq`` name the same day
     the row stays Compustat's (94 % of pairs).
 
     Two Compustat companies of one CIK that hold the same quarter: the earlier usable ``rdq`` is kept (the day the
@@ -614,7 +640,8 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
         q AS (
             SELECT c.cik, s.datadate AS period_end, s.gvkey, s.source_as_of, s.fetched_at, s.run_id,
                    s.fyearq AS fiscal_year, s.fqtr AS fiscal_quarter,
-                   CASE WHEN s.rdq <= s.datadate + INTERVAL {SEC_REPORT_DAYS} DAY THEN s.rdq END AS rdq
+                   CASE WHEN s.rdq <= s.datadate + INTERVAL {SEC_REPORT_DAYS} DAY THEN s.rdq END AS rdq,
+                   s.rdq AS stated      -- however late
             FROM {wrds_fund.FUNDQ.staging} s JOIN {wrds_fund._links()} c ON c.gvkey = s.gvkey
             WHERE s.datadate IS NOT NULL
             QUALIFY row_number() OVER (PARTITION BY c.cik, s.datadate ORDER BY rdq NULLS LAST, s.gvkey) = 1),
@@ -635,18 +662,25 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
                           AND e.day <= o.period_end + INTERVAL {EARLY_DAYS} DAY)
               AND (o.next_end IS NULL OR k.day <= o.next_end    -- past it, only when the next quarter has its own
                    OR EXISTS (SELECT 1 FROM k n WHERE n.cik = o.cik AND n.day > k.day AND n.day <= o.next_filed))),
+        dated AS (      -- the quarters Compustat dates on a release's day, a day off counts
+            SELECT k.cik, k.day, q.period_end FROM k JOIN q ON q.cik = k.cik
+                   AND q.stated BETWEEN k.day - INTERVAL 1 DAY AND k.day + INTERVAL 1 DAY),
         near AS (   -- an inner join: DuckDB hashes no left join that carries an OR, and compares every pair of rows
-            SELECT q.cik, q.period_end, k.day, k.source_as_of AS k_as_of, k.fetched_at AS k_fetched, k.run_id AS k_run
+            SELECT q.cik, q.period_end, k.day, k.source_as_of AS k_as_of, k.fetched_at AS k_fetched, k.run_id AS k_run,
+                   -- another quarter's report, unless Compustat dates this one there too (#3418)
+                   NOT coalesce(abs(date_diff('day', q.stated, k.day)) <= 1, false) AND EXISTS (
+                       SELECT 1 FROM dated d WHERE d.cik = q.cik AND d.day = k.day
+                       AND abs(date_diff('day', d.period_end, q.period_end)) > {wrds_fund.PERIOD_DAYS}) AS others
             FROM qn q JOIN (SELECT k.*, b.period_end AS reports FROM k LEFT JOIN
                            (SELECT cik, day, min(period_end) AS period_end FROM beside GROUP BY ALL) b USING (cik, day)) k
                  ON k.cik = q.cik AND k.day > q.period_end
                     AND (k.reports = q.period_end     -- a release that dates another late quarter is not this one's (#3210)
                          OR k.reports IS NULL AND k.day <= q.period_end + INTERVAL {SEC_REPORT_DAYS} DAY
                             AND (q.next_end IS NULL OR k.day <= q.next_end))     -- else a later quarter owns it
-            QUALIFY row_number() OVER (PARTITION BY q.cik, q.period_end
-                                       ORDER BY coalesce(k.reports = q.period_end, false) DESC,
-                                                abs(date_diff('day', coalesce(q.rdq, q.period_end::DATE), k.day)),
-                                                k.day) = 1),
+            QUALIFY NOT others AND row_number() OVER (     -- the nearest is another quarter's: ``rdq`` if there is one
+                PARTITION BY q.cik, q.period_end
+                ORDER BY others AND q.rdq IS NULL, coalesce(k.reports = q.period_end, false) DESC,
+                         abs(date_diff('day', coalesce(q.rdq, q.period_end::DATE), k.day)), k.day) = 1),
         r AS (SELECT * FROM q LEFT JOIN near USING (cik, period_end)),
         we AS (
             SELECT cik, period_end, coalesce(day, rdq) AS report_date,
@@ -978,6 +1012,67 @@ def _recommendations(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
                                    ORDER BY e.fetched_at DESC, e.source_as_of DESC, {counts}) = 1""")
     _drop_former_ciks(con, "recommendation_trend")
     return common.count(con, "recommendation_trend")
+
+
+def _new_york(column: str) -> str:
+    """The New York clock time of a UTC ``TIMESTAMP`` column."""
+    return f"(({column} AT TIME ZONE 'UTC') AT TIME ZONE 'America/New_York')"
+
+
+def _analyst_actions(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
+    """``analyst_action``: each company's dated analyst actions, named by :func:`_company_ticker`'s ticker. Where Yahoo
+    later sent a firm's action of the same second with other values, the newest it sent. A company that moved to a new
+    SEC number keeps under the old one only what was not answered under the new one."""
+    _clear(con, "analyst_action", ciks, "true")
+    _company_ticker(con)
+    values = ", ".join(f'e."{c}"' for c in yf_upgrades.TEXTS + yf_upgrades.TARGETS)
+    con.execute(f"""
+        INSERT INTO analyst_action
+        SELECT e.cik, coalesce(t.ticker, e.ticker) AS ticker, e.graded_at,
+               CAST({_new_york('e.graded_at')} AS DATE), {values}, '{yf_upgrades.NAME}',
+               e.source_as_of, e.fetched_at, e.run_id
+        FROM {yf_upgrades.STAGING} e LEFT JOIN {COMPANY_TICKER} t ON t.cik = e.cik
+        WHERE e.cik IS NOT NULL AND e.graded_at IS NOT NULL
+        QUALIFY row_number() OVER (PARTITION BY e.cik, e.graded_at, e.firm
+                                   ORDER BY e.source_as_of DESC, e.fetched_at DESC, {values}) = 1""")
+    con.execute("""DELETE FROM analyst_action WHERE cik NOT IN (SELECT cik FROM fundamental_company)
+                   AND (ticker, graded_at, coalesce(firm, '')) IN (
+                       SELECT (c.ticker, n.graded_at, coalesce(n.firm, '')) FROM analyst_action n
+                       JOIN fundamental_company c ON c.cik = n.cik)""")
+    # What is left under a number not on our list and a ticker of our list: the company's own older number, or another
+    # company that had the ticker before, which must not be read as this one's.
+    ours = sorted({pre for pres in common.predecessor_ciks().values() for pre in pres})
+    con.execute("""UPDATE analyst_action SET ticker = NULL WHERE cik NOT IN (SELECT cik FROM fundamental_company)
+                   AND ticker IN (SELECT ticker FROM fundamental_company) AND NOT list_contains(?::VARCHAR[], cik)""", [ours])
+    return common.count(con, "analyst_action")
+
+
+def _earnings_releases(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
+    """``earnings_release``: the SEC's own list of every filer, and what ``filing_item`` has that it has not: the
+    releases since that list was read, and a predecessor's under its successor's CIK (:func:`_predecessor_filings`)."""
+    _clear(con, "earnings_release", ciks, "true")
+    _company_ticker(con)
+    forms = ", ".join(f"'{f}'" for f in sec_releases.FORMS)
+    con.execute(f"""
+        INSERT INTO earnings_release
+        WITH r AS (
+            SELECT cik, accession, form, filing_date, report_date, accepted_at, '{sec_releases.NAME}' AS source,
+                   source_as_of, fetched_at, run_id FROM {sec_releases.STAGING}
+            UNION ALL
+            SELECT cik, accession, form, filing_date, report_date, accepted_at, source, source_as_of, fetched_at, run_id
+            FROM filing_item f
+            WHERE item = '{EARNINGS_8K_ITEM}' AND form IN ({forms})
+              AND NOT EXISTS (SELECT 1 FROM {sec_releases.STAGING} b WHERE b.cik = f.cik AND b.accession = f.accession)
+            QUALIFY row_number() OVER (PARTITION BY cik, accession ORDER BY source_as_of DESC, fetched_at DESC) = 1),
+        names AS (SELECT cik, max(name) AS name FROM (
+            SELECT cik, company_name AS name FROM {sec_releases.STAGING}
+            UNION ALL SELECT cik, coalesce(entity_name, name) FROM fundamental_company
+            WHERE cik NOT IN (SELECT cik FROM {sec_releases.STAGING})) GROUP BY cik)
+        SELECT r.cik, n.name, t.ticker, r.accession, r.form, r.filing_date, r.report_date, r.accepted_at,
+               {_new_york('r.accepted_at')}, r.source, r.source_as_of,
+               r.fetched_at, r.run_id
+        FROM r LEFT JOIN names n ON n.cik = r.cik LEFT JOIN {COMPANY_TICKER} t ON t.cik = r.cik""")
+    return common.count(con, "earnings_release")
 
 
 def _estimate_view(con: duckdb.DuckDBPyConnection) -> None:
@@ -1336,6 +1431,8 @@ class FundamentalsTables:
         counts["customer_share"] = _customers(con, ciks)
         counts["estimate_latest"] = _estimates(con, ciks)
         counts["recommendation_trend"] = _recommendations(con, ciks)
+        counts["analyst_action"] = _analyst_actions(con, ciks)
+        counts["earnings_release"] = _earnings_releases(con, ciks)
         counts["peer_group"] = _peers(con, run_id=ctx.run_id, ciks=ciks)
         counts["source_difference"] = _differences(con, ciks)
         _views(con)

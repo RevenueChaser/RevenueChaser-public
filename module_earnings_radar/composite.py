@@ -37,7 +37,14 @@ SHARES_DIRECTION = 18
 # 10: R3 and R7 score the SEC statements again, recorded and shown, still no vote (#2350).
 # 11: R1 reads no estimate of another quarter than the card's (#3183); recorded and shown, no vote.
 # 12: R1 reads Alpha Vantage's estimates, and Yahoo's only for a company it has none for (#3271); shown, no vote.
-SELECTION_VERSION = "12"
+# 13: avo's round of 31 Dec 2026. R8 (sentiment) weight 0: no rule votes, so direction and coverage are 0 (#1250). R6 has
+#     one cut (26), leaves the reaction days of past reports out of its beta and says its warning in other words. R3's
+#     inventory minus compares with the year's revenue. R4 and ``select_action`` are as before; the page no longer shows them.
+#     R1 asks the store about a quarter no calendar names, and reads two labels of one quarter as one (#3314); shown, no vote.
+# 14: the pre-score, which orders the cards and picks those within the cap, leaves an unknown open interest out instead of
+#     counting it as 0, and takes the run's median known move for the unknown move of a report that is out (#3405).
+#     R1 says "quarter not confirmed" in its first reason, the one the card prints, and no longer as a third (#3314).
+SELECTION_VERSION = "14"
 
 # The cuts a board's freeze hashes for the ledger's model version: every cut above, by name.
 SCORING_CUTS = {
@@ -146,7 +153,8 @@ def select_action(
     volatility_edge_score: float,
     confidence_score: float = 0,
 ) -> str:
-    """Vehicle + R4 gate, signed by direction.
+    """Vehicle + R4 gate, signed by direction. For the daily record; the page shows a trade without the vehicle
+    (``report.shown_action``).
 
     - |dir| < 12                   -> WATCH
     - conf < 50                    -> WATCH_LOW_COVERAGE

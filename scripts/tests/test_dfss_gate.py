@@ -106,6 +106,7 @@ def test_a_file_added_to_an_existing_board_folder_is_out_of_scope():
 
 def test_a_filled_table_passes():
     assert mod.body_state(TABLE)[0] == "table"
+    assert mod.body_state(f"<!-- the form:\n{TABLE}-->")[0] == "missing"            # nobody reads a table in a comment
 
 
 def test_the_header_is_matched_by_its_words_in_any_case_and_order():

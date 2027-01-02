@@ -320,6 +320,85 @@ def test_a_refused_late_price_says_why_and_is_asked_again_later(lane):
 
 
 @needs_redis
+def test_a_refused_late_price_is_given_back_at_once(lane):
+    """The next step may come after the retry time: the line held until then was neither given back nor asked again."""
+    index_lane(lane)
+    asked = []
+    subscribe = lane.src.subscribe_late
+    lane.src.subscribe_late = lambda sym: (asked.append(sym), subscribe(sym))
+    lane.src.push(("late_error", "SPX", 354, "no permissions"))
+    lane.ing.step(T0 + 2)
+    assert lane.src.late == set() and lane.feed()["lines_used"] == "0"
+    lane.ing.step(T0 + 2 + flow.LATE_RETRY_S + 1)
+    assert asked == ["SPX"] and lane.src.late == {"SPX"}
+
+
+@needs_redis
+def test_after_an_answer_the_wait_for_the_late_price_is_short_again(lane):
+    index_lane(lane)
+    now = T0 + 2
+    for wait in (flow.LATE_RETRY_S, 2 * flow.LATE_RETRY_S):
+        lane.src.push(("late_error", "SPX", 354, "no permissions"))
+        lane.ing.step(now)
+        now += wait
+        lane.ing.step(now)
+        now += 1
+    lane.src.push(("late", "SPX", {"last": 101.0}))
+    lane.ing.step(now)
+    lane.src.push(("late_error", "SPX", 354, "no permissions"))
+    lane.ing.step(now + 1)
+    lane.ing.step(now + 2)
+    assert lane.src.late == set()
+    lane.ing.step(now + 1 + flow.LATE_RETRY_S)
+    assert lane.src.late == {"SPX"}
+
+
+@needs_redis
+def test_the_last_level_stands_before_the_late_price_while_it_is_the_newer_one(lane):
+    index_lane(lane)
+    lane.src.push(("late", "SPX", {"last": 101.0}))
+    for t in (2, 3, 4):
+        lane.ing.step(T0 + t)
+
+    def quote(bid_of):
+        for i, c in lane.ing.options.items():
+            if c.expiry == "20270115":
+                lane.src.push(("option", i, bid_of(20 + (111 - c.strike if c.right == "C" else 0))))
+    quote(lambda mid: {"bid": mid - 0.1, "ask": mid + 0.1})
+    lane.ing.step(T0 + 100)
+    lane.ing.step(T0 + 101)
+    assert lane.doc("SPX")["spot"] == pytest.approx(111.0)
+    quote(lambda mid: {"bid": None})                                        # nobody bids for a moment
+    lane.ing.step(T0 + 102)                                                 # the last step that still sees the level
+    lane.ing.step(T0 + 102 + 15 * 60)
+    assert lane.doc("SPX")["spot"] == pytest.approx(111.0)
+    lane.ing.step(T0 + 103 + 15 * 60)
+    assert lane.doc("SPX")["spot"] == 101.0
+
+
+@needs_redis
+def test_a_level_from_before_an_outage_does_not_hold_the_strikes(lane):
+    index_lane(lane)
+    lane.src.push(("late", "SPX", {"last": 101.0}))
+    for t in (2, 3, 4):
+        lane.ing.step(T0 + t)
+    for i, c in lane.ing.options.items():
+        if c.expiry == "20270115":
+            mid = 20 + (101 - c.strike if c.right == "C" else 0)
+            lane.src.push(("option", i, {"bid": mid - 0.1, "ask": mid + 0.1}))
+    lane.ing.step(T0 + 5)
+    lane.src.drop("gateway restart")
+    lane.ing.step(T0 + 6)
+    lane.ing.step(T0 + 3600)                                                # back an hour later, no option quotes yet
+    assert lane.src.connects == 2 and lane.doc("SPX")["spot"] == pytest.approx(101.0)
+    lane.src.push(("late", "SPX", {"last": 130.0}))
+    lane.ing.step(T0 + 3601)
+    lane.ing.step(T0 + 3602)
+    assert lane.doc("SPX")["spot"] == 130.0
+    assert max(c.strike for c in lane.ing.options.values()) == 150.0
+
+
+@needs_redis
 def test_a_stock_asks_for_no_late_price(lane):
     lane.ing.step(T0)
     assert lane.src.late == set()

@@ -215,7 +215,7 @@ internal fun F13Chart(p: F13Panel, height: Dp = 110.dp) {
             p.across?.marker?.let { (at, _) -> ((at + 0.5) * size.width / p.labels.size).toFloat().let { x -> drawLine(c.amber, Offset(x, 0f), Offset(x, size.height), 1.5.dp.toPx()) } }
             pressed?.let { drawLine(c.muted, Offset(xs[it], 0f), Offset(xs[it], size.height), 1.dp.toPx()) }
         }
-        Column(Modifier.width(44.dp).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
+        Column(Modifier.width(44.letters).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
             // Below a tenth the short form would say 0.0 three times.
             val small = maxOf(abs(high), abs(low)) < 0.1
             listOf(high, (high + low) / 2, low).forEach { Text((if (p.doubling) fixed(2.0.pow(it), 1) else if (small) fixed(it, p.decimals) else compact(if (p.across?.mirrored == true) abs(it) else it)) + if (p.unit == F13Unit.Percent) "%" else "", color = c.muted, fontSize = 11.sp, style = Tabular, maxLines = 1) }
@@ -338,12 +338,12 @@ private fun F13Bars(bars: List<F13Bar>) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         bars.forEach { b ->
             Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(b.label, color = c.fg, fontSize = 12.sp, style = Tabular, modifier = Modifier.width(56.dp))
+                Text(b.label, color = c.fg, fontSize = 12.sp, style = Tabular, modifier = Modifier.width(56.letters))
                 Box(Modifier.weight(1f)) {
                     val shape = RoundedCornerShape(2.dp)
                     if (b.part > 0) Box(Modifier.fillMaxWidth(b.part.toFloat().coerceIn(0.01f, 1f)).height(10.dp).clip(shape).then(if (b.partial) Modifier.border(1.dp, c.data1, shape) else Modifier.background(c.data1)))
                 }
-                Text(b.text, color = c.fg, fontSize = 12.sp, style = Tabular, textAlign = TextAlign.End, modifier = Modifier.width(64.dp))
+                Text(b.text, color = c.fg, fontSize = 12.sp, style = Tabular, textAlign = TextAlign.End, modifier = Modifier.width(64.letters))
             }
         }
     }

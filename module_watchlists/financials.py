@@ -11,6 +11,8 @@ is worked out from what this repository already holds, through the read layer on
   worked out, the fiscal year's EPS stands beside it, and ``fb`` names both periods (#2981). Where the fiscal year's
   revenue and its quarters differ by more than 2 % (a business sold, a year filed again), a sum would mix the two, so
   the fiscal year's revenue stands, beside the trailing EPS, unless the gap is under 2 % of the trailing year (#3212).
+  A year with a balance sheet alone (a short year, a figure dated after the year) is passed over for the year before,
+  under that year's own name, unless that one ended over ``fiscal_year.STALE_DAYS`` ago (#3398).
 - **EPS** is the diluted EPS the company files, which is after preferred dividends. On the trailing year the filed
   figures are rolled forward: the fiscal year's EPS, plus this year's filed quarters, minus the same quarters of last
   year, each on today's share basis (avo's choice, 27 Dec 2026; #3056). EPS does not add up exactly over quarters
@@ -38,7 +40,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 
-from revenuechaser.core import trailing_year
+from revenuechaser.core import fiscal_year, trailing_year
 
 #: The flows the trailing year must carry, and the balance figure the EPS quotient divides by.
 TTM_FLOWS = ("revenue", "net_income")
@@ -129,7 +131,7 @@ def _rolled(year: dict, quarterly: list[dict], ttm: dict) -> list[tuple[float, s
     return None if None in parts else parts
 
 
-def statements(annual: list[dict], quarterly: list[dict]) -> dict:
+def statements(annual: list[dict], quarterly: list[dict], today: date | None = None) -> dict:
     """``{rev, eps, fb, basis}`` of one company: the trailing year where the layer gives one, else its newest fiscal
     year; the revenue and the EPS each by themselves (#2981). ``basis`` is the ISO day the EPS share count was filed,
     None when not known. An EPS rolled from several filings also has ``parts`` (``_rolled``), and its
@@ -138,10 +140,12 @@ def statements(annual: list[dict], quarterly: list[dict]) -> dict:
     ``annual`` and ``quarterly`` are ``core.fundamentals_layer.records_many``'s, oldest first. A company with no
     annual record gives no numbers at all, never a quarter's figure dressed as a year's.
     """
-    if not annual:
+    last = next((i for i in range(len(annual) - 1, -1, -1)
+                 if any(_f(annual[i].get(f)) is not None for f in ("revenue", "net_income", "eps_diluted"))), None)
+    if last is None or last < len(annual) - 1 and fiscal_year.is_stale(annual[last], today or date.today()):
         return {"rev": None, "eps": None, "fb": None, "basis": None}
-    newest = annual[-1]
-    rev, fb, last = _f(newest.get("revenue")), f"FY{newest.get('fiscal_year')}", len(annual) - 1
+    newest = annual[last]
+    rev, fb = _f(newest.get("revenue")), f"FY{newest.get('fiscal_year')}"
     # None for a year its quarters contradict (C15): Starz's was filed again after its split, its quarters were not.
     whole = trailing_year.trailing_year(annual, quarterly, last, ("revenue",), whole_years=("revenue",))
     ttm = trailing_year.trailing_year(annual, quarterly, last, TTM_FLOWS, TTM_BALANCE) or whole

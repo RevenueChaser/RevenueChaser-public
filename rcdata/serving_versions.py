@@ -109,7 +109,7 @@ SERVING_SCHEMA_VERSION = {"market": 10, "spine": 13, "ownership": 14}
 # PR 7 (G2): ``prices.duckdb``, the daily bars, corporate actions, shares and market cap (``build/prices/``).
 SERVING_SCHEMA_VERSION["prices"] = 1
 # PR 12 (G5): ``fundamentals.duckdb``, the facts, filings, earnings, estimates and checks (``build/fundamentals/``).
-SERVING_SCHEMA_VERSION["fundamentals"] = 13
+SERVING_SCHEMA_VERSION["fundamentals"] = 14
 # fundamentals 2: ``earnings_reported``, the EPS a company reported as UW serves it, in a table of its own
 #                 (``build/fundamentals/uw_earnings.py``, avo's decision of 5 Nov 2026). Bumped before the kind's
 #                 first build, so no live file had to be checkpointed for it.
@@ -153,6 +153,10 @@ SERVING_SCHEMA_VERSION["fundamentals"] = 13
 #                 periods a company reported before it changed between US GAAP and IFRS (#3141, avo 27 Dec 2026). The
 #                 CHECK of a live table cannot be altered, so the file is built whole once. Its own PR, with a
 #                 fundamentals backup.
+# fundamentals 14: ``analyst_action``, every dated analyst action with its price targets (``yfinance/upgrades``), and
+#                 ``earnings_release``, when every company released its results, the ones that left included
+#                 (``sec/earnings_releases``); #3449, avo 31 Dec 2026. Every other table is built as before. Its own PR,
+#                 with a fundamentals backup.
 # PR 18 (G8): ``options.duckdb``, the option chains, exposures, prints and IV (``build/options/``).
 SERVING_SCHEMA_VERSION["options"] = 2
 # options 2: the calendar item's fields on ``option_screener_daily`` (and the screener's ``realized_volatility``,
@@ -182,6 +186,18 @@ SERVING_SCHEMA_VERSION["options"] = 7
 #            ThetaData (``build/options/thetadata_vix_chain.py``, avo 18 Dec 2026): ``spx_chain_expiry_strike``'s
 #            columns, for the v2 VIX board. Every other table is built as before.
 SERVING_SCHEMA_VERSION["options"] = 8
+# options 9: ``spx_chain_expiry_strike.call_pm_iv`` and ``put_pm_iv``, SPXW's own IV beside the one weighted over both
+#            classes (#3015): on a third Friday SPX settles at the open and SPXW at the close. NULL on the rows already
+#            written and on ``vix_chain_expiry_strike``, which shares the columns. Every other table is built as before.
+SERVING_SCHEMA_VERSION["options"] = 9
+# options 10: ``option_flow_daily``, the day's option trades of one name summed by side, from ThetaData
+#            (``build/options/thetadata_option_trades.py``, #2018); ``option_print`` gains its rows and the set ``big``.
+#            Every other table is built as before.
+SERVING_SCHEMA_VERSION["options"] = 10
+# options 11: ``report_option_day`` and ``report_option_cover``, the option buying and selling of the ten sessions before
+#            each past earnings report (``build/options/report_option_days.py``, #2963). Both stay empty until the load
+#            is started by hand. Every other table is built as before.
+SERVING_SCHEMA_VERSION["options"] = 11
 # PR (#757): ``sec_forms.duckdb``, the sections and note blocks of the stored filings (``build/sec_forms/``). Its
 # first number, not a bump: there is no live file to checkpoint.
 SERVING_SCHEMA_VERSION["sec_forms"] = 1
@@ -231,11 +247,13 @@ SERVING_SCHEMA_VERSION["delisted"] = 2
 #   ``sec13f_corrected``: one row per filer's corrected 13F lines, so it shrinks when a filer amends or a rule gets
 #     better (#3167).
 #   ``etf_class``: one row per ETF of ``my_universe`` (``build/spine/etf_class.py``, #1031), so it shrinks with it.
+#   ``report_option_day``, ``report_option_cover``: a corrected pair of finished files replaces every row, by hand only
+#     (``build/options/report_option_days.py``, #2963).
 # Kept here and not in ``serving.py`` since #1031: that file is in every kind's rules fingerprint, so a table added
 # to this list there was a whole build of all six kinds (the second reviewer's finding, 17 Nov 2026).
 SHRINKS_BY_CHOICE = ("my_universe", "economic_event", "fda_event", "ai_debt", "ipo_event", "market_news",
                      "company_news", "etf_class", "source_difference", "prediction_market", "sec13f_corrected",
-                     "gleif_isin_lei")
+                     "gleif_isin_lei", "report_option_day", "report_option_cover")
 # The tables of ``SHRINKS_BY_CHOICE`` that may also **empty**: a window of the last days of one feed, so a feed
 # stopped for the whole window leaves it with no row, and that one table must not hold back the rest of its kind.
 # From 19 to 21 Dec 2026 a stopped Finnhub fetch emptied the 7-day news windows and the refused swap kept every

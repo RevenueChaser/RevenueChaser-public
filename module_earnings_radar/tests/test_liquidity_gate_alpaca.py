@@ -69,6 +69,24 @@ def test_a_calendar_name_passes_the_gates_on_the_stored_chain():
     assert p.input_sources["screener"] == {"alpaca": 20, "none": 2}
 
 
+def test_a_chain_without_open_interest_is_unknown_not_thin():
+    """#3211: the provider sent no open interest for a whole name; a stored 0, or a part of it, is still judged."""
+    today = calendar.today_ny()
+    report = calendar.next_trading_day(calendar.next_trading_day(today))
+    expiry = calendar.next_trading_day(report)
+    sides = {"NONE": (None, None), "ZERO": (0, 0), "PART": (150, None)}
+    screener_fixture._write(tables.OPTION_EXPIRY_LIQUIDITY, [
+        _row(t, today, expiry, call_open_interest=c, put_open_interest=p) for t, (c, p) in sides.items()])
+    ans = stored_inputs.liquidity_rows(sides, {}, today=today)
+    assert {t: a["total_open_interest"] for t, a in ans.items()} == {"NONE": None, "ZERO": 0, "PART": 150}
+    p = EarningsPipeline(list(sides), cal_meta={
+        t: {"earnings_date": report.isoformat(), "report_time": "afterhours", "full_name": t} for t in sides})
+    p._dgs10_cache = {}
+    assert p.preselect(set()) == ["NONE"]
+    assert p._filter_outcome["NONE"] == ("passed", [])
+    assert p._filter_outcome["ZERO"] == p._filter_outcome["PART"] == ("excluded", ["OI"])
+
+
 def test_the_expected_move_filter_reads_uws_scale():
     """A call plus put of 28 % of the spot is UW's 23.8 %: inside the 25 % limit. 30 % is 25.5 %: outside."""
     today = calendar.today_ny()

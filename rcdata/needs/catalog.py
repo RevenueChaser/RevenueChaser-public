@@ -148,6 +148,13 @@ _NEEDS = (
     # daily runs, so the newest row of a company may be 45 calendar days old before it is late.
     Need("fundamentals.recommendation_trend", "recommendation_trend", "recommendation_trend", "source_as_of",
          "ticker", 45, max_lag_unit=DAYS, ask_param="tickers", normalize=TICKER, providers=("finnhub",)),
+    # ── The dated analyst actions (#3449). The day is the action's own, and a small company may have none for a year.
+    Need("fundamentals.analyst_actions", "analyst_actions", "analyst_action", "graded_on", "ticker", 365,
+         max_lag_unit=DAYS, ask_param="tickers", normalize=TICKER, providers=("yfinance",)),
+    # ── When each results 8-K was public (#3449), by CIK, because a company that left has no ticker of ours. A company
+    # reports every quarter: 120 days, as the transcripts.
+    Need("fundamentals.earnings_releases", "earnings_releases", "earnings_release", "filing_date", "cik", 120,
+         max_lag_unit=DAYS, ask_param="ciks", providers=("sec",)),
     # ── The macro series the boards read (three needs over one table: each has its own age) ──────────────────────
     # The numbers are the Earnings board's own, measured there: FRED posts the yield a day late, so a normal night
     # reads 1 or 2 sessions and 3 covers one missed night; the volatility indices are daily too; the CFTC published
@@ -393,8 +400,14 @@ _NEEDS = (
          ask_param="ticker", ask_list=False, normalize=TICKER, providers=("thetadata", "uw")),
     Need("options.daily", "option_daily", "option_daily", "session_date", "ticker", 1,
          ask_param="tickers", normalize=TICKER, providers=("thetadata", "uw")),
-    Need("options.prints", "option_prints", "option_print", "session_date", "ticker", 1,
-         ask_param="ticker", ask_list=False, normalize=TICKER, providers=("uw",)),
+    # 2: a session's trades are asked the next morning and served by the build after it (#2018)
+    Need("options.prints", "option_prints", "option_print", "session_date", "ticker", 2,
+         ask_param="ticker", ask_list=False, normalize=TICKER, providers=("thetadata", "uw")),
+    Need("options.flow", "option_flow", "option_flow_daily", "session_date", "ticker", 2,
+         ask_param="tickers", normalize=TICKER, providers=("thetadata",)),
+    # A finished history (#2963): present or absent, never stale, as ``market.delisted_security``.
+    Need("options.report_days", "report_option_days", "report_option_cover", None, "security_id", 0,
+         ask_param="security_ids", providers=("thetadata",)),
     Need("options.iv", "iv_history", "iv_daily", "session_date", "ticker", 1,
          ask_param="tickers", normalize=TICKER, providers=("uw", "ibkr", "thetadata")),
     Need("options.screener", "option_screener", "option_screener_daily", "session_date", "ticker", 1,

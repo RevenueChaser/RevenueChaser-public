@@ -112,6 +112,8 @@ def test_every_dataset_either_honours_the_scope_or_is_named_here():
         "finnhub/earnings_calendar": "a calendar, asked by day",
         "nasdaq/earnings_calendar": "a calendar, asked by day",
         "finra/short_interest": "one file a settlement cycle for the whole market",
+        "sec/earnings_releases": "one file of every filer the SEC has",
+        "yfinance/upgrades": "the companies due by their own newest answer, a week each",
         "fundamentals/tables": "no fetch",
         "funds/index_holdings": "the index funds' own holdings files",
         "ibkr/iv_history": "the options universe, from the option list",
@@ -165,6 +167,8 @@ def test_every_dataset_either_honours_the_scope_or_is_named_here():
         "ibkr/spx_chain": "SPX and SPXW only, the SPX Gamma board's chain (A5, M35)",
         "thetadata/far_contracts": "the whole market's far roots of the evening's contract list (avo's A: Tum piyasa)",
         "thetadata/option_chain": "every optionable root of the evening's contract list (avo's B, 10 Dec 2026)",
+        "thetadata/option_trades": "SPX, the option watch list and the coming reporters (avo's D3a, #2018)",
+        "thetadata/report_option_days": "two finished files loaded whole, no provider asked (#2963)",
         "thetadata/iv_history": "the roots the evening chain served, a year before its first session",
         "thetadata/spx_chain": "SPX and SPXW only, the SPX Gamma board's chain from ThetaData (plan v3.2 step 1)",
         "thetadata/vix_chain": "VIX and VIXW only, the VIX board's chain (avo 18 Dec 2026)",
@@ -387,7 +391,7 @@ def test_f3_a_scoped_float_run_does_not_occupy_the_days_raw_file(spine, monkeypa
         "the day's full run was handed the narrow run's file"
     # Asking the same narrow scope again is still a no-op: the raw file is that ask's own resume marker.
     ds.fetch(base.RunContext(run_id="t3", dataset=floats.TV, scope=base.Scope(names=("AAPL",))), day)
-    assert len(http_mock.calls("/america/scan")) == 2
+    assert sum(b"float_shares_outstanding" in c.content for c in http_mock.calls("/america/scan")) == 2
 
 
 def test_f5_the_name_cap_is_the_one_readers_own(monkeypatch):

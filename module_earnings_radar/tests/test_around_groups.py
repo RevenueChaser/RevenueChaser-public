@@ -94,7 +94,7 @@ def test_the_priced_move_opens_at_the_last_close_and_is_as_large_down_as_up():
 def test_the_coming_report_is_in_no_average_and_no_provider_part_is_promised():
     got = _answer()
     assert got["coming"]["day"] not in [r["day"] for r in got["reports"]] and got["windows"]["8"]["own"]["all"]["n"] == 8
-    assert got["flow"] is None
+    assert got["flow"] is None, "no option day is stored"
 
 
 def test_what_is_missing_is_said():

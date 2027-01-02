@@ -31,7 +31,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** The web's invented answers, written by `module_earnings_radar/tests/around_rows.py`: whole, fresh, young and none. */
+/** The web's invented answers, written by `module_earnings_radar/tests/around_rows.py`: whole, options, fresh, young and none. */
 private val AROUND: JsonObject by lazy { Json.parseToJsonElement(File("../../web/src/earnings/around.sample.json").readText()).jsonObject }
 fun aroundRead(key: String): EaRead = parseAround(200, AROUND.obj(key)!!.toString())
 
@@ -48,6 +48,12 @@ class EarnAroundTest {
         assertEquals(listOf(0.064, 0.10738, -0.02584), a.implied!!.let { listOf(it.pct, it.up, it.down) })
         for (window in listOf(4, 8)) for (sector in listOf(false, true)) assertEquals(7, a.averages(window, sector).mean.size)
         assertEquals("api/v1/proxy/api/earnings/v2/around?ticker=BRK-B", earnAroundPath("BRK-B"))
+    }
+
+    /** The phone does not draw the option days yet (#2963): an answer that holds them is read like one without. */
+    @Test fun anAnswerWithOptionDaysIsReadLikeOneWithout() {
+        val (with, without) = EaPanel(answer("options"), 8, false, false) to panel("whole")
+        assertEquals(listOf(without.past.size, without.leadName, without.pricedName), listOf(with.past.size, with.leadName, with.pricedName))
     }
 
     @Test fun eightThinLinesOneAverageTheComingReportAndTheBand() {

@@ -6,8 +6,8 @@ Amsterdam, "Tamam ibkr o zaman": Earnings Radar's expected move from IBKR instea
 trading sessions after D, as the earnings set takes them (``names.REPORT_DAYS``). So a name is read on the two
 sessions before its report.
 
-**The read**, on D between ``READ_FROM`` and ``READ_UNTIL`` New York (before the close, so the quotes are live; 21:00
-to 21:50 Amsterdam): per name, the stock's quote (``ibkr_tws.stock_quote``: the bid/ask mid, else the last trade,
+**The read**, on D from an hour to ten minutes before the close (:func:`window`; the quotes are live; 15:00 to 15:50
+New York, 21:00 to 21:50 Amsterdam, and 12:00 to 12:50 New York on a half day, #2867): per name, the stock's quote (``ibkr_tws.stock_quote``: the bid/ask mid, else the last trade,
 else the close is the spot), then the call and the put at the strike nearest the spot in the first expiry that
 holds the report's move (``straddle_contracts``), both quoted at once (``option_quotes`` with ``bid_ask``) and
 cancelled. The contracts come from the IBKR contract list (``ibkr_far_contracts.contracts_file()``), so no chain
@@ -29,7 +29,6 @@ import gzip
 import json
 import time
 from datetime import date, datetime, timedelta
-from datetime import time as dtime
 from pathlib import Path
 
 import duckdb
@@ -49,8 +48,8 @@ ROW_SOURCE = "ibkr"
 REPORT_DAYS = names.REPORT_DAYS
 # Not 73 (iv_history), 74-76 (news), 81-87 (Test 8), 91 (the #1640 probe), 92 (the 6 Dec trial) or 93 (far contracts).
 CLIENT_ID = 94
-READ_FROM = dtime(15, 0)        # New York: live quotes, before the close
-READ_UNTIL = dtime(15, 50)
+READ_FROM = timedelta(minutes=60)     # before the day's close: live quotes
+READ_UNTIL = timedelta(minutes=10)
 STOCK_WAIT_S, OPTION_WAIT_S = 3.0, 4.0
 # ``report_time`` words that mean before the open: the report day's own expiry still holds the move.
 BEFORE_OPEN = ("bmo", "pre", "before")
@@ -78,8 +77,8 @@ def done_path(session: date) -> Path:
 
 
 def window(session: date) -> tuple[datetime, datetime]:
-    return (datetime.combine(session, READ_FROM, tzinfo=calendar.NY),
-            datetime.combine(session, READ_UNTIL, tzinfo=calendar.NY))
+    close = calendar.day_close(session)
+    return close - READ_FROM, close - READ_UNTIL
 
 
 def window_open(session: date) -> bool:
@@ -196,7 +195,8 @@ class IBKREarningsStraddle:
         elif window_open(as_of):
             self._read(ctx, as_of, state)
         else:
-            state["stopped"] = "outside the reading window (15:00-15:50 New York): nothing read"
+            start, end = window(as_of)
+            state["stopped"] = f"outside the reading window ({start:%H:%M}-{end:%H:%M} New York): nothing read"
         return [records_path(as_of)] if records_path(as_of).exists() else []
 
     def _read(self, ctx: base.RunContext, session: date, state: dict) -> None:
