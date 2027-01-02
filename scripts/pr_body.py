@@ -1,6 +1,6 @@
-"""What the gates that read a pull request's body share (``dfss_gate``, ``live_check_gate``, ``design_check_gate``): the lines
-of one label, whether an escape names a reason, and a print the runner cannot take for a command. The body is whatever
-its writer typed, so each step is linear in its length."""
+"""What the gates that read a pull request's body share (``dfss_gate``, ``live_check_gate``, ``design_check_gate``,
+``shrinks_gate``): the lines of one label, whether an escape names a reason, and a print the runner cannot take for a
+command. The body is whatever its writer typed, so each step is linear in its length."""
 from __future__ import annotations
 
 import re

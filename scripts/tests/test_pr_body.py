@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from revenuechaser.scripts import design_check_gate, dfss_gate, live_check_gate, pr_body
+from revenuechaser.scripts import design_check_gate, dfss_gate, live_check_gate, pr_body, shrinks_gate
 
 _REPO = Path(__file__).resolve().parents[2]
 WHY = "n/a - a comment only"
@@ -62,10 +62,11 @@ def test_a_long_body_is_read_at_once(body):
 
 
 @pytest.mark.parametrize("gate, line", [
-    (design_check_gate, "Design check"), (live_check_gate, "Live check"), (dfss_gate, "DFSS")])
+    (design_check_gate, "Design check"), (live_check_gate, "Live check"), (dfss_gate, "DFSS"),
+    (shrinks_gate, "Shrinks")])
 def test_the_log_holds_no_command_of_the_body(gate, line, monkeypatch, capsys):
     """The runner takes ``##[...]`` anywhere in a printed line for a command."""
-    key = {"Design check": "design", "Live check": "live", "DFSS": "dfss"}[line]
+    key = {"Design check": "design", "Live check": "live", "DFSS": "dfss", "Shrinks": "shrinks"}[line]
     monkeypatch.setattr(gate, "from_checkout", lambda *a: {key: "pass", "note": "n/a - ##[add-mask]x"})
     for name in ("GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY"):
         monkeypatch.delenv(name, raising=False)
@@ -74,14 +75,14 @@ def test_the_log_holds_no_command_of_the_body(gate, line, monkeypatch, capsys):
     assert "##[" not in said and json.loads(said)[key] == "pass"
 
 
-@pytest.mark.parametrize("gate", ["design_check_gate", "live_check_gate", "dfss_gate"])
+@pytest.mark.parametrize("gate", ["design_check_gate", "live_check_gate", "dfss_gate", "shrinks_gate"])
 def test_each_gate_runs_as_the_script_that_ci_starts(gate):
     done = subprocess.run([sys.executable, f"scripts/{gate}.py"], cwd=_REPO, capture_output=True, text=True)
     assert done.returncode == 2 and "BASE_REF" in done.stdout, done.stderr
     assert (_REPO / "scripts" / "pr_body.py").is_file()
 
 
-@pytest.mark.parametrize("missing", ["DFSS", "LIVE", "DESIGN"])
+@pytest.mark.parametrize("missing", ["DFSS", "LIVE", "DESIGN", "SHRINKS"])
 def test_a_verdict_that_was_never_written_holds_a_pull_request(missing):
     """bash cannot start with a body over 128 KB in its environment, so the step writes nothing, not even that it crashed."""
     gate = (_REPO / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8").split("\n  merge-gate:\n", 1)[1]
@@ -90,7 +91,8 @@ def test_a_verdict_that_was_never_written_holds_a_pull_request(missing):
 
     def run(**said) -> subprocess.CompletedProcess:
         env = {**os.environ, "PLAN": "success", "MODE": "FULL", "UNIT": "success", "E2E": "success", "WEB": "skipped", "ANDROID": "skipped",
-               "EDGARTOOLS": "success", "DFSS": "skipped", "LIVE": "skipped", "DESIGN": "skipped", "EVENT": "pull_request", **said}
+               "EDGARTOOLS": "success", "DFSS": "skipped", "LIVE": "skipped", "DESIGN": "skipped", "SHRINKS": "skipped",
+               "EVENT": "pull_request", **said}
         return subprocess.run(["bash", "-e", "-c", script], env=env, capture_output=True, text=True)
     done = run(**{missing: ""})
     assert done.returncode == 1 and "A gate gave no verdict" in done.stdout

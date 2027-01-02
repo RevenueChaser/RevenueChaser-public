@@ -6,6 +6,8 @@ compare in ``dirty.full_rebuild_reason`` and ``serving._copy_live``. ``serving.S
 """
 from __future__ import annotations
 
+from typing import NamedTuple
+
 # The serving schema of each kind. A change to a kind's tables bumps its number in its own PR (box rule).
 SERVING_SCHEMA_VERSION = {"market": 10, "spine": 13, "ownership": 14}
 # market 3: ``economic_event``, UW's economic calendar by snapshot day (``build/uw_economic_calendar.py``), and
@@ -257,3 +259,32 @@ SHRINKS_BY_CHOICE = ("my_universe", "economic_event", "fda_event", "ai_debt", "i
 # empty, and home-server's alert "RC news window running dry" (``rc_news_window_newest_timestamp_seconds``) fires
 # before they do.
 EMPTIES_BY_CHOICE = ("market_news", "company_news")
+
+
+class PlannedShrink(NamedTuple):
+    """One drop pull request ``pr`` means: ``table`` of the store ``kind`` comes down to between ``low`` and ``high`` rows."""
+    kind: str
+    table: str
+    version: int
+    low: int
+    high: int
+    pr: int
+
+
+# The drops a pull request means (#3510; avo, 1 Jan 2027 23:45 Amsterdam, "Kabul etsin"): the swap accepts each of them
+# **once**, and only inside its range; every other table, and every later build, keeps the 1 % guard. On 1 Jan 2027 the
+# ownership build was refused because ``fund_debt_holding`` went from 55,619 to 42,531 rows, as #3166 meant it to, and the
+# store stood on old data for eight hours. Its entry would have been
+#   PlannedShrink("ownership", "fund_debt_holding", 14, 42_000, 43_000, 3166)
+# ``version`` is the kind's ``SERVING_SCHEMA_VERSION`` the pull request ships with, bumped or not: a live file of a later
+# version has passed the entry, so look at the number again when another bump went in first. The live count must stand above
+# ``high``, and the range is at most 5 % wide. ``pr`` is the entry's name: a new range leaves a landed entry used up, and a second
+# drop of the same table is another pull request's entry.
+# Known limit: a count cannot tell the meant drop from a loss that falls inside the range before it. Such a loss goes live and
+# uses the entry up, so the meant drop is refused when the source is whole again and is let in by hand (``allow_shrink_tables``).
+# A build with ``allow_shrink`` closes early too, and the next drop is refused: a table it let fall by over 1 % uses up every
+# entry of that table, also a lower one, and sessions of an option table that only left the window count as such a fall.
+# ``scripts/shrinks_gate.py`` asks for the entry. Take it out again with the next pull request here once it has landed.
+# It opens the swap's guard only: ``etf_holdings_nport_history`` (``build/ownership/nport.py``) and ``price_bar_daily``
+# (``build/prices/serving.py``) have a guard of their own before it, which still asks.
+PLANNED_SHRINKS: tuple[PlannedShrink, ...] = ()

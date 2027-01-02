@@ -118,6 +118,12 @@ Code, comments, commit messages, issues and docs are written in **English**.
   `Design check: impeccable + refactoring-ui + financial-ui, <N> found, <N> fixed` (the screen was read against the three
   skills before avo saw it; what was left stands in the body), or `Design check: n/a - <reason>`. Which files count:
   `scripts/design_check_gate.py`. A body edit starts no run: push, or add `full-ci`, after editing.
+- **A PR that changes a store build names the tables it makes smaller** (avo 1 Jan 2027, #3510). When a file under
+  `rcdata/build/` changes, `merge-gate` is red until the PR body has one line per table, `Shrinks: <table> <before> -> <after>`,
+  each with its entry in `PLANNED_SHRINKS` (`rcdata/serving_versions.py`, with this PR's number, so open the draft first), or
+  `Shrinks: none - <how it was counted>`. The swap accepts an entry once, inside its range; without one a drop over 1 % still
+  stops the build. The rules are
+  `scripts/shrinks_gate.py`. A body edit starts no run: push, or add `full-ci`, after editing.
 - **A PR that changes how SEC figures are read counts every company first** (avo 28 Dec 2026, #3279). For
   `core/providers/sec_edgar.py` and the files of `rcdata/build/fundamentals/` that `reads_sec` in the same script names,
   `n/a` is refused: run `RC_MARKET_RAW_DIR=<live raw root> python scripts/sec_count.py <live commit> <PR head> --out <dir>`
