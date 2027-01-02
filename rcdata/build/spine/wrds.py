@@ -365,16 +365,16 @@ def parquet_files(dataset: str, table: str) -> list[Path]:
 
 
 def _sec_ciks() -> list[str]:
-    """The CIKs of the listed rows (Nasdaq, NYSE, Cboe, TXSE) of the newest SEC-file snapshot in Parquet (no network):
-    the names that need a Compustat link. An OTC name is never asked for."""
+    """The CIKs of the listed rows (Nasdaq, NYSE, Cboe, TXSE) of the SEC list in use (``sec_tickers.in_use``,
+    no network): the names that need a Compustat link. An OTC name is never asked for."""
     from . import sec_tickers, tier
-    parts = stage.partitions(sec_tickers.parquet_dir(), "date")
-    if not parts:
+    sec = sec_tickers.in_use()
+    if sec is None:
         return []
     listed = ", ".join(f"'{e.upper()}'" for e in tier.LISTED)
     con = base.scratch_con()
     try:
-        rows = con.execute(f"SELECT DISTINCT cik FROM read_parquet({base.sql_path(parts[-1][1])}) "
+        rows = con.execute(f"SELECT DISTINCT cik FROM read_parquet({base.sql_path(sec)}) "
                            f"WHERE cik IS NOT NULL AND upper(exchange) IN ({listed})").fetchall()
     finally:
         con.close()
