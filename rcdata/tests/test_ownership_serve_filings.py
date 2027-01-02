@@ -624,11 +624,12 @@ def _again(tmp_path, reports) -> tuple[set[str], duckdb.DuckDBPyConnection]:
 
 def test_only_the_kinds_of_line_given_again_go_where_the_rest_of_the_report_stays_3327(tmp_path):
     """#3327: beside calls that stand in no later report both reports stay and the first loses its shares; calls that are
-    given again go with them, principal does not. Nothing goes where the shares are no repeat, or the report is left out."""
+    given again go with them, unless the later report has a tenth of them. Nothing goes where the shares are no repeat, or the report is left out."""
     calls, three = {"G CALL": 9_000}, {n: 30_000 for n in BOOK}
     for reports, kept, given in [
             ([{**BOOK, **calls}, MORE], [0, 1], [("0", "SH/")]),
             ([{**BOOK, **calls, "H PUT": 9_000}, {**MORE, **calls}], [0, 1], [("0", "SH/"), ("0", "SH/CALL")]),
+            ([{**BOOK, **calls, "H PUT": 9_000}, {**MORE, "G CALL": 900}], [0, 1], [("0", "SH/")]),
             ([{**BOOK, **calls}, MORE, {n: 10_500 for n in BOOK}], [0, 2], [("0", "SH/")]),
             ([{**BOOK, **calls}, three], [0, 1], []), ([BOOK, MORE], [1], []), ([BOOK], [0], [])]:
         out, con = _again(tmp_path, reports)

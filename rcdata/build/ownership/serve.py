@@ -18,7 +18,8 @@
   dollar and ``MIN_NAMES`` names, or more than ``REPEATED`` of them, stand in both (GFS Advisors 2026 Q1: $784.68m twice,
   62 CUSIPs of 159 in common). So do its other lines (calls, puts, principal), at any total, but for
   ``ASIDE`` of its value. Where more of it is options or principal that the amendment does not give again, that part of
-  the report stays and only its kinds of line given again go (``_given``), so the shares count once. An addition with the
+  the report stays and only its kinds of line given again go (``_given``), each at a total within ``SAME`` of the first's,
+  so the shares count once and no option is lost. An addition with the
   same names seldom has the same total too: none was found on the live store (30 Dec 2026). An addition left out as given again comes back when no report that counts has a name of it: the
   one that gave it again was itself replaced (UBS O'Connor 2021 Q2). The first report filed once more after a corrected
   one is the filer's newest word, and replaces it.
@@ -591,7 +592,8 @@ def _repeated(con: duckdb.DuckDBPyConnection, files, rows, active: list[str]) ->
              c AS (SELECT t.old, t.new, o.kind, count(*) AS names, sum(o.usd) AS old_usd, sum(w.usd) AS new_usd
                    FROM _twice t JOIN _twice_name o ON o.accession = t.old
                    JOIN _twice_name w ON w.accession = t.new AND w.cusip = o.cusip AND w.kind = o.kind GROUP BY ALL),
-             k AS (SELECT t.old, t.new, o.kind, o.kind = 'SH/' AND least(o.names, w.names) >= {MIN_NAMES} AS long, o.usd,
+             k AS (SELECT t.old, t.new, o.kind, coalesce({_near("w.usd", "o.usd", SAME)}, false) AS alike,
+                          o.kind = 'SH/' AND least(o.names, w.names) >= {MIN_NAMES} AS long, o.usd,
                           coalesce((o.usd = w.usd AND o.usd > 0
                                     AND (c.names >= {MIN_NAMES} OR c.names > {REPEATED!r} * greatest(o.names, w.names)))
                                    OR (c.names > {REPEATED!r} * greatest(o.names, w.names)
@@ -601,7 +603,7 @@ def _repeated(con: duckdb.DuckDBPyConnection, files, rows, active: list[str]) ->
                    FROM _twice t JOIN s o ON o.accession = t.old
                    LEFT JOIN s w ON w.accession = t.new AND w.kind = o.kind
                    LEFT JOIN c ON c.old = t.old AND c.new = t.new AND c.kind = o.kind)
-        SELECT old, new, list(kind ORDER BY kind) FILTER (WHERE again),
+        SELECT old, new, coalesce(list(kind ORDER BY kind) FILTER (WHERE again AND alike), []),
                coalesce(sum(usd) FILTER (WHERE NOT again), 0) > {ASIDE!r} * sum(usd) FROM k GROUP BY ALL
         HAVING bool_or(long AND again)""").fetchall():
         if rest:
