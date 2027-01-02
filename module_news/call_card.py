@@ -127,6 +127,9 @@ _UP = (r"increas(?:ed?|es|ing)|grew|grow(?:th|n|s|ing)?|r[oi]sen?|rises|gain(?:e
        r"|jump(?:ed|s|ing)?")
 _DOWN = r"decreas(?:ed?|es|ing)|declin(?:ed?|es|ing)|down|fell|dropp?(?:ed)?|contract(?:ed|ion)|reduc(?:ed|tion)"
 _MOVE_WORD = re.compile(rf"\b(?:(?P<up>{_UP})|(?P<down>{_DOWN}))\b", re.I)
+#: Words of a move that only name what moved when they follow one: "grew contracted revenue", "reduced start-up costs",
+#: "reduced growth CapEx".
+_NAMES_IT = re.compile(rf"(?:(?<=-)\w+|\w+-\w+|(?:growth|contracted)\s+(?!(?:by|of|in|and|or|but|then|\w+ly|{_UP}|{_DOWN})\b)[a-z])", re.I)
 _ABOUT = r"(?:approximately|about|around|nearly|almost|roughly|over|more than|slightly|another|(?:US)?\$|RMB|BRL|\s)*"
 #: The move's word right before the figure ("declined 26%", "growth of $0.55"), or a few words and then "by" ("reduced
 #: revenue from X by nearly 50%"). "Lower margin of 20%" and "down at 74%" may be levels, so they get no sign.
@@ -170,7 +173,7 @@ def change_sign(k: dict) -> str:
     if m is None and (first := _SECOND.search(before)) and not _LEVEL_AFTER.match(after):
         m = _MOVED.search(before[:first.start()])
     # "rose and then fell by 5%", "the decline improved by 100 basis points": two moves that differ give no sign (#3512).
-    if m is None or len({bool(w["up"]) for w in _MOVE_WORD.finditer(m[0])}) > 1:
+    if m is None or len({bool(w["up"]) for w in _MOVE_WORD.finditer(m[0]) if not w.start() or not _NAMES_IT.match(m[0], w.start())}) > 1:
         return ""
     return "+" if m["up"] else "−"
 

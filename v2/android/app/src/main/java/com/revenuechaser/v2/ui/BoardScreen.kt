@@ -564,10 +564,11 @@ private fun Countries(v: CountriesView) {
  */
 internal fun segmentWidths(needs: List<Int>, whole: Int): List<Int> {
     val sum = needs.sum()
+    val room = whole.coerceAtLeast(0)
     return when {
-        needs.all { it * needs.size <= whole } -> needs.map { whole / needs.size }
-        sum > whole -> needs.map { it * whole.coerceAtLeast(0) / sum }
-        else -> needs.map { it + (whole - sum) / needs.size }
+        needs.all { it * needs.size <= room } -> needs.map { room / needs.size }
+        sum > room -> needs.map { it * room / sum }
+        else -> needs.map { it + (room - sum) / needs.size }
     }
 }
 

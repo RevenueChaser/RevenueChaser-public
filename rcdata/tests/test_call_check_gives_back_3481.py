@@ -127,6 +127,10 @@ def test_only_a_denial_of_the_move_itself_takes_the_direction_away():
             ("Revenue increased because we did not lose a customer.", "up"),
             ("Revenue grew 8%, which does not include the acquisition.", "up"),
             ("We have no debt and margins improved because of mix.", "up"),
+            ("We have no debt and grew 10% because of mix.", "up"),
+            ("There was no 10% growth due to FX.", ""),
+            ("Margins never declined despite increased costs, due to pricing.", ""),
+            ("Margins did not increase despite lower costs, due to pricing.", ""),
             ("Revenue increased 5%, not only because of price but also volume.", "up")):
         assert cr._one_way(quote) == stored, quote
 

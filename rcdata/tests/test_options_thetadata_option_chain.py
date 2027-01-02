@@ -760,6 +760,10 @@ def test_one_contract_that_does_not_fit_gets_none_and_the_others_their_own():
     for right in "CP":
         ois.pop((EXP, 24.0, right))
     assert oc.on_own_strikes(ours, ois) == {}                            # 22 of 24: 0.92 is too few
+    even = _strikes(*(k - 0.17 for k in range(21, 46)))
+    ois = {(e, round(k + 0.17, 3), r): (k, r) for e, k, r in even}
+    assert oc.on_own_strikes(even | _strikes(45.83), ois) == {(e, k, r): (k, r) for e, k, r in even}, "first listed on top"
+    assert oc.on_own_strikes(even | _strikes(19.83), ois) == {}, "first listed below: 0.17 and 1.17 fit alike, so none is taken"
 
 
 def test_new_contracts_on_a_round_payout_day_leave_the_root_empty_not_with_a_neighbours_value():

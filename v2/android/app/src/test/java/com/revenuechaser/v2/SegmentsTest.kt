@@ -16,5 +16,6 @@ class SegmentsTest {
         assertEquals(listOf(90, 90), segmentWidths(listOf(80, 20), 180))          // equal parts
         assertEquals(listOf(130, 50), segmentWidths(listOf(120, 40), 180))        // its need and half of the 20 left
         assertEquals(emptyList<Int>(), segmentWidths(emptyList(), 180))
+        assertEquals(listOf(0, 0), segmentWidths(listOf(0, 0), -4))               // no room at all
     }
 }
