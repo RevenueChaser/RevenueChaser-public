@@ -1059,6 +1059,20 @@ class ScreenShotsTest {
         capture()
     }
 
+    @Test fun finStatements() {
+        finShot()
+        scrollTo("Revenue and net income, US dollars")
+        capture()
+        compose.onNodeWithText("Quarterly").performClick()
+        compose.onNodeWithText("From revenue to net income, Sep 2026").assertExists()
+    }
+
+    @Test fun finStatementsOfALoss() {
+        finShot("loss")
+        scrollTo("Revenue and net income, US dollars")
+        capture()
+    }
+
     @Test fun finDcf() {
         finShot()
         scrollTo("DCF Valuation")

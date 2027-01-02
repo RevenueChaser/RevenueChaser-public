@@ -134,6 +134,26 @@ class FinancialsTest {
         assertEquals("The store is locked", refused.exceptionOrNull()!!.message)
     }
 
+    /** What the charts hold is the server's (`test_statement_history.py`); here it keeps its place, its unit and its gaps. */
+    @Test fun theStatementsAreTheServersChartsByYearAndByQuarter() {
+        assertEquals(listOf("Annual", "Quarterly"), nord.statements.map { it.first })
+        val (year, quarter) = nord.statements.map { it.second }
+        assertEquals("FY2025: revenue $4.05B, up 11.0% on the year before; net income $523.00M.", year.lead)
+        assertEquals(
+            listOf("Revenue and net income, US dollars", "Margins, % of revenue", "Cash made, US dollars", "Cash spent, US dollars"), year.charts.map { it.title },
+        )
+        assertEquals(listOf("Revenue", "Net income"), year.charts[0].series.map { it.first })
+        assertEquals("$4.0B", year.charts[0].said(year.charts[0].values.last()))
+        assertEquals("62.0%", year.charts[1].said(year.charts[1].values.last()))
+        assertEquals(listOf("Revenue", "Cost of revenue", "Gross profit", "Operating expenses", "Operating income", "Interest, tax and other", "Net income"), year.bridge.map { it.label })
+        assertEquals("A quarter that is not stored is a gap", null, quarter.charts[0].values[quarter.labels.indexOf("—")])
+        assertTrue(quarter.notes.any { it.startsWith("Sep 2026: from the earnings release") })
+        assertEquals(listOf("Annual"), finAnswer("thnq").statements.map { it.first })
+        assertTrue(finAnswer("nosc").statements.isEmpty())
+        assertTrue("An answer kept from an older server has none", FinAnswer(JsonObject(SAMPLE.obj("nord")!! - "history")).statements.isEmpty())
+        assertEquals("Margins below zero keep zero on the axis", 0.0, finAnswer("loss").statements[0].second.charts[1].top!!, 0.0)
+    }
+
     @Test fun theNamesGetTheirThemesAndTheOpenCompanyIsAlwaysAmongThem() {
         assertEquals(listOf("BNKX", "LOSS", "NORD", "THNQ"), names.rows.map { it.ticker })
         assertEquals(listOf("t1"), names.rows[2].themeIds)

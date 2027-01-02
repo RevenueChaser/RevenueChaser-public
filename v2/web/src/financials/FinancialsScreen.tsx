@@ -16,6 +16,7 @@ import { useBoardFilters } from '../screener/filterState';
 import { barFilters, defaults, facetCounts, filtersFrom, gicsNodes, passAll, themeNodes, without, type FilterRow } from '../screener/filters';
 import { panelName, useWatchLists, WatchSheet } from '../screener/watch';
 import { Model, QuickRemarks } from './Parts';
+import { StatementCharts } from './StatementCharts';
 import { filterRows, plain, type Answer, type Names } from './data';
 import './financials.css';
 
@@ -269,6 +270,7 @@ export default function FinancialsScreen() {
                 {shown.warnings.map((w) => <span key={w} className="rc-fin-warning">{w}</span>)}
               </Banner>
             )}
+            {shown.history !== undefined && <StatementCharts key={shown.ticker} d={shown.history} ticker={shown.ticker} />}
             {shown.sections.map((s) => <Model key={s.key} s={s} watch={{ count: watch.count, open: setWatchOpen }} />)}
             <details className="rc-fin-help" data-rc="financials-help">
               <summary>What am I looking at?</summary>

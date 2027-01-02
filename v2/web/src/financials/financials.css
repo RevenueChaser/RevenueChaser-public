@@ -46,6 +46,24 @@
 .rc-fin .rc-table-caption { color: var(--bright); font-size: var(--fs-base); font-weight: 600; }
 .rc-fin-peer { display: inline-flex; align-items: center; gap: var(--sp-2); }
 
+.rc-fin-panel > header > .rc-segmented { margin-left: auto; }
+.rc-fin-blocks h3 > span { color: var(--muted); font-size: var(--fs-xs); font-weight: 400; }
+.rc-fin-table[data-wrap] thead th { height: auto; padding-block: var(--sp-1); background: var(--card-2); color: var(--fg); white-space: normal; }
+.rc-fin-table[data-wrap] :is(th, td):not(:first-child, :last-child) { text-align: center; }
+.rc-fin-lead { color: var(--fg); font-size: var(--fs-base); }
+.rc-fin-bridge { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.rc-fin-bridge :is(th, td) { height: 28px; padding: 0 var(--sp-2); border-bottom: 1px solid var(--grid); color: var(--muted); font-weight: 400; text-align: right; white-space: nowrap; }
+.rc-fin-bridge thead th { background: var(--card-2); color: var(--fg); font-size: var(--fs-xs); }
+.rc-fin-bridge :is(th, td):first-child { width: 190px; text-align: left; }
+.rc-fin-bridge :is(th, td):nth-child(3) { width: 110px; }
+.rc-fin-bridge :is(th, td):nth-child(4) { width: 100px; }
+.rc-fin-bridge [data-whole] > * { color: var(--bright); font-weight: 600; }
+.rc-fin-bridge td:nth-child(2) { position: relative; }
+.rc-fin-bridge td > b { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--muted); }
+.rc-fin-bridge i { position: absolute; top: 6px; bottom: 6px; min-width: 2px; border-radius: 2px; background: var(--data-1); }
+.rc-fin-bridge [data-step='down'] { background: var(--neg); opacity: 0.55; }
+.rc-fin-bridge [data-step='up'] { background: var(--pos); opacity: 0.55; }
+
 .rc-fin-help { color: var(--muted); font-size: var(--fs-sm); }
 .rc-fin-help summary { min-height: 28px; color: var(--fg); cursor: pointer; }
 .rc-fin-help p { margin: var(--sp-2) 0; max-width: 100ch; }
