@@ -50,6 +50,8 @@ def write_html(cik, accession: str, html: str | bytes) -> dict:
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(gz)
+            fh.flush()
+            os.fsync(fh.fileno())           # a power cut must not leave ``dest`` empty: ``exists`` would take it (#3506)
         os.replace(tmp, dest)
     finally:
         if os.path.exists(tmp):

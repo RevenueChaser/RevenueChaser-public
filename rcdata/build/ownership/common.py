@@ -61,10 +61,9 @@ def norm_symbol(raw) -> str:
 
 
 def norm_cik(raw) -> str | None:
-    """A CIK without its leading zeros, so the forms' and the spine's join; text that is not a number is kept as
-    filed (#495 review), a blank is None. ``isascii``: ``"²".isdigit()`` is true and ``int`` refuses it."""
-    text = str(raw or "").strip()
-    return str(int(text)) if text.isascii() and text.isdigit() else (text or None)
+    """A CIK without its leading zeros (``base.norm_cik``), so the forms' and the spine's join; what is no CIK is kept
+    as filed (#495 review), a blank is None."""
+    return base.norm_cik(raw) or str(raw or "").strip() or None
 
 
 def stream_zip(ctx: base.RunContext, provider: str, url: str, tmp: Path, label: str) -> str | None:

@@ -26,8 +26,8 @@ so a long section is stored whole and no row is ever labelled ``capped``, the fi
 Moving the pin again re-cuts every company in one build, with no re-fetch -- which is why it moved **before** the
 first full cut rather than after it, so that pass is paid once (#845).
 
-``module_value_chain/splitter.VERSION`` and ``filing_item`` stay on ``ours-1``: those tables carry no version
-column, so each board moves on its own change, with the owner's before/after look.
+``module_value_chain/splitter.VERSION`` is a pin of its own, because its table carries no version column: it moved to
+``ours-2`` with #847, by its own change and the owner's before/after look. ``filing_item`` holds no cut since #858.
 
 **Which cutter.** The edgartools item cutter (``cutter.py``, #754; the owner's decision A of 12 Nov 2026, wired
 on his word of 24 Nov 2026, pin 6.5.0) cuts the business section of a 10-K (Item 1) and of a 20-F (Item 4);

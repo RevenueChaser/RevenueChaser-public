@@ -37,7 +37,7 @@ stored fact.
 | `data-health` | The Settings board: coverage, refetch, 10-K freshness, per-board settings | `module_settings/`, `core/board_settings.py`, `docs/data_health.md` | #53 |
 | `shared-ui` | The filter kit and the HTML trust boundary every board renders through | `core/reporting_common.py`, `core/html_safe.py`, `core/templating.py`, `core/provenance.py`, `core/funnel.py`, `core/static/`, `docs/dashboard_ui.md` | #54 |
 | `quality` | The unit and e2e tiers, their harnesses, and the guards CI runs | `module_testing/` (`e2e/`, `e2e/harness/`), the `tests/` directory beside each package, `core/tests/`, `conftest.py`, `pytest.ini`, `.github/workflows/tests.yml`, `scripts/private_check.py` | #60 |
-| — *(no key)* | The identity spine: every ticker's security type, name and classification sources | `rcdata/build/spine/` (the builder), `core/identity/` (incl. `sources/`: the shared types, names and ISIN helpers) | #52 |
+| — *(no key)* | The identity spine: every ticker's security type, name and classification sources | `rcdata/build/spine/` (the builder), `core/identity/` (incl. `sources/`: the shared types, names, ISIN and CIK helpers) | #52 |
 
 Two rows the label list does not settle:
 

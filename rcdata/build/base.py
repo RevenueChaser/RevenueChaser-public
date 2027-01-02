@@ -4,10 +4,10 @@ and ``run_request``, the one fetch → type → build → swap sequence.
 A dataset (``Dataset``) has four steps:
 
 - ``fetch(ctx, as_of)`` downloads raw files under ``<MARKET_RAW_DIR>/raw/<source>/<dataset>/...``. A raw file that
-  exists is never fetched again: it is the resume marker. Raw files are written to ``<name>.tmp`` and renamed, so a
-  file under its real name is always whole.
+  exists is never fetched again: it is the resume marker. Raw files are written to ``<name>.tmp``, synced and renamed
+  (``publish``), so a file under its real name is always whole, also after a power cut.
 - ``to_parquet(ctx, raw)`` types a raw file into its Parquet partition under ``<MARKET_RAW_DIR>/parquet/...``, also
-  through ``.tmp`` and a rename (``write_parquet``), so a partition that exists is complete; ``to_parquet_all`` does
+  through ``.tmp`` and ``publish`` (``write_parquet``), so a partition that exists is complete; ``to_parquet_all`` does
   a run's raw files together, so a partition several of them touch is written once.
 - ``build(ctx, con)`` creates the dataset's tables in the new serving file from its Parquet (no network).
 - ``check(ctx, con)`` compares the new tables with the live file and returns the ``dataset_check`` row.
@@ -21,26 +21,25 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
-import email.utils
 import gzip
 import json
 import logging
 import math
 import os
-import re
 import threading
 import time
 import uuid
 from collections import deque
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable, Iterable, Protocol
 
 import duckdb
 import httpx
 
-from ...core import calendar, config, job_lock, rawstore
+from ...core import calendar, config, job_lock, rawstore, retry_after
+from ...core.identity.cik import norm_cik  # noqa: F401 - the builders' name for it is ``base.norm_cik``
 from .. import caps, ops, serving
 from . import measure
 
@@ -751,22 +750,9 @@ def _log_http(ctx: RunContext, provider: str, method: str, url: str, result: str
 def server_wait(r: httpx.Response) -> float | None:
     """Seconds a 429 asks the client to wait, capped at ``HTTP_RETRY_AFTER_CAP_S``; None when it names none usable.
 
-    ``Retry-After`` first, in seconds or as an HTTP date (RFC 9110), then ``ratelimit-reset`` in seconds. A value that
-    is not a finite, non-negative number of seconds, or a date already past, is no wait (#2041)."""
-    raw = str(r.headers.get("Retry-After") or "").strip()
-    secs: float | None = None
-    if raw:
-        try:
-            secs = float(raw)
-        except ValueError:
-            try:
-                when = email.utils.parsedate_to_datetime(raw)
-            except (TypeError, ValueError):
-                when = None
-            if when is not None:
-                if when.tzinfo is None:
-                    when = when.replace(tzinfo=timezone.utc)
-                secs = (when - datetime.now(timezone.utc)).total_seconds()
+    ``Retry-After`` first (``core.retry_after.seconds``), then ``ratelimit-reset`` in seconds. A value that
+    is not a finite number of seconds above 0, or a date already past, is no wait (#2041)."""
+    secs = retry_after.seconds(r)
     if secs is None:
         reset = str(r.headers.get("ratelimit-reset") or "").strip()
         try:
@@ -878,17 +864,6 @@ def json_body(r: httpx.Response, label: str | None = None) -> Any:
         raise SourceError(f"{label or r.url}: not JSON ({e})") from e
 
 
-# ── Small rules ────────────────────────────────────────────────────────────────────────────────────────────────
-
-_CIK = re.compile(r"^\d{1,10}$")
-
-
-def norm_cik(value) -> str | None:
-    """A CIK as the spine writes it (``789019``), from ``0000789019``, ``789019`` or an int; None otherwise."""
-    text = str(value if value is not None else "").strip()
-    return str(int(text)) if _CIK.match(text) else None
-
-
 # ── Raw files ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 #: The sidecar beside a raw file: its as-of day, fetch time, run and URL.
@@ -907,16 +882,25 @@ def newest_meta(folder: Path) -> dict | None:
     return None
 
 
-def _publish(tmp: Path, final: Path) -> None:
+def publish(tmp: Path, final: Path) -> None:
+    """Rename the finished, closed ``tmp`` to ``final``, its bytes on the disk first: without the sync a power cut up
+    to about 30 s later leaves a **new** name with nothing in it, and an empty file counts as fetched (#3506).
+
+    How a raw or Parquet file gets its name here. Small state files still rename without the sync: the cutter's sidecar
+    (``sec_forms/cutter.py``) and the state of the Kalshi and Finnhub builders. The folder is not synced: a cut may
+    lose the new name, and the next run asks again. ``spine/wrds_worker.py`` and ``sec_forms/cutter_worker.py`` run outside this package and sync
+    by themselves."""
+    with open(tmp, "rb+") as f:
+        os.fsync(f.fileno())
     os.replace(tmp, final)
 
 
 def write_raw(path: Path, data: bytes) -> Path:
-    """Write a raw file whole or not at all (``.tmp`` then rename); gzip when the name ends in ``.gz``."""
+    """Write a raw file whole or not at all (``.tmp``, then ``publish``); gzip when the name ends in ``.gz``."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_bytes(gzip.compress(data) if path.suffix == ".gz" else data)
-    _publish(tmp, path)
+    publish(tmp, path)
     return path
 
 
@@ -968,7 +952,7 @@ def raw_only_run(on: bool = True):
 
 
 def write_parquet(con: duckdb.DuckDBPyConnection, select: str, final: Path) -> Path:
-    """Write ``select`` to ``final`` through ``<final>.tmp`` and a rename, so a partition that exists is whole.
+    """Write ``select`` to ``final`` through ``<final>.tmp`` and ``publish``, so a partition that exists is whole.
 
     In a raw-only run (``--no-parquet``) nothing is written and ``final`` is returned as it is: the callers collect
     the paths into the list their ``to_parquet_all`` returns, and in that mode the files are simply not there.
@@ -979,7 +963,7 @@ def write_parquet(con: duckdb.DuckDBPyConnection, select: str, final: Path) -> P
     tmp = final.with_name(final.name + ".tmp")
     started = time.monotonic()
     _copy(con, select, tmp)
-    _publish(tmp, final)
+    publish(tmp, final)
     measure.parquet(final, time.monotonic() - started, _parquet_rows(con, final))
     return final
 

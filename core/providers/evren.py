@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import hashlib
 import logging
-import math
 import os
 import threading
 import time
@@ -30,7 +29,7 @@ from typing import Callable
 
 import httpx
 
-from .. import rawstore
+from .. import rawstore, retry_after
 from ..credentials import key_for, redact
 from . import deepseek, spend
 
@@ -268,12 +267,9 @@ def _over_limit(text: str) -> bool:
 def _capacity_wait(r) -> float:
     """Seconds to wait before a capacity retry, within the capacity bounds: a usable ``Retry-After`` header first,
     else the time until the reply's ``error.evren.resets_at`` (plus one), else the lower bound."""
-    try:
-        wait = float((r.headers.get("Retry-After") or "").strip())
-        if math.isfinite(wait) and wait >= 0:
-            return min(CAPACITY_WAIT_MAX_S, max(CAPACITY_WAIT_MIN_S, wait))
-    except (ValueError, AttributeError):
-        pass
+    wait = retry_after.seconds(r)
+    if wait is not None and wait >= 0:
+        return min(CAPACITY_WAIT_MAX_S, max(CAPACITY_WAIT_MIN_S, wait))
     try:
         raw = r.json()["error"]["evren"]["resets_at"]
         until = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))

@@ -284,7 +284,7 @@ class ThetaDataFarContracts:
                     state["stopped"] = f"no {stem} row from any of {len(roots)} roots for {session} yet"
                     ctx.next_check_due = session.isoformat()
                     return
-                tmp.replace(answer_path(session, stem))
+                base.publish(tmp, answer_path(session, stem))
         finally:
             ctx.count = count
         base.write_raw_json(done_path(session), {"session_date": session.isoformat(), "done_at": time.time(),

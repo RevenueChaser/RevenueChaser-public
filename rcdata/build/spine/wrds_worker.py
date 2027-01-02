@@ -17,7 +17,7 @@ private copies of the original stdin and stdout, stdout itself goes to stderr, a
 ``/dev/null`` (``_isolate_streams``). An error sent back is capped and carries no user or host name.
 
 Each answer is streamed in chunks to gzip JSON lines, every value a string or null (dates as ``YYYY-MM-DD``,
-whole floats as integers), written to ``<out>.tmp`` and renamed, so a file under its real name is whole. The
+whole floats as integers), written to ``<out>.tmp``, synced and renamed, so a file under its real name is whole. The
 chunks come from a **server-side cursor** this file asks for itself (``_stream``), because the package's
 ``raw_sql`` pulls the whole result set into the client and its ``chunksize`` only slices what is already there
 (#1574: CRSP ``dsf`` peaked at 2.8 GB and was OOM-killed). Where this connection cannot give a cursor, or the
@@ -144,6 +144,8 @@ def _write(con, sql: str, out: str) -> int:
         if os.path.exists(tmp):
             os.remove(tmp)
         raise
+    with open(tmp, "rb+") as fh:                               # as ``base.publish``, which this file cannot import:
+        os.fsync(fh.fileno())                                  # a power cut must not leave ``out`` empty (#3506)
     os.replace(tmp, out)
     return rows
 

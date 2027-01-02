@@ -1197,9 +1197,10 @@ CFTC COT rows are futures-only: the TFF dataset's `Combined` rows (futures and o
 them instead is a later choice.
 
 **Raw and Parquet.** A raw file that exists is never fetched again: it is the resume marker. Raw files and Parquet
-partitions are written to `<name>.tmp` and renamed, so a file under its real name is whole (zstd Parquet, row groups
-of 100k rows). The SPX slice is one raw file per session: `raw/uw/spot_expiry_strike/<date>/SPX.json.gz`, Parquet
-`parquet/uw/spot_expiry_strike/date=<date>/`. An ordinary session is one call (UW's page is at most 500 rows); a
+partitions are written to `<name>.tmp`, synced to the disk and renamed (`base.publish`), so a file under its real name
+is whole, also after a power cut (#3506; zstd Parquet, row groups of 100k rows). The SPX slice is one raw file per
+session: `raw/uw/spot_expiry_strike/<date>/SPX.json.gz`, Parquet `parquet/uw/spot_expiry_strike/date=<date>/`.
+An ordinary session is one call (UW's page is at most 500 rows); a
 session that fills the page (OPEX and most Thursdays and Fridays: 575 rows on 21 Mar 2025, 683 on 15 Oct 2026) is
 paged with `page=1, 2, ...` (0-based, the same `limit`, `date` and `expirations[]`) until a page is shorter than
 500, an empty one after a page of exactly 500. Every page is a call against the day cap. The day is written only
@@ -2840,8 +2841,9 @@ for good.
   HDD under `RAW_STORE_BACKUP_DIR` (an empty value is refused: exit 2, nothing written) as `weekly-v2/<step>/`, one
   folder and one `.manifest.json` per step (the sha256, size and table fingerprints of every copy kept, the step's
   `last_run`, `last_ok` and `last_error`). Of every file the newest 4 copies stay, the oldest deleted only after
-  the new copy verified. Nothing leaves the machine. Raw downloads and Parquet are not copied: they are fetched
-  again. A step that fails is logged and the other steps still run; the exit code is then 1. A failed copy leaves
+  the new copy verified. The home-server job `homeops/offsite.py` sends the finished copies to Google Drive, where the
+  first copy of each of the last six months stays besides the newest ones (#3027). Raw downloads and Parquet are not
+  copied by this job: they are fetched again. A step that fails is logged and the other steps still run; the exit code is then 1. A failed copy leaves
   nothing (no `.tmp`, no manifest entry) and prunes nothing. The steps, in the order they run:
   - `duckdb` — the DuckDB files the builder writes from Parquet (`serving.KINDS`), each copied from one open handle
     of the live file, verified by row count and `sum(hash(row))` per table, then renamed. `rcdata backup
