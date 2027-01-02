@@ -472,7 +472,9 @@ def test_estimates_that_failed_are_asked_again_the_same_day_and_only_then(http_m
     answers = iter([(403, b"", {}), (200, good, {})])
     _tv_scan(http_mock, lambda _: next(answers))
     typed = base.parquet_root() / "tradingview" / "estimates" / f"date={TUE}" / "part-0.parquet"
-    assert _tv_floats(_ctx(floats.TV)) == {"AAPL": 14.0, "BRK-B": 13.0} and not typed.exists()
+    first = _ctx(floats.TV)
+    assert _tv_floats(first) == {"AAPL": 14.0, "BRK-B": 13.0} and not typed.exists()
+    assert first.next_check_due == TUE.isoformat()                          # so the next pass of the day takes it up
     now = calendar._now()
     monkeypatch.setattr(calendar, "_now", lambda: now + timedelta(days=1))
     asked = len(http_mock.requests)

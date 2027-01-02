@@ -322,6 +322,9 @@ def test_a_kpi_change_is_seen_in_every_wording_of_it():
             (15.3, "a 15.3% operating margin, a 20 basis point increase", ""), (20, "20% margin on lower sales", ""),
             (34, "sales grew 8% and 34% of them came from new stores", ""), (10, "stayed at 10% with higher sales", ""),
             (26.7, "gross margin of 26.7%, improving 60 basis points", ""),
+            # #3512: two moves that differ before the figure
+            (5, "Revenue rose and then fell by 5%.", ""), (100, "the decline improved by 100 basis points", ""),
+            (5, "sales grew and volumes rose by 5%", "+"),
             # #3158: the word after the figure is not its move, or turns it round
             (12, "a 12% recovery after a decline", ""), (12, "a 12% recovery despite a decline", ""),
             (12, "a 12% recovery following a decline", ""), (5, "5% negative growth", ""), (5, "5% slower growth", ""),

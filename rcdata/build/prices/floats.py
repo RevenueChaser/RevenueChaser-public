@@ -336,6 +336,8 @@ class TradingViewFloat:
                                          "fetched_at": calendar._now().timestamp(), "run_id": ctx.run_id})
         self.to_parquet_all(ctx, [raw])            # the float stands, raw and typed, before the check's numbers are asked:
         self._estimates(ctx, body, as_of, path.name, rows)      # a pause or a kill in there costs the estimates alone
+        if as_of == calendar.today_ny() and not self._estimates_path(path.name).exists():
+            ctx.next_check_due = as_of.isoformat()              # the next pass asks them once more (#3512), then a press by hand
         return [raw]
 
     @staticmethod

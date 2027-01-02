@@ -109,12 +109,23 @@ def test_a_change_comes_back_only_when_the_figures_work_out_to_it(quote, now, th
     ("Higher volumes were more than offset by lower prices.", "up", ""),
     ("Advisory revenue was up 5.8% on higher assets, partially offset by a lower fee rate.", "up", "up"),
     ("Revenue did not increase due to lower pricing.", "up", ""),
-    ("Revenue did not increase because of the strike.", "up", ""),
-    ("Margins never declined, thanks to our pricing.", "down", ""),
 ])
 def test_the_direction_is_read_before_the_reason(quote, direction, stored):
     got = said(quote, cause=[{"subject": "operating income", "direction": direction, "reason": "costs", "source": "T1", "quote": quote}])
     assert got["cause"][0]["direction"] == stored
+
+
+def test_only_a_denial_of_the_move_itself_takes_the_direction_away():
+    """#3512: "did not increase" gave ``up``."""
+    for quote, stored in (
+            ("Revenue did not increase because of the strike.", ""),
+            ("Margins never declined, thanks to our pricing.", ""),
+            ("There was no material growth in revenue because of the strike.", ""),
+            ("Revenue increased because we did not lose a customer.", "up"),
+            ("Revenue grew 8%, which does not include the acquisition.", "up"),
+            ("We have no debt and margins improved because of mix.", "up"),
+            ("Revenue increased 5%, not only because of price but also volume.", "up")):
+        assert cr._one_way(quote) == stored, quote
 
 
 def test_a_reason_the_second_look_confirmed_stays_shown_when_its_direction_comes_back():

@@ -495,9 +495,11 @@ _COMPARED = re.compile(r"year[- ]over[- ]year|\by/?o/?y\b|sequential|versus|\bvs
                        r"from \$?\d|\bplan\b|guid|expectation|outlook|consensus|a year ago|quarter ago", re.IGNORECASE)
 #: Words that name a span longer than the quarter, and words that name the quarter (:func:`quote_period`). A year named
 #: for a date or for another year ("fiscal year-end", "last fiscal year") names no span.
-_YEAR_SPAN = re.compile(r"(?<!last )(?<!prior )(?<!previous )(?<!next )(?<!end of )(?<!end of the )"
-                        r"(?<!ending )(?<!exiting )(?<!entering )(?<!into )(?<!start of )(?<!beginning of )"
-                        r"\b(?:(?:full|fiscal|entire|whole)[- ]year\b(?![- ]end)|fiscal 20\d\d\b|for the year\b|(?:twelve|12) months ended\b)")
+_YEAR_SPAN = re.compile(
+    r"(?<!last )(?<!prior )(?<!previous )(?<!next )"
+    + "".join(rf"(?<!{at} {the})" for at in ("end of", "ending", "exiting", "entering", "into", "start of", "beginning of")
+              for the in ("", "the ", "our ", "this "))
+    + r"\b(?:(?:full|fiscal|entire|whole)[- ]year\b(?![- ]end)|fiscal 20\d\d\b|for the year\b|(?:twelve|12) months ended\b)")
 _YTD_SPAN = re.compile(r"(?<!last )(?<!prior )\b(?:year[- ]to[- ]date|ytd|first half|first (?:six|nine|6|9) months|"
                        r"(?:six|nine|6|9) months ended)\b")
 _QUARTER_SPAN = re.compile(r"\bquarter|\bq[1-4]\b|\b(?:three|3) months\b|\bsequential")
@@ -1783,16 +1785,18 @@ _ITS_REASON = re.compile(r",? (?:(?:primarily|mainly|largely|principally|partly|
                          r"|,? (?:partly|partially) offset by\b"
                          r"|,? (?:primarily |mainly |largely |principally )?(?:due to|because|as a result of|reflect(?:s|ed|ing)|result(?:ed|ing|s) from|attributable to|on account of|thanks to)\b", re.I)
 _NOT_SO = re.compile(r"\b(?:not|never|no)\b|n['’]t\b", re.I)
+#: The denial of the move itself, at most two words before it: "did not increase", "no material growth".
+_DENIED_MOVE = re.compile(rf"(?:\b(?:not|never|no)|n['’]t)(?:\s+[\w-]+){{0,2}}?\s+(?:{_UP_WORD.pattern}|{_DOWN_WORD.pattern})", re.I)
 
 
 def _one_way(quote: str) -> str:
     """``up`` or ``down`` when the quote's words name one of the two and not the other, or when the words before its reason do
     ("the increase in operating income resulted from lower expenses"), else ``""``. Words before the reason that deny
-    ("revenue did not increase because of the strike") give none (#3512)."""
+    the move ("revenue did not increase because of the strike") give none (#3512)."""
     head = _ITS_REASON.split(quote, maxsplit=1)[0]
-    if _NOT_SO.search(head):
+    if _DENIED_MOVE.search(head):
         return ""
-    for text in (quote, head):
+    for text in (quote, "" if _NOT_SO.search(head) else head):
         up, down = bool(_UP_WORD.search(text)), bool(_DOWN_WORD.search(text))
         if up != down:
             return "up" if up else "down"
