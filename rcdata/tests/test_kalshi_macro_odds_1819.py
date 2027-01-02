@@ -228,6 +228,19 @@ def test_a_closed_contract_leaves_the_newest_day_and_stays_under_the_day_that_ha
         odds._where("2027-03-10' OR 1=1 --")
 
 
+def test_a_day_typed_again_keeps_its_evening_fetch():
+    # #3512: a day's folder is New York's and a file's name the UTC time, so the evening's 003000 sorts before the morning's 140000.
+    raws = []
+    for name, at, bid in (("140000", datetime(2027, 3, 10, 14, 0, tzinfo=timezone.utc), "0.1100"),
+                          ("003000", datetime(2027, 3, 11, 0, 30, tzinfo=timezone.utc), "0.2200")):
+        series = {s: [event(s, contract(f"{s}-99XYZ-A", bid=bid))] for s in odds.SERIES}
+        raws.append(base.write_raw_json(odds.raw_dir() / DAY.isoformat() / f"{name}.json.gz", {
+            "snapshot_date": DAY.isoformat(), "fetched_at": at.timestamp(), "run_id": name, "series": series}))
+    path = odds.KalshiMacroOdds().to_parquet_all(base.RunContext(run_id="again", dataset=odds.NAME), raws)[-1]
+    with duckdb.connect() as con:
+        assert con.execute("SELECT DISTINCT yes_bid FROM read_parquet(?)", [str(path)]).fetchall() == [(0.22,)]
+
+
 def test_a_past_day_is_never_written_over_with_todays_odds(http_mock):
     _serve(http_mock, three())
     assert _run(BEFORE)["result"] == "failed" and http_mock.requests == []

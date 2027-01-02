@@ -179,6 +179,11 @@ def test_a_short_table_must_miss_enough_values():
     assert _since(_page(80, c=16), _page(20, c=0), _page(30, c=0)) == {"c": (3, "went")}
 
 
+@pytest.mark.parametrize("had", [5, 6, 7])
+def test_a_thin_column_of_a_small_table_keeps_its_share(had):
+    assert _since(_page(40, c=had), _page(40, c=0)) == {"c": (2, "went")}        # #3512: 5 of 40 was kept as a tenth, so as 4
+
+
 def test_a_new_quarters_column_is_not_named_while_its_filings_arrive():
     assert _since(_page(100, sh_x=0, ch_x=0)) == {}
     assert _since(_page(100, sh_x=0), _page(100, sh_x=50), _page(100, sh_x=0)) == {"sh_x": (3, "went")}

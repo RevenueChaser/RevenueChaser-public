@@ -1787,9 +1787,12 @@ _NOT_SO = re.compile(r"\b(?:not|never|no)\b|n['’]t\b", re.I)
 
 def _one_way(quote: str) -> str:
     """``up`` or ``down`` when the quote's words name one of the two and not the other, or when the words before its reason do
-    ("the increase in operating income resulted from lower expenses"), else ``""``."""
+    ("the increase in operating income resulted from lower expenses"), else ``""``. Words before the reason that deny
+    ("revenue did not increase because of the strike") give none (#3512)."""
     head = _ITS_REASON.split(quote, maxsplit=1)[0]
-    for text in (quote, "" if _NOT_SO.search(head) else head):
+    if _NOT_SO.search(head):
+        return ""
+    for text in (quote, head):
         up, down = bool(_UP_WORD.search(text)), bool(_DOWN_WORD.search(text))
         if up != down:
             return "up" if up else "down"

@@ -309,13 +309,17 @@ class TradingViewFloat:
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
         path = self.raw_path(as_of, ctx.scope)
+        body = {"markets": ["america"], "symbols": {"query": {"types": []}, "tickers": []},
+                "options": {"lang": "en"}, "columns": list(TV_COLUMNS), "range": [0, TV_RANGE]}
         if path.exists():
+            # The float is asked once a day; estimates that failed are asked again the same day, not later: the answer is
+            # today's, whatever day is asked for (#3512).
+            if as_of == calendar.today_ny() and not self._estimates_path(path.name).exists():
+                self._estimates(ctx, body, as_of, path.name, base.read_raw_json(path)["rows"])
             return [path]
         names = {n["ticker"]: {"cik": n.get("cik"), "security_id": n["security_id"]} for n in asked(ctx.scope)}
         if not names:
             raise _nothing_to_ask(ctx)
-        body = {"markets": ["america"], "symbols": {"query": {"types": []}, "tickers": []},
-                "options": {"lang": "en"}, "columns": list(TV_COLUMNS), "range": [0, TV_RANGE]}
         answer = base.http_post(ctx, "tradingview", TV_URL, json=body).json()
         rows = {}
         for item in answer.get("data") or []:
@@ -334,6 +338,10 @@ class TradingViewFloat:
         self._estimates(ctx, body, as_of, path.name, rows)      # a pause or a kill in there costs the estimates alone
         return [raw]
 
+    @staticmethod
+    def _estimates_path(file: str) -> Path:
+        return base.raw_root() / "tradingview" / "estimates" / file
+
     def _estimates(self, ctx: base.RunContext, body: dict, as_of: date, file: str, floats: dict[str, dict]) -> None:
         """The next quarter's EPS estimate of the listings in ``floats``, asked, kept and typed on its own; a failure is a note."""
         try:
@@ -342,7 +350,7 @@ class TradingViewFloat:
             kept = {t: dict(zip(TV_ESTIMATE_COLUMNS, item.get("d") or []))
                     for item in answer["data"] if (t := symbols.get(item.get("s"))) is not None}
             now = calendar._now().timestamp()
-            base.write_raw_json(base.raw_root() / "tradingview" / "estimates" / file,
+            base.write_raw_json(self._estimates_path(file),
                                 {"as_of": as_of.isoformat(), "rows": kept, "fetched_at": now, "run_id": ctx.run_id})
             rows = []
             for t, d in sorted(kept.items()):
