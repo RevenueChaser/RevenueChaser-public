@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 
 import { roundSteps } from './Charts';
 import { monthsOf } from '../components/days';
-import { between, cumulativeBody, plain, spread, tagText, tornadoBody, type Answer, type Block, type Day, type Page } from './data';
+import { between, byPrice, cumulativeBody, plain, spread, tagText, tornadoBody, type Answer, type Block, type Day, type Page } from './data';
 import file from './spxgamma.sample.json';
 import stocks from './stock.sample.json';
 
@@ -20,6 +20,12 @@ it('labels are moved apart in their order and stay inside', () => {
   expect(spread([10, 12, 60], 15, 0, 100)).toEqual([10, 25, 60]);
   expect(spread([99, 100, 98], 15, 0, 100)).toEqual([85, 100, 70]);
   expect(spread([], 15, 0, 100)).toEqual([]);
+});
+
+it('levels stand from the lowest price up, and the ones that print one price are one', () => {
+  const at = (label: string, price: number | null) => ({ label, value: price === null ? 'N/A' : Math.round(price).toLocaleString('en-US'), note: '', at: price });
+  expect(byPrice([at('HVL', 6786.4), at('Call wall', 6900), at('Put wall', 6700), at('Magnet', 6700)]).map((l) => `${l.name} ${l.value}`)).toEqual(['Put wall · Magnet 6,700', 'HVL 6,786', 'Call wall 6,900']);
+  expect(byPrice([at('HVL', null), at('Call wall', 6900)]).map((l) => l.name)).toEqual(['Call wall']);
 });
 
 it('the axis of the map has round steps', () => {

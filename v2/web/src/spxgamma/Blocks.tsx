@@ -1,7 +1,7 @@
 /** Draws the blocks of a group. The words are the server's; this file only says how each kind looks. */
 import type { Tone, Row } from '../board/envelope';
 import { Badge, ChartBlock, Chip, DataTable, Legend, Tile } from '../components';
-import { LevelMap, token, WeekMap } from './Charts';
+import { LevelMap, PriceLine, token, WeekMap } from './Charts';
 import { cumulativeBody, strikeText, tagText, tornadoBody, type Block, type Card, type Cell, type Mark, type Tornado } from './data';
 
 export const chipTone = (tone: Mark): Tone => (tone === 'pos' || tone === 'neg' || tone === 'amber' ? tone : 'neutral');
@@ -73,6 +73,8 @@ function Part({ b, day }: { b: Block; day: string }) {
           <span className="rc-spx-quiet">{b.label}</span> <strong>{b.value}</strong> <span className="rc-spx-quiet">{b.note}</span>
         </p>
       );
+    case 'levels':
+      return <PriceLine c={b} />;
     case 'tiles':
       return (
         <div className="rc-tile-strip">

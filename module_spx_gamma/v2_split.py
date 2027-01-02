@@ -87,6 +87,10 @@ def _close_check(c: dict) -> dict:
          "note": c["close_check"]["note"]}]}
 
 
+#: The levels of v1's first four tiles, which v2 draws on one line in price order (#3265).
+_LEVELS = ("gamma_flip_all", "upper_resistance_band", "lower_support_band", "equilibrium_point")
+
+
 def _iv30(snapshot: dict) -> float | None:
     """The 30-day IV of the board's own chain, by the rule of every other name's (``iv_at_30``)."""
     from ..rcdata.build.options.thetadata_option_chain import IV_MIN_DTE, iv_at_30
@@ -121,10 +125,12 @@ def _chain_tiles(snapshot: dict, c: dict) -> dict[str, dict]:
 def _glance(snapshot: dict, c: dict) -> dict:
     g, h = c["glance"], c["header_strip"]
     tiles = [{"label": x["label"], "value": x["value"], "note": x["note"], "tone": _tone(x.get("tone"))} for x in g["cells"]]
-    own = _chain_tiles(snapshot, c) if c["from_chain"] else {}
+    own, at = _chain_tiles(snapshot, c) if c["from_chain"] else {}, snapshot.get("levels") or {}
     return {"id": "g2", "title": "At a glance", "label": "", "blocks": [
         {"kind": "hero", "label": "SPX", "value": g["spot"], "note": g["to_flip"]},
-        {"kind": "tiles", "tiles": [own.get(x["label"], x) for x in tiles]},
+        {"kind": "levels", "spot": snapshot.get("current_level"), "flip": at.get("gamma_flip_all"),
+         "rows": [{"label": x["label"], "value": x["value"], "note": x["note"], "at": at.get(key)} for x, key in zip(tiles, _LEVELS)]},
+        {"kind": "tiles", "tiles": [own.get(x["label"], x) for x in tiles[len(_LEVELS):]]},
         _pairs(("Regime", h["regime"], ""),
                ("Net GEX (OI, UW units) · 1D / 1W", h["net_gex"], _tone(h["net_gex_tone"]),
                 f" · {h['net_gex_delta_1d']} / {h['net_gex_delta_1w']}"),

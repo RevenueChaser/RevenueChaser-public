@@ -11,6 +11,7 @@ import com.revenuechaser.v2.ui.SpxBar
 import com.revenuechaser.v2.ui.SpxBlock
 import com.revenuechaser.v2.ui.SpxDay
 import com.revenuechaser.v2.ui.SpxPage
+import com.revenuechaser.v2.ui.SpxRung
 import com.revenuechaser.v2.ui.SpxState
 import com.revenuechaser.v2.ui.SpxText
 import com.revenuechaser.v2.ui.SpxUiState
@@ -21,6 +22,7 @@ import com.revenuechaser.v2.ui.spxBars
 import com.revenuechaser.v2.ui.spxBetween
 import com.revenuechaser.v2.ui.spxColumns
 import com.revenuechaser.v2.ui.spxFound
+import com.revenuechaser.v2.ui.spxLadder
 import com.revenuechaser.v2.ui.spxLayer
 import com.revenuechaser.v2.ui.spxMonths
 import com.revenuechaser.v2.ui.spxOutside
@@ -90,6 +92,15 @@ class SpxGammaTest {
         assertEquals(listOf(0.35f, 0.30f), uw.first<SpxBlock.Odds>("g4").rows.take(2).map { it.part })
         assertEquals("ABOVE FLIP LEVEL" to "Positive Gamma Zone → Volatility Suppressed (Calm)", all(uw.groups.last().blocks).filterIsInstance<SpxBlock.Rules>().single().rows[0])
         assertEquals(listOf("Current / Spot", "Gamma Flip (all-tenor)"), uw.first<SpxBlock.Map>("g6b").let { m -> listOf(m.levels[0].label, m.levels[4].label) })
+    }
+
+    @Test fun theLevelsStandInPriceOrderWithSpotAmongThem() {
+        fun said(b: SpxBlock.Levels) = spxLadder(b).map { "${it.label} ${it.value}" }
+        assertEquals(listOf("Call wall · Magnet 7,900", "HVL (flip) 7,821", "Spot 7,784", "Put wall 7,500"), said(uw.first("g2")))
+        assertEquals("Two at one price are one rung", listOf("Call wall 6,900", "Spot 6,800", "HVL (flip) 6,786", "Put wall · Magnet 6,700"), said(chain.first("g2")))
+        assertEquals("+116.0 · largest |GEX|", spxLadder(uw.first("g2"))[0].note)
+        val none = SpxBlock.Levels(7784.0, listOf(SpxRung("Put wall", "N/A", "", null), SpxRung("Call wall", "N/A", "", null), SpxRung("Magnet", "7,900", "", 7900.0)))
+        assertEquals("A level without a price stands last, under its own name", listOf("Magnet 7,900", "Spot 7,784", "Put wall N/A", "Call wall N/A"), said(none))
     }
 
     @Test fun noDayIsASentenceAndARefusalIsItsReason() {

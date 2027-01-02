@@ -278,6 +278,7 @@ private fun Blocks(blocks: List<SpxBlock>, day: String, narrow: Boolean = false)
             Text(b.value, color = c.bright, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, style = Tabular)
             CoQuiet(b.note)
         }
+        is SpxBlock.Levels -> Column { remember(b) { spxLadder(b) }.forEach { Rung(it) } }
         is SpxBlock.Tiles -> b.tiles.chunked(2).forEach { pair ->
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 pair.forEach { RelTileCard(it.tile, Modifier.weight(1f).fillMaxHeight(), if (it.tone.isEmpty()) c.bright else c.of(it.tone)) }
@@ -355,6 +356,20 @@ private fun PairLine(label: String, value: SpxText, more: String) {
     } else Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Text(label, color = c.muted, fontSize = 12.5.sp, modifier = Modifier.weight(1f).padding(end = 8.dp).alignByBaseline())
         Text(said, color = c.fg, fontSize = 12.5.sp, style = Tabular, textAlign = TextAlign.End, modifier = Modifier.widthIn(max = 220.dp).alignByBaseline())
+    }
+    HorizontalDivider(color = c.border)
+}
+
+/** A level of the price ladder: its name, what v1 says of it, and its price at the right edge. */
+@Composable
+private fun Rung(r: SpxRung) {
+    val c = LocalRc.current
+    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f).alignByBaseline()) {
+            Text(r.label, color = if (r.spot) c.data1 else c.fg, fontSize = 12.5.sp, fontWeight = if (r.spot) FontWeight.SemiBold else FontWeight.Normal)
+            if (r.note.isNotEmpty()) CoQuiet(r.note)
+        }
+        Text(r.value, color = if (r.spot) c.data1 else c.bright, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, style = Tabular, modifier = Modifier.alignByBaseline())
     }
     HorizontalDivider(color = c.border)
 }

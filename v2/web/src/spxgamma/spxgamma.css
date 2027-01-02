@@ -9,6 +9,7 @@
 :where(.rc-spx) small { color: var(--muted); font-size: var(--fs-xs); font-weight: 400; }
 .rc-spx svg { display: block; }
 .rc-spx svg text { fill: var(--muted); font-size: 11px; }
+.rc-spx svg .rc-spx-at { fill: var(--bright); font-size: var(--fs-md); font-weight: 600; font-variant-numeric: tabular-nums; }
 .rc-spx-quiet { color: var(--muted); font-size: var(--fs-xs); }
 .rc-spx-note { max-width: 110ch; color: var(--fg); }
 :where(.rc-spx) [data-tone='pos']:not(.rc-badge, .rc-chip, .rc-spx-tile) { color: var(--pos); }

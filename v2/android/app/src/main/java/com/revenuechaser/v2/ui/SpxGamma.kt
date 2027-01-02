@@ -51,6 +51,8 @@ class SpxPair(val label: String, val value: SpxText, val more: String)
 class SpxCard(val title: String, val tag: String, val badges: List<Pair<SpxText, String>>, val legs: List<SpxText>, val blocks: List<SpxBlock>)
 class SpxStep(val n: String, val step: String, val reading: String, val state: SpxText, val on: Boolean)
 class SpxTile(val tile: RelTile, val tone: String)
+/** A level of the price ladder; spot is a rung of its own. */
+class SpxRung(val label: String, val value: String, val note: String, val at: Double?, val spot: Boolean = false)
 class SpxOdds(val name: SpxText, val share: String, val text: String, val hourly: String) {
     val part = (share.removeSuffix("%").toFloatOrNull() ?: 0f) / 100
 }
@@ -68,6 +70,8 @@ sealed interface SpxBlock {
     class Steps(val rows: List<SpxStep>) : SpxBlock
     /** One value that stands out, between its name and what is said about it. */
     class Big(val label: String, val value: String, val note: String) : SpxBlock
+    /** v1's level tiles with the price each stands at, null for a level the day has not. */
+    class Levels(val spot: Double?, val rows: List<SpxRung>) : SpxBlock
     class Tiles(val tiles: List<SpxTile>) : SpxBlock
     /** A bold line and what follows from it. */
     class Rules(val rows: List<Pair<String, String>>) : SpxBlock
@@ -127,6 +131,7 @@ private fun block(o: JsonObject): SpxBlock? = when (o.txt("kind")) {
     "fold" -> SpxBlock.Fold(o.txt("title"), blocks(o))
     "steps" -> SpxBlock.Steps(o.objects("rows").map { SpxStep(it.txt("n"), it.txt("step"), it.txt("reading"), SpxText(it.txt("state"), it.txt("tone")), it.truthy("on")) })
     "verdict", "hero" -> SpxBlock.Big(o.txt("label"), o.txt("value"), o.txt("note"))
+    "levels" -> SpxBlock.Levels(o.num("spot"), o.objects("rows").map { SpxRung(it.txt("label"), it.txt("value"), it.txt("note"), it.num("at")) })
     "tiles" -> SpxBlock.Tiles(o.objects("tiles").map { SpxTile(RelTile(it.txt("label"), it.txt("value"), listOfNotNull(it.str("note"))), it.txt("tone")) })
     "rules" -> SpxBlock.Rules(o.objects("rows").map { it.txt("k") to it.txt("v") })
     "odds" -> SpxBlock.Odds(o.objects("rows").map { SpxOdds(SpxText(it.txt("name"), it.txt("tone")), it.txt("pct"), it.txt("text"), it.txt("hourly")) })
@@ -211,6 +216,15 @@ fun spxLevel(l: SpxLevel) = "${l.label} ${whole(l.value)}"
 /** A strike or a level of [t]: 392.5 stays 392.5 on a stock. */
 fun spxAt(t: SpxBlock.Tornado, v: Double): String = if (t.unit == null) whole(v) else DecimalFormat("#,##0.##", DecimalFormatSymbols(Locale.US)).format(v)
 fun spxSaid(t: SpxBlock.Tornado, levels: List<SpxLevel>) = levels.joinToString(" · ") { "${it.label} ${spxAt(t, it.value)}" }
+
+/** The levels from the highest price down with spot among them (#3265); the ones that print one price are one rung, a level
+ * without a price stands last. */
+fun spxLadder(b: SpxBlock.Levels): List<SpxRung> {
+    val rungs = b.rows.groupBy { if (it.at == null) it.label else it.value }.values.map { same ->
+        SpxRung(same.joinToString(" · ") { it.label }, same[0].value, same.map { it.note }.filter { it.isNotEmpty() }.joinToString(" · "), same[0].at)
+    }
+    return (rungs + listOfNotNull(b.spot?.let { SpxRung("Spot", whole(it), "", it, spot = true) })).sortedByDescending { it.at ?: Double.NEGATIVE_INFINITY }
+}
 
 /** The strikes the tornado opens with; all of them on a press. */
 const val SPX_NEAREST = 15

@@ -94,6 +94,24 @@ def test_a_day_of_the_chain_has_a_figure_in_every_tile(served):
     assert all({"Straddle", "Net premium"} <= set(labels) for labels in kept.values())
 
 
+def test_the_levels_are_sent_with_the_prices_they_stand_at(served):
+    """#3265: the screens put them in price order with spot among them, so each has its number beside v1's words."""
+    for name, (day, _) in rows.DAYS.items():
+        snapshot, (line,) = served[day], _blocks(_get(f"?day={day}"), "levels")
+        levels = snapshot["levels"]
+        assert [r["label"] for r in line["rows"]] == ["HVL (flip)", "Call wall", "Put wall", "Magnet"]
+        assert [r["at"] for r in line["rows"]] == [levels[k] for k in ("gamma_flip_all", "upper_resistance_band", "lower_support_band", "equilibrium_point")]
+        assert all(r["value"] == render.fmt_level(r["at"]) for r in line["rows"]), name
+        assert (line["spot"], line["flip"]) == (snapshot["current_level"], levels["gamma_flip_all"])
+
+
+def test_a_level_the_day_has_not_is_sent_without_a_price(served):
+    snapshot = served[rows.DAY]
+    snapshot["levels"] = {**snapshot["levels"], "lower_support_band": None}
+    line, = _blocks(_get(), "levels")
+    assert [r["label"] for r in line["rows"] if r["at"] is None] == ["Put wall"]
+
+
 @pytest.mark.parametrize(("front", "label", "note"), [
     ({"dte": 1.0, "share_pct": 50.0}, "Expires tonight", "2026-12-11, 50% of net gamma"),
     ({"dte": 3.0, "share_pct": 50.0}, "Expires next", "2026-12-11, 50% of net gamma"),        # a Friday's chain: Monday is next
