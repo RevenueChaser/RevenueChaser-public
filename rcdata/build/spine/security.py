@@ -745,9 +745,12 @@ class SpineSecurity:
             securities[s["gvkey"]].append(s)
         tickers_of_cik: dict[str, int] = defaultdict(int)
         sec_tickers_of_cik: dict[str, set[str]] = defaultdict(set)
+        on_exchange: set[tuple[str, str]] = set()
         for r in sec:
             tickers_of_cik[r["cik"]] += 1
             sec_tickers_of_cik[r["cik"]].add(r["ticker"])
+            if tier_rule.listed(r["exchange"]):
+                on_exchange.add((r["cik"], r["ticker"]))
         # #1750: a security's newest Compustat ticker (its open ``TIC`` period) stands in for ``comp.security.tic``
         # when the SEC file lists it under the company's CIK too, so the link follows the rename. Compustat had
         # opened AVZO and VESI on 23 Nov 2026 while ``tic`` still said RLYB and BKHA, and the SEC file listed both:
@@ -804,11 +807,14 @@ class SpineSecurity:
                 s["exchg"] = exchg              # the name file's is of before the rename (RITR: still OTC)
             if moved:
                 s["tic"] = new
-        # The same under a ticker the SEC file does not list (#3320: BRAG trades as BRGGF): the row keeps its link and its
-        # ticker, and takes the day's code.
-        for (gk, ii), new in etf.over_the_counter(ctx.as_of).items():
-            s, listed = line_of.get((gk, ii)), sec_tickers_of_cik.get(cik_of_gvkey.get(gk), ())
-            if s and new not in listed and compustat_ticker(s.get("tic")) in listed:
+        # The same under a ticker the SEC file has on no exchange (#3320: BRAG trades as BRGGF): the row keeps its link
+        # and its ticker, and takes the day's code. Not under a ticker that ended about that day: the daily file is late.
+        for (gk, ii), (new, day) in etf.over_the_counter(ctx.as_of).items():
+            s, cik, ended = line_of.get((gk, ii)), cik_of_gvkey.get(gk), former.get((gk, ii, new))
+            if ended is not None and day <= ended + timedelta(days=etf.TIC_RECENT_DAYS):
+                continue
+            listed = sec_tickers_of_cik.get(cik, ())
+            if s and (cik, new) not in on_exchange and compustat_ticker(s.get("tic")) in listed:
                 s["exchg"] = tier_rule.COMPUSTAT_OTC[0]
         figi = {r["cusip"]: r for r in _rows(con, "SELECT * FROM stg_figi")}
         # The ticker lane: the answer for a name with no CUSIP, so no ``ID_CUSIP`` job could ever answer for it
