@@ -2233,6 +2233,8 @@ total where that says the same; a small tag or a total that still holds the inte
 has no gross profit (`bank_revenue.py`, #3222; it reverses option B of #54). A bank is a company with an SIC code of
 6000 to 6199, or with deposits of at least a tenth of its balance sheet (Goldman Sachs). The tags of
 `facts.WRONG_TAGS`, which one report put on another line, are not read (#3185).
+A `LineOfCredit` that never moves while the filer pays no interest is the size of the line, no debt, and is not read
+(#3491: Taylor Devices).
 Measured over the board's 2,131 anchor years on 13 Nov 2026: 157 years gain a total, 0 change value
 and 0 are lost (#737). A tag that is a schedule or a contra item
 (`FinanceLeaseLiabilityUndiscountedExcessAmount`, `DebtInstrumentCarryingAmount`, `LongTermDebtMaturities...`) is

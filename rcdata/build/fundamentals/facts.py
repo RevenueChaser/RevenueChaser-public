@@ -67,6 +67,7 @@ today. What this layer adds:
 - **A year's debt that fell further than the filer can have paid down is unknown** (#3318, ``_paid_down``): the line is
   then one part of the debt.
 - **A share count filed in thousands or millions is put right** (#3000, ``_share_units``), and is then ``derived``.
+- **A credit line that never moves while no interest is paid is its size, no debt** (#3491, ``_drop_unused_line``).
 - **A figure in a wrong unit gives way** where another report proves it (#3092, ``wrong_unit.py``); put right, it is
   ``derived`` too.
 - **A loss per share filed without its minus gets it back** where the report's own net income and shares prove it
@@ -272,6 +273,8 @@ WRONG_TAGS = {
 # it has. Its report before that 10-K has 80,000 for nine months of the same year. Zedge's reports of 2026 do the same.
 # shortcut: a list by hand; a rule on "the interest paid equals the taxes paid" misses AvePoint, which files no taxes.
 TAXES_AS_INTEREST = {1777921: ("2022-05-16", "0001437749-21-026771"), 1667313: ("2026-03-16", None)}
+# #3491: the balance days on which a credit line has to stand at one amount to be its size, and the interest that denies it.
+UNUSED_DAYS, INTEREST_LINES = 3, ("interest_paid", "interest_expense", "interest_expense_borrowings", "interest_expense_other")
 DUE = "LongTermDebtMaturitiesRepaymentsOfPrincipal"     # #3328: the tags of the years a debt falls due start with it
 # How far a debt at its face value may stand above all the filer owes, whose own figure is less the discount. Counted on
 # the SEC's frames of 2013 to 2026: 110 sheets have a ``LongTermDebt`` above the bound that their table of due years
@@ -794,6 +797,24 @@ def _drop_taxes_as_interest(facts: dict, cik: str) -> dict:
     units = {unit: [f for f in found if f["filed"] < since and f["accn"] != wrong] for unit, found in paid["units"].items()}
     gaap = {**facts["facts"]["us-gaap"], "InterestPaidNet": {**paid, "units": units}}
     return {**facts, "facts": {**facts["facts"], "us-gaap": gaap}}
+
+
+def _drop_unused_line(facts: dict) -> dict:
+    """``facts`` without a ``LineOfCredit`` that is the size of the line and no debt (#3491): one amount on
+    ``UNUSED_DAYS`` balance days or more and no other, and since the first of them the filer says it paid no interest and
+    names none. Taylor Devices files its demand line of 10 m so, in every 10-K since 2023, and drew nothing."""
+    gaap = (facts.get("facts") or {}).get("us-gaap") or {}
+
+    def usd(tag: str) -> list[dict]:
+        return [f for f in ((gaap.get(tag) or {}).get("units") or {}).get("USD") or [] if f.get("val") is not None and f.get("end")]
+    line = usd("LineOfCredit")
+    if len({f["end"] for f in line}) < UNUSED_DAYS or len({f["val"] for f in line}) != 1 or not line[0]["val"]:
+        return facts
+    since = min(f["end"] for f in line)
+    paid = [f["val"] for field in INTEREST_LINES for tag in sec_edgar.CONCEPTS[field][0] for f in usd(tag) if f["end"] >= since]
+    if 0 not in paid or any(paid):
+        return facts
+    return {**facts, "facts": {**facts["facts"], "us-gaap": {t: b for t, b in gaap.items() if t != "LineOfCredit"}}}
 
 
 def _drop_wrong_tags(facts: dict) -> dict:
@@ -2523,7 +2544,7 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None, sic: str | None = N
     accession; ``share_units``, share counts whose unit was put right.
     """
     counts: dict[str, int] = {}
-    facts = _drop_neighbour_years(_drop_taxes_as_interest(_drop_wrong_tags(facts), cik))
+    facts = _drop_neighbour_years(_drop_taxes_as_interest(_drop_unused_line(_drop_wrong_tags(facts)), cik))
     # Both read from the filer's own facts, before ``as_gaap`` keeps only the mapped concepts (the 16 Nov review:
     # 60 IFRS filers got ``is_us`` NULL off the forms of 17 concepts). ``us_gaap`` False: the statements are read
     # from ifrs-full (no us-gaap facts, or a mover), so the board does not infer debt from absent tags (#737, #946).
