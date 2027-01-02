@@ -212,6 +212,22 @@ def test_a_fund_with_few_counts_believes_a_halved_count_no_sooner_than_a_doubled
         assert etf.shares_x_close(["PBJA"]) == {"PBJA": (pytest.approx(aum), date(2026, 11, 2))}, days
 
 
+STEPS = (
+    ([(2, 16.5), (2, 33), (2, 33), (2, 33), (2, 33)], 66e6),      # a 2-for-1 split, the count comes tomorrow
+    ([(2, 330), (2, 33), (2, 33), (2, 33), (2, 33)], 66e6),       # a 1-for-10
+    ([(2, 16.5), (2, 33)], 66e6),                                 # a fund of two days
+    ([(2, 16.5), (2, 16.5), (2, 33), (2, 33), (2, 33)], 33e6),    # the day after: the price has really halved
+    ([(2, 20), (2, 33), (2, 33), (2, 33), (2, 33)], 40e6),        # a fall of 39 % is a price
+    ([(4, 16.5), (4, 33), (4, 33), (2, 33), (2, 33)], 66e6))      # the count came two days before the price
+
+
+def test_a_split_whose_price_comes_a_day_before_its_count_does_not_move_the_size():
+    """#3137: a 110 M$ fund read 55 M$ that day and left ``my_universe``; a reverse split read ten times the size."""
+    for days, aum in STEPS:
+        put_secd(_counted("PBJA", *days))
+        assert etf.shares_x_close(["PBJA"]) == {"PBJA": (pytest.approx(aum), date(2026, 11, 2))}, days
+
+
 def test_a_share_count_waits_wherever_it_could_decide_who_is_in_my_universe():
     """Under ``COUNT_HOLD_USD`` a jump is taken at once, so it must not lie over the floor a member leaves at."""
     assert etf.COUNT_HOLD_USD <= my_universe.load_rules().etf_aum_exit_floor
