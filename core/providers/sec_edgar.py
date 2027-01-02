@@ -637,7 +637,10 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 #    had no balance), and a balance sheet with a wrong day gets the right one (HeartSciences, 30 April 2026).
 # 29: every copied line of a year goes, not only its revenue and profit, and the proof of a paydown reads the corrected
 #    figures (#3358; Fidus 2021, operating cash flow: 167.9 m, not -105.5 m).
-EXTRACT_VERSION = 29
+# 30: a yearly report the SEC's answer holds only notes of, a 40-F whose XBRL came with its amendment and a company the SEC
+#    has no answer of are read from the report's own file (``own_xbrl.py``, #3473; DAVI 2025). The proofs of a wrong unit
+#    and of a rounded copy are stricter (#3362), and so are two of ``facts.py`` no company needs today (#3363).
+EXTRACT_VERSION = 30
 
 
 _CIK_MAP_CACHE: list[dict] = []          # one slot; get_fundamentals asks per ticker, on a thread pool
