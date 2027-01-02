@@ -17,8 +17,9 @@
   and of the value of each stand in the other and the two totals are within ``SAME``, or the totals are equal to the
   dollar and ``MIN_NAMES`` names, or more than ``REPEATED`` of them, stand in both (GFS Advisors 2026 Q1: $784.68m twice,
   62 CUSIPs of 159 in common). So do its other lines (calls, puts, principal), at any total, but for
-  ``ASIDE`` of its value. An addition with the same names seldom has the same total too: none was found on the live
-  store (30 Dec 2026). An addition left out as given again comes back when no report that counts has a name of it: the
+  ``ASIDE`` of its value. Where more of it is options or principal that the amendment does not give again, that part of
+  the report stays and only its kinds of line given again go (``_given``), so the shares count once. An addition with the
+  same names seldom has the same total too: none was found on the live store (30 Dec 2026). An addition left out as given again comes back when no report that counts has a name of it: the
   one that gave it again was itself replaced (UBS O'Connor 2021 Q2). The first report filed once more after a corrected
   one is the filer's newest word, and replaces it.
 - *Long equity only*: ``sh_type`` ``SH`` and no put or call. Principal amounts and options stay in Parquet.
@@ -534,7 +535,10 @@ def active_accessions(rows) -> list[str]:
 
 def _repeated(con: duckdb.DuckDBPyConnection, files, rows, active: list[str]) -> set[str]:
     """The accessions of ``active`` left out because another report of the filer's quarter holds their lines again
-    (module doc, #2957, #3327). ``rows`` as in ``active_accessions``."""
+    (module doc, #2957, #3327). ``rows`` as in ``active_accessions``. ``_given(accession, kind)`` (TEMP): the kinds of line
+    of a report that counts which a later one gives again, where too much of the first stands in no later one to leave it
+    out: its shares, beside options or principal of its own."""
+    _empty(con, "_given", [("accession", "TEXT"), ("kind", "TEXT")])
     of = {r[0]: r[1:3] for r in rows}
     sets: dict[tuple, list[str]] = {}
     for acc in active:
@@ -545,7 +549,7 @@ def _repeated(con: duckdb.DuckDBPyConnection, files, rows, active: list[str]) ->
     common.temp_rows(con, "_twice", [("old", "TEXT"), ("new", "TEXT")], pairs)
     con.execute(f"""CREATE OR REPLACE TEMP TABLE _twice_line AS
         SELECT accession, upper(cusip) AS cusip, shares,
-               upper(coalesce(sh_type, '')) || '/' || upper(coalesce(trim(put_call), '')) AS kind, count(*) AS n,
+               {sec13f_extras.LINE_KIND} AS kind, count(*) AS n,
                sum(value_usd) AS usd
         FROM {common.files_sql(files)} WHERE accession IN (SELECT old FROM _twice UNION SELECT new FROM _twice)
         GROUP BY ALL""")
@@ -554,12 +558,13 @@ def _repeated(con: duckdb.DuckDBPyConnection, files, rows, active: list[str]) ->
     # A kind of line stands again with more than half of the names and of the value of each, the shares at nearly the same
     # total; they must. A total equal to the dollar is the same money, whichever names it was written beside (GFS Advisors
     # 2026 Q2), and then MIN_NAMES names in both are enough (GFS Advisors 2026 Q1: 62 CUSIPs of 159 and 160).
-    again = set(con.execute(f"""
+    again, part = set(), {}                                         # part: (old, new) -> the kinds given again
+    for old, new, kinds, rest in con.execute(f"""
         WITH s AS (SELECT accession, kind, count(*) AS names, sum(usd) AS usd FROM _twice_name GROUP BY ALL),
              c AS (SELECT t.old, t.new, o.kind, count(*) AS names, sum(o.usd) AS old_usd, sum(w.usd) AS new_usd
                    FROM _twice t JOIN _twice_name o ON o.accession = t.old
                    JOIN _twice_name w ON w.accession = t.new AND w.cusip = o.cusip AND w.kind = o.kind GROUP BY ALL),
-             k AS (SELECT t.old, t.new, o.kind = 'SH/' AND least(o.names, w.names) >= {MIN_NAMES} AS long, o.usd,
+             k AS (SELECT t.old, t.new, o.kind, o.kind = 'SH/' AND least(o.names, w.names) >= {MIN_NAMES} AS long, o.usd,
                           coalesce((o.usd = w.usd AND o.usd > 0
                                     AND (c.names >= {MIN_NAMES} OR c.names > {REPEATED!r} * greatest(o.names, w.names)))
                                    OR (c.names > {REPEATED!r} * greatest(o.names, w.names)
@@ -569,9 +574,13 @@ def _repeated(con: duckdb.DuckDBPyConnection, files, rows, active: list[str]) ->
                    FROM _twice t JOIN s o ON o.accession = t.old
                    LEFT JOIN s w ON w.accession = t.new AND w.kind = o.kind
                    LEFT JOIN c ON c.old = t.old AND c.new = t.new AND c.kind = o.kind)
-        SELECT old, new FROM k GROUP BY ALL
-        HAVING bool_or(long AND again)
-           AND coalesce(sum(usd) FILTER (WHERE NOT again), 0) <= {ASIDE!r} * sum(usd)""").fetchall())
+        SELECT old, new, list(kind ORDER BY kind) FILTER (WHERE again),
+               coalesce(sum(usd) FILTER (WHERE NOT again), 0) > {ASIDE!r} * sum(usd) FROM k GROUP BY ALL
+        HAVING bool_or(long AND again)""").fetchall():
+        if rest:
+            part[old, new] = kinds
+        else:
+            again.add((old, new))
     # Line by line (#2957): most of the old report's lines stand in the new one, or all of the new one's in the old one.
     # A line the old report writes twice stands again when the new one writes it once (Price Capital, 2020 Q1), but not the
     # other way round. The same lines at other values are a correction.
@@ -615,6 +624,9 @@ def _repeated(con: duckdb.DuckDBPyConnection, files, rows, active: list[str]) ->
             if acc in out and not any((acc, k) in shared or (k, acc) in shared for k in kept):
                 out.discard(acc)
                 kept.append(acc)
+    given = {(old, kind) for (old, new), kinds in part.items() if not {old, new} & out for kind in kinds}
+    if given:
+        con.executemany("INSERT INTO _given VALUES (?, ?)", sorted(given))
     return out
 
 
@@ -1074,7 +1086,7 @@ def _figi(con: duckdb.DuckDBPyConnection) -> None:
 
 TEMPS = ("_closed", "_sets", "_sp_security", "_sp_hist", "_sp_tic", "_sp_tickers", "_sp_sp500", "_sp_sector", "_sp_issuer", "_tag_src", "_split", "_owners", "_figi", "_active", "_conf", "_long", "_px", "_ratio",
          "_pxfix", "_fac", "_px2", "_far", "_sure", "_rowfix", "_moved", "_held", "_succ",
-         "_cp", "_m_hist", "_m_cur", "_m_owner", "_m_dated", "_m_figi", "_filers", "_filed", "_twice", "_twice_line", "_twice_name",
+         "_cp", "_m_hist", "_m_cur", "_m_owner", "_m_dated", "_m_figi", "_filers", "_filed", "_twice", "_twice_line", "_twice_name", "_given",
          "_deadline", "_tot", "_pos", "_shape",
          "_family",
          "_pairs", "_flow", "_reportable", "_tag", *sec13f_extras.TEMPS)
@@ -1404,7 +1416,8 @@ class OwnershipServe:
                 JOIN _active a ON a.accession = h.accession
                 JOIN {sec13f.TABLE} f ON f.accession = h.accession
                 WHERE upper(h.sh_type) = 'SH' AND coalesce(trim(h.put_call), '') = '' AND h.cusip IS NOT NULL
-                  AND h.cik IS NOT NULL AND h.period IS NOT NULL""")
+                  AND h.cik IS NOT NULL AND h.period IS NOT NULL
+                  AND h.accession NOT IN (SELECT accession FROM _given WHERE kind = 'SH/')""")
             _pad_cusips(con)
         periods = _periods_of(con, "_long")
         # A filer has one say in a price, however many lines it writes (#3128: one filer's 170 of FLQM's 350 lines, in

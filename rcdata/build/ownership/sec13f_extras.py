@@ -67,6 +67,9 @@ MARKET_MAKERS = ("CITADEL ADVISORS", "CITADEL SECURITIES", "SUSQUEHANNA", "JANE 
 CONTRACT_BAND = (30.0, 300.0)            # dollars per share this many times the consensus price: written in contracts
 SHARES_PER_CONTRACT = 100
 
+# A 13F line's kind: shares (``SH/``), principal (``PRN/``) or an option on one (``SH/PUT``).
+LINE_KIND = "upper(coalesce(sh_type, '')) || '/' || upper(coalesce(trim(put_call), ''))"
+
 
 def market_maker_sql(col: str) -> str:
     """SQL: whether the filer name ``col`` names one of ``MARKET_MAKERS`` as whole words."""
@@ -90,11 +93,12 @@ def _lines(con: duckdb.DuckDBPyConnection, files, table: str, where: str) -> Non
         JOIN _active a ON a.accession = h.accession
         JOIN {sec13f.TABLE} f ON f.accession = h.accession
         LEFT JOIN sec13f_filer_period p ON p.cik = h.cik AND p.period = {common.quarter_end('h.period')}
-        WHERE h.cusip IS NOT NULL AND h.cik IS NOT NULL AND h.period IS NOT NULL AND ({where})""")
+        WHERE h.cusip IS NOT NULL AND h.cik IS NOT NULL AND h.period IS NOT NULL AND ({where})
+          AND (h.accession, {LINE_KIND}) NOT IN (SELECT (accession, kind) FROM _given)""")
 
 
 def build(con: duckdb.DuckDBPyConnection, pad, files=None) -> dict[str, int]:
-    """The seven tables, from ``_active``, ``_px``, ``_deadline``, ``_sp_security``, ``sec13f_filer_period``,
+    """The seven tables, from ``_active``, ``_given``, ``_px``, ``_deadline``, ``_sp_security``, ``sec13f_filer_period``,
     ``_moved`` and ``sec13f_cusip_map`` that ``ownership/serve`` has built; ``pad(con, table)`` gives an eight-digit CUSIP its lost
     leading zero as the long book does (#937). ``files``: the holdings partitions to read, every one by default.
     Their row counts."""

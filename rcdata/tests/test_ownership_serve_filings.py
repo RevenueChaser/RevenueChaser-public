@@ -467,6 +467,31 @@ def test_a_report_given_again_with_other_counts_counts_once(monkeypatch, http_mo
         (4 * 100.0 + 110 + 100 + 10, 400.0 * (4 * 100 + 110 + 100 + 10))]
 
 
+def test_shares_given_again_count_once_beside_the_options_of_the_first_report_3327(monkeypatch, http_mock):
+    """#3327, second box: filer 5's amendment gives its shares again with other counts and not its put, which is a third of
+    the report. Both reports counted whole, so its shares stood twice; now the shares are the amendment's, 110 of MSFT,
+    and the put stays. Filer 6's amendment has a tenth of each count: shares of another account, so both count."""
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    ox.make_spine()
+    e = ox.Edgar()
+    put = _h("ISSUER 594918104", "594918104", 60_000, 150, put_call="Put")
+
+    def again(i, tenths):
+        return _f(f"000200000{i}-26-000011", 2000000 + i, "2026-10-27",
+                  [_h(h["issuer"], h["cusip"], h["value"] * tenths / 10, h["shares"] * tenths / 10) for h in _book()],
+                  form="13F-HR/A", amendment_type="NEW HOLDINGS", amendment_no=1)
+    e.add_day("2026-10-27", [*(_f(f"000200000{i}-26-00000{i}", 2000000 + i, "2026-10-27",
+                                  [*_book(), *[put] * (i > 4)]) for i in range(1, 7)), again(5, 11), again(6, 1)])
+    e.install(http_mock)
+    _thirteen_f(as_of="2026-10-28")
+    _serve()
+    assert _served("SELECT shares, value FROM sec13f_ticker_period WHERE ticker = 'MSFT'") == [
+        (4 * 100.0 + 110 + 100 + 10, 400.0 * (4 * 100 + 110 + 100 + 10))]
+    assert _served("SELECT put_call, filers, shares, value FROM sec13f_option_exposure WHERE ticker = 'MSFT'") == [
+        ("PUT", 2, 300.0, 120_000.0)]
+
+
 def _calls(names: str, count: int = 10_000) -> dict:
     return {f"{name} CALL": count for name in names}
 
@@ -565,12 +590,26 @@ def _again(tmp_path, reports) -> tuple[set[str], duckdb.DuckDBPyConnection]:
     con.execute("CREATE TABLE h (accession TEXT, cusip TEXT, shares DOUBLE, sh_type TEXT, put_call TEXT, "
                 "value_usd DOUBLE)")
     con.executemany("INSERT INTO h VALUES (?, ?, ?, 'SH', ?, ?)", [
-        (str(i), name.split()[0].split("#")[0], line[0], "Call" if " " in name else None, line[1])
+        (str(i), name.split()[0].split("#")[0], line[0], name.split()[1].title() if " " in name else None, line[1])
         for i, report in enumerate(reports) for name, count in report.items()
         for line in [count if isinstance(count, tuple) else (count, count)]])
     con.execute(f"COPY h TO '{tmp_path / 'h.parquet'}' (FORMAT parquet)")
     rows = [(str(i), "1", date(2026, 9, 30)) for i in range(len(reports))]
     return serve._repeated(con, [tmp_path / "h.parquet"], rows, [r[0] for r in rows]), con
+
+
+def test_only_the_kinds_of_line_given_again_go_where_the_rest_of_the_report_stays_3327(tmp_path):
+    """#3327: beside calls that stand in no later report both reports stay and the first loses its shares; calls that are
+    given again go with them, principal does not. Nothing goes where the shares are no repeat, or the report is left out."""
+    calls, three = {"G CALL": 9_000}, {n: 30_000 for n in BOOK}
+    for reports, kept, given in [
+            ([{**BOOK, **calls}, MORE], [0, 1], [("0", "SH/")]),
+            ([{**BOOK, **calls, "H PUT": 9_000}, {**MORE, **calls}], [0, 1], [("0", "SH/"), ("0", "SH/CALL")]),
+            ([{**BOOK, **calls}, MORE, {n: 10_500 for n in BOOK}], [0, 2], [("0", "SH/")]),
+            ([{**BOOK, **calls}, three], [0, 1], []), ([BOOK, MORE], [1], []), ([BOOK], [0], [])]:
+        out, con = _again(tmp_path, reports)
+        assert [i for i in range(len(reports)) if str(i) not in out] == kept
+        assert con.execute("SELECT * FROM _given ORDER BY ALL").fetchall() == given
 
 
 def test_a_total_equal_to_the_dollar_is_the_same_report_beside_other_cusips_3327(tmp_path):
