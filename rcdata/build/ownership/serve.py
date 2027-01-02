@@ -39,7 +39,7 @@
   1/300, the old derive's band, which read closes instead) has its value
   read in thousands (``sec13f_filer_period.value_factor`` 1000), and one inside its inverse (300 to 3000) has it
   divided by 1,000 (0.001). A VALUE 10 or 100 times too high (``DOWN_STEPS``, #934) is divided where more than half of the
-  filer's lines lie at that step (#2959). The factor never changes a share count. The test runs on every filing, before the rule
+  filer's lines lie near their median (#2959). The factor never changes a share count. The test runs on every filing, before the rule
   change too
   (#780): a filer that wrote dollars while the rule still said thousands was read 1,000 times too high, and a few
   of them were enough to put the pre-2023 quarters' total value at $200-360T and AAPL's implied price at 6-41
@@ -305,8 +305,8 @@ SCALE_BAND = (1.0 / 3000.0, 1.0 / 300.0)
 SCALE_STEPS = (1000.0, 1_000_000.0)      # a filer off by one or two steps of 1,000 (#780: 2014 Q2, 2018 Q2 x1,000,000)
 # A filer 10 or 100 times too high (#934: ALPS 2015 Q3, Thornburg 2025 Q1 at exactly 10). Down only: a ratio under 1/3
 # can as well be share counts too high, which a larger VALUE would make worse (Castleview 2021 Q4). More than half of its
-# lines must lie within ``SAME`` of the step: one error moves them all by the same, and a filing with its dollars beside
-# the wrong names has its middle there by chance (#2959: GFS Advisors 2026 Q2).
+# lines must lie within ``SAME`` of their own median, whatever the step: one error moves them all by the same, and a filing
+# with its dollars beside the wrong names has its middle there by chance (#2959: GFS Advisors 2026 Q2).
 DOWN_STEPS = (10.0, 100.0)
 # A holding read at its consensus price may exceed its filing's cover total by a filer's thousands (too few names for
 # the median test) but not by more (#932).
@@ -686,7 +686,7 @@ def _periods_of(con: duckdb.DuckDBPyConnection, table: str) -> list:
 def _factor_sql() -> str:
     """A filer-quarter's ``value_factor`` from its median ratio to the consensus prices: one or two steps of 1,000 up
     or down when the ratio lies inside ``SCALE_BAND`` around that step and rests on ``MIN_NAMES`` names, else 1. A step
-    of ``DOWN_STEPS`` needs the lines to agree on it too (``at10``, ``at100``: the part of them near that step)."""
+    of ``DOWN_STEPS`` needs the lines to agree with each other too (``together``: the part of them near that median)."""
     lo, hi = SCALE_BAND
     arms = []
     for step in SCALE_STEPS:
@@ -696,7 +696,7 @@ def _factor_sql() -> str:
                     f"AND ratio < {step / (lo * 1000.0)!r} THEN {1.0 / step!r}")
     for step in DOWN_STEPS:
         arms.append(f"WHEN names >= {MIN_NAMES} AND ratio > {step / (hi * 1000.0)!r} "
-                    f"AND ratio < {step / (lo * 1000.0)!r} AND at{step:.0f} > {REPEATED!r} THEN {1.0 / step!r}")
+                    f"AND ratio < {step / (lo * 1000.0)!r} AND together > {REPEATED!r} THEN {1.0 / step!r}")
     return "CASE " + " ".join(arms) + " ELSE 1.0 END"
 
 
@@ -1459,14 +1459,16 @@ class OwnershipServe:
             GROUP BY ALL HAVING count(*) >= {CONSENSUS_FILERS}""",
                    [("cusip", "TEXT"), ("period", "DATE"), ("px", "DOUBLE")])
         _consensus_guard(con)
-        at = ", ".join(f"avg(CAST({_near('l.value_usd / l.shares / p.px', repr(step), SAME)} AS INTEGER))"
-                       for step in DOWN_STEPS)
+        own = "l.value_usd / l.shares / p.px"
+        lines = ("FROM _long l JOIN _px p ON p.cusip = l.cusip AND p.period = l.period WHERE l.period = ? AND l.shares > 0 "
+                 "AND l.value_usd > 0")
         _by_period(con, periods, "_ratio", f"""
-            SELECT l.cik, l.period, count(DISTINCT l.cusip), median(l.value_usd / l.shares / p.px), {at}
-            FROM _long l JOIN _px p ON p.cusip = l.cusip AND p.period = l.period
-            WHERE l.period = ? AND l.shares > 0 AND l.value_usd > 0 GROUP BY ALL""",
-                   [("cik", "TEXT"), ("period", "DATE"), ("names", "BIGINT"), ("ratio", "DOUBLE"),
-                    *((f"at{step:.0f}", "DOUBLE") for step in DOWN_STEPS)])
+            WITH r AS (SELECT l.cik, l.period, count(DISTINCT l.cusip) AS names, median({own}) AS ratio {lines} GROUP BY ALL),
+                 t AS (SELECT l.cik, avg(CAST({_near("l.off", "r.ratio", SAME)} AS INTEGER)) AS together
+                       FROM (SELECT l.cik, {own} AS off {lines}) l JOIN r ON r.cik = l.cik
+                       WHERE r.ratio > {min(DOWN_STEPS) / (SCALE_BAND[1] * 1000.0)!r} GROUP BY l.cik)
+            SELECT r.*, t.together FROM r LEFT JOIN t USING (cik)""",
+                   [("cik", "TEXT"), ("period", "DATE"), ("names", "BIGINT"), ("ratio", "DOUBLE"), ("together", "DOUBLE")])
         con.execute(f"""CREATE OR REPLACE TEMP TABLE _fac AS
             SELECT cik, period, names, ratio, {_factor_sql()} AS factor FROM _ratio""")
         # #2850: the prices once more, from the values after the filers' factors.

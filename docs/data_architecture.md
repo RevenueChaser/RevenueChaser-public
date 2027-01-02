@@ -2084,7 +2084,7 @@ NULL).
 `line_replaced` (a ticker that went from two 13F holders or fewer to 50 or more while an unnamed CUSIP with the same
 first word in its name lost nine in ten of about as many: a candidate for `LINE_MOVES`, only reported, #2997),
 `filings_unparsed`, `value_rescaled` (the 50 filer-quarters whose VALUE rescale, by 1,000 or 1,000,000, or down by 10
-or 100 (#934; only where more than half of the filer's lines lie at that step, #2959), moved the most dollars, keyed
+or 100 (#934; only where more than half of the filer's lines lie near their median, #2959), moved the most dollars, keyed
 `cik|period`, with the median ratio and the names it rests on),
 `value_row_replaced` (the 50 holdings, keyed `cik|period|cusip`, whose value lay 300 times or more from the 13F's own
 price, or 3 times where the filer's own quarters beside it have its share count or the value would be more shares than all
