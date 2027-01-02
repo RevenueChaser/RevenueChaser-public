@@ -100,6 +100,9 @@
     the same way, and by their median step the two prices are nearer each other than as they stand, and less than
     ``STEADY`` times apart. A price that only fell or rose is no split (SMCI, 2024 Q3).
 
+  - *More than all the others* (#2959: Power Alpha's CERY, 2026 Q3, 1.23m shares at $941m for $48m), where no such
+    quarter is held: a VALUE that at the price is more shares than all ``AGREE_HOLDERS`` holders or more whose lines agree
+    with it hold together is wrong, and the line is read at its price.
   - *Another line of the same issuer* (#2959: Franklin wrote 8 million shares of Bank of America's common stock under the
     CUSIP of its $1,200 preferred, 2025 Q3): VALUE over shares is, within 1 % (``SWAP_ROOM``), the price of the issuer's
     most widely held CUSIP (its first six characters), one of ``AGREE_HOLDERS`` holders or more. Both columns are right
@@ -1601,9 +1604,11 @@ class OwnershipServe:
                        WHERE l.period = ? AND l.shares > 0 AND l.value_usd > 0),
                  m AS (SELECT * FROM g WHERE off BETWEEN {1 / ROW_BAND!r} AND {ROW_BAND!r}
                                          AND off NOT BETWEEN {1 / AGREE_BAND!r} AND {AGREE_BAND!r}),
-                 sure AS (SELECT cusip FROM g WHERE cusip IN (SELECT cusip FROM m) GROUP BY cusip
-                          HAVING count(DISTINCT cik) FILTER (WHERE off BETWEEN {1 / AGREE_BAND!r} AND {AGREE_BAND!r})
-                                 >= greatest({CONSENSUS_FILERS}, floor(count(DISTINCT cik) / 2) + 1)),
+                 sure AS (SELECT cusip, count(DISTINCT cik) FILTER (WHERE off BETWEEN {1 / AGREE_BAND!r} AND {AGREE_BAND!r})
+                                     AS holders,
+                                 sum(shares) FILTER (WHERE off BETWEEN {1 / AGREE_BAND!r} AND {AGREE_BAND!r}) AS held
+                          FROM g WHERE cusip IN (SELECT cusip FROM m) GROUP BY cusip
+                          HAVING holders >= greatest({CONSENSUS_FILERS}, floor(count(DISTINCT cik) / 2) + 1)),
                  mine AS (SELECT cik, cusip, sum(shares) AS filed, sum(value) / any_value(px) AS priced FROM g
                           WHERE (cik, cusip) IN (SELECT (cik, cusip) FROM m) GROUP BY ALL),
                  -- a split between the two quarters: three of four holders moved their count the same way and the two
@@ -1671,8 +1676,10 @@ class OwnershipServe:
                               WHEN s.cik IS NULL AND m.off < 1 AND m.names >= {MIN_NAMES}
                                    AND {_near("m.ratio", "1.0", SAME)} AND {_near("b.cover", "b.value", SWAP_WIDE)}
                                    AND m.shares * m.px > greatest(b.cover, b.value) THEN 'near shares'
+                              WHEN s.cik IS NULL AND m.off > 1 AND sure.holders >= {AGREE_HOLDERS}
+                                   AND m.value / m.px > sure.held THEN 'near value'
                               END AS how
-                       FROM m SEMI JOIN sure USING (cusip) LEFT JOIN seen s ON s.cik = m.cik AND s.cusip = m.cusip
+                       FROM m JOIN sure USING (cusip) LEFT JOIN seen s ON s.cik = m.cik AND s.cusip = m.cusip
                        LEFT JOIN book b ON b.cik = m.cik LEFT JOIN main ON main.issuer = left(m.cusip, 6))
             SELECT rid, cik, CAST(? AS DATE), cusip, filer_name, value, factor, shares, how,
                    CASE how WHEN 'near shares' THEN value WHEN 'class' THEN 0 ELSE shares * px END,

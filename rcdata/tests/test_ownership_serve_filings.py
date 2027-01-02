@@ -763,6 +763,21 @@ def test_a_line_some_times_off_its_price_is_corrected_where_the_filer_shows_the_
     assert read.corrected_13f(["AAPL"]) == [] == read.corrected_13f(["MSFT"], start="2026-12-31")
 
 
+def test_a_value_of_more_shares_than_all_the_others_hold_is_wrong_2959(monkeypatch, http_mock):
+    """#2959, live Power Alpha's CERY 2026 Q3: 1.23m shares at 19 times the price, $941m, and no quarter before it to judge
+    by. At the price that were more shares than all the other holders have. 7 writes 100 MSFT at the value of 900, the
+    others hold 600 together: read at the price. 8's are the value of 500, which one holder can have, and 9 held 900 in
+    June, so its VALUE is right and its count is not."""
+    monkeypatch.setattr(serve, "AGREE_HOLDERS", 6)
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    held = dict.fromkeys(range(1, 7), (40_000, 100))
+    assert _msft_lines(http_mock, {**held, 9: (360_000, 900)},
+                       {**held, 7: (360_000, 100), 8: (200_000, 100), 9: (360_000, 100)}) == (
+        (700.0 + 100 + 900, 7 * 40_000.0 + 200_000 + 360_000),
+        {("value_row_replaced", "2000007"), ("share_row_replaced", "2000009")})
+
+
 def test_a_line_at_the_price_of_the_issuers_main_line_is_counted_there_2959(monkeypatch, http_mock):
     """#2959, live Franklin's BAC-PL 2025 Q3: 8 million shares of Bank of America's common stock under the CUSIP of its
     $1,200 preferred. HEI is at $200 and HEI-A at $1,000. Filer 5 writes 1,000 HEI under HEI-A's CUSIP beside its own 100
