@@ -1169,6 +1169,22 @@ def test_a_run_without_the_owners_word_asks_a_new_filing_and_never_a_changed_pro
     assert len(http_mock.requests) == 3
 
 
+def test_a_changed_prompt_holds_back_the_old_filing_and_not_the_next_one(http_mock):
+    """Audit of 27 Dec 2026: from the day a prompt changed until its re-read, no company's new annual report was read."""
+    http_mock.add("/chat/completions", chat('{"products": ["x"]}'))
+    filing("acc-2025", date(2025, 2, 1), "Microsoft makes software.")
+    run()
+    filing("acc-2025", date(2025, 2, 1), "Microsoft makes software.", prompt_version="t2")
+    check = run(reread=False)                               # the filing it was read from: waits for the word
+    assert len(http_mock.requests) == 1 and "changed 1" in check["note"]
+    filing("acc-2024", date(2024, 2, 1), "Microsoft made software.", prompt_version="t2")
+    check = run(reread=False)                               # an older one is no new report
+    assert len(http_mock.requests) == 1 and "changed 1" in check["note"]
+    filing("acc-2026", date(2026, 2, 1), "Microsoft makes software and games.", prompt_version="t2")
+    run(reread=False)                                       # next year's report, before any answer under the new prompt
+    assert len(http_mock.requests) == 2
+
+
 def test_a_run_without_the_word_stops_at_the_day_cap_and_goes_on_the_next_day(http_mock, monkeypatch):
     many = {str(1000 + i): f"company {i}" for i in range(6)}
     http_mock.add("/chat/completions", chat('{"products": ["x"]}'))

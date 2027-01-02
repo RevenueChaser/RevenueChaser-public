@@ -373,7 +373,9 @@ def stale_reason(job: asker.Job, rows: list[dict], begun: bool) -> str:
     ``begun`` whether the question has an ``ok`` answer under its current prompt version at all.
 
     - ``retry``: this text under this prompt was asked before and has no ``ok`` answer;
-    - ``new_filing``: a filing the company has no row for, when it was read under this prompt before;
+    - ``new_filing``: a filing the company has no row for, when it was read under this prompt before or its filing date
+      is later than every one it was read from: a changed prompt holds back the old filings, not next year's report (an
+      input with no filing date, a call without its release, still waits);
     - ``new_company``: a company with no row at all once the question's first pass has begun (its first report);
       asked by itself up to ``NEW_COMPANY_LIMIT`` a run (``_plan``);
     - ``first``: no row, and the question has no answer under this prompt yet (its first pass);
@@ -385,9 +387,11 @@ def stale_reason(job: asker.Job, rows: list[dict], begun: bool) -> str:
         return RETRY
     if not rows:
         return NEW_COMPANY if begun else FIRST
-    known = {r["accession"] for r in rows}
-    if job.input.accession not in known and any(r["prompt_version"] == q.prompt_version for r in rows):
-        return NEW_FILING
+    if job.input.accession not in {r["accession"] for r in rows}:
+        newest = max(str(r.get("filing_date") or "")[:10] for r in rows)
+        day = str(job.input.filing_date or "")[:10]
+        if any(r["prompt_version"] == q.prompt_version for r in rows) or (newest and day > newest):
+            return NEW_FILING
     return CHANGED
 
 
