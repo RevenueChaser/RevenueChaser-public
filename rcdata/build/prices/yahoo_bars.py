@@ -14,7 +14,7 @@ dividend-adjusted column), so :func:`nominal` rebuilds the prices as traded: eac
 ratios after it, the volume divided by it. The store's factors then come from the served actions, Yahoo's own
 splits and dividends on the days its bar is served (:data:`ACTIONS_SQL`). A 401 or 429 that outlasts
 ``yfinance/float``'s waits stops the run; what was read before it is kept, and the :data:`REFUSED` issue stands open
-until a daily run has read every name. A run that read none is ``failed``, which the storage fetch tries once more an
+until Yahoo has answered a daily run to its last name. A run that read none is ``failed``, which the storage fetch tries once more an
 hour later (``due._fetch_hour``); Yahoo's refusal passes within minutes. 7 to 31 Dec 2026 were refused, seconds after
 ``yfinance/float`` had met its limit, and read like good days (#3529, #3530).
 
@@ -308,16 +308,17 @@ class YahooBars:
                if not base.read_raw_json(p).get("error")]
         done = {p.name.removesuffix(".json.gz") for p in out}
         todo = [n for n in sorted(names, key=lambda n: n["ticker"]) if n["ticker"] not in done]
-        refused = None
+        refused, read = None, 0
         for i, n in enumerate(todo):
             ctx.check_cap("yfinance")
             entry = {"ticker": n["ticker"], "cik": n.get("cik"), "security_id": n["security_id"],
                      "as_of": as_of.isoformat(), "fetched_at": calendar._now().timestamp(), "run_id": ctx.run_id}
             try:
                 entry["rows"] = _lookup_waiting(ctx, n["ticker"], lambda t: _lookup(t))
+                read += 1
             except Exception as e:  # noqa: BLE001 - one name's failure is that name's file, a refusal stops the run
                 text = f"{type(e).__name__}: {e}"
-                ctx.count("yfinance", failures=1)
+                ctx.count("yfinance", failures=1, http_429=int(_refused(text)))
                 if _refused(text):
                     refused = (f"yfinance stopped at {n['ticker']}, {len(todo) - i} of {len(names)} names not read: "
                                f"{text[:120]}")
@@ -325,10 +326,10 @@ class YahooBars:
                     break
                 entry["rows"], entry["error"] = [], text[:200]
             out.append(base.write_raw_json(folder / f"{n['ticker']}.json.gz", entry))
-        if refused or not ctx.scope:                    # a run of a few names says nothing about the others
+        if refused or (read and not ctx.scope):  # a run of a few names, or one nobody answered, closes nothing
             found = [(REFUSED, None, f"since the run of {as_of}: {refused}")] if refused else []
             ops.sync_issues(NAME, [REFUSED], found, run_id=ctx.run_id)
-        if refused and not out:
+        if refused and not read:
             raise base.SourceError(f"Yahoo refused: {refused}")
         return out
 

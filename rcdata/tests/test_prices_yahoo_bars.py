@@ -183,6 +183,11 @@ def test_a_refused_day_is_an_open_issue_until_a_daily_run_reads_every_name(fake,
     assert len(issues) == 1 and "since the run of 2026-10-27" in issues[0] and "2 of 2 names not read" in issues[0]
     answers["FLG"] = _yahoo(5.0)
     assert len(run(names=["FLG"])[1]) == 1                       # a run of one name says nothing about the others
+    row, issues = run()                                          # FLG is held since; this run read nothing
+    assert row["result"] == "failed" and "1 of 2 names not read" in row["note"] and len(issues) == 1, row
+    monkeypatch.setattr(yahoo_bars, "_lookup", lambda t: (_ for _ in ()).throw(ConnectionError("no route")))
+    assert len(run()[1]) == 1                                    # nobody answered: that is no end of the refusal
+    monkeypatch.setattr(yahoo_bars, "_lookup", lookup)
     answers["NEWF"] = _yahoo(6.0)
     row, issues = run()
     assert row["result"] in ("changed", "unchanged") and issues == [], row
