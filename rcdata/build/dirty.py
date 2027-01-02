@@ -7,7 +7,8 @@ which rows to reload. That answer has two parts, and this module holds both:
   that is missing or built by another serving schema version (``serving.live_version``), or a dataset that says its
   source restated history (``full_rebuild_reason(ctx)``, e.g. a WRDS monthly refresh, SEC republishing a set).
 - :func:`of` — one dataset's dirty set, as a :class:`Dirty`. A dataset declares ``dirty(ctx)``; a dataset that
-  declares nothing is :data:`ALL`, which is why this PR changes no behaviour: every kind is still built whole.
+  declares nothing is :data:`ALL`, and one such dataset is enough to have its kind built whole (``spine``,
+  ``sec_reads``, ``delisted``); the other kinds build on a copy of the live file (:func:`plan`).
 
 A dirty set has two axes, because the tables have two shapes (the classification the incremental steps read):
 a **cumulative** table only ever gains rows for new source days, so what is dirty is a *range* of days; a
@@ -16,7 +17,8 @@ rebuilt. A third shape, a chosen list (``my_universe``), narrows to neither and 
 carries both axes and is "everything" when it carries neither, so a dataset that forgets to narrow gets the slow,
 correct answer rather than a silently partial table.
 
-The signal a dataset's ``dirty`` is meant to read is :func:`changed_partitions`: the Parquet files written after
+The signal a dataset's ``dirty`` reads is ``ctx.changed`` (:func:`changes`, below). Its first form is
+:func:`changed_partitions`, which only tests call now: the Parquet files written after
 the live file's build stamp (``serving_schema_version.built_at``). A dataset's own job is only to map a partition
 to the keys it touches — never to guess what changed inside one. The stamp is written when the build file opens
 (``serving._stamp``), before any dataset reads Parquet, so a partition written while a long build runs is newer
