@@ -42,7 +42,7 @@ describe('the panel: four parts, always (contract §7)', () => {
     expect(container.querySelector('.rc-panel-tick')).toBeTruthy();
     expect(container.querySelector('.rc-panel-title')?.textContent).toBe('Market indices · United States');
     expect(container.querySelector('[data-rc="badge"]')?.textContent).toBe('12');
-    const { container: big } = render(<Panel title="Names" count={3730} footer={FOOTER}><p>body</p></Panel>);
+    const { container: big } = render(<Panel title="Names" count={3730} description="One row per name." honestScope="Every name." footer={FOOTER}><p>body</p></Panel>);
     expect(big.querySelector('[data-rc="badge"]')?.textContent).toBe('3,730');
   });
 
