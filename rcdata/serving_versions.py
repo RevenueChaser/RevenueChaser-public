@@ -282,6 +282,8 @@ class PlannedShrink(NamedTuple):
 # drop of the same table is another pull request's entry.
 # Known limit: a count cannot tell the meant drop from a loss that falls inside the range before it. Such a loss goes live and
 # uses the entry up, so the meant drop is refused when the source is whole again and is let in by hand (``allow_shrink_tables``).
+# A build with ``allow_shrink`` closes early too, and the next drop is refused: a table it let fall by over 1 % uses up every
+# entry of that table, also a lower one, and sessions of an option table that only left the window count as such a fall.
 # ``scripts/shrinks_gate.py`` asks for the entry. Take it out again with the next pull request here once it has landed.
 # It opens the swap's guard only: ``etf_holdings_nport_history`` (``build/ownership/nport.py``) and ``price_bar_daily``
 # (``build/prices/serving.py``) have a guard of their own before it, which still asks.

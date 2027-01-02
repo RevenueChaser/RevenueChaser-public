@@ -656,7 +656,9 @@ def test_3510_a_live_file_without_a_readable_version_opens_no_entry(monkeypatch)
 def _faults(entries) -> list[str]:
     """What keeps an entry from being met, or makes it let through more than one drop."""
     from revenuechaser.rcdata.build import DATASETS
+    from revenuechaser.rcdata.build.ownership import serve
     served = {(ds.kind, table) for ds in DATASETS.values() for table in ds.tables}
+    served.add(("ownership", serve.FAMILY_TABLE))               # in the file, and no dataset names it
     found = []
     for kind, table, version, low, high, pr in entries:
         if (kind, table) not in served:
@@ -676,6 +678,7 @@ def test_3510_each_entry_in_code_can_be_met_and_is_narrow():
 
 @pytest.mark.parametrize("changed, says", [
     ({}, None),
+    ({"table": "sec13f_family_map"}, None),
     ({"kind": "market"}, "market has no table fund_debt_holding"),
     ({"version": 999}, "no build reaches"),
     ({"low": 40_000}, "wider than 5 %"),

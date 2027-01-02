@@ -39,8 +39,9 @@ else:                   # run as a script: this folder is on the path
 
 VERSIONS = Path(__file__).resolve().parents[1] / "rcdata" / "serving_versions.py"
 MAX_SHRINK = 0.01       # ``rcdata/serving.py``'s, which cannot be imported here
-# One drop a line and nothing behind it: a second table there would go unread.
-DROP = re.compile(r"(\w+)\s+(\d[\d,]*)\s*(?:->|→)\s*(\d[\d,]*)(?:\s+rows)?\s*\.?")
+# One drop a line and nothing behind it but its percentage: a second table there would go unread.
+DROP = re.compile(r"(\w+):?\s+(\d[\d,]*)(?:\s+rows)?\s*(?:->|→)\s*(\d[\d,]*)(?:\s+rows)?(?:\s*\([-−–]?[\d.,]+\s?%\))?\s*\.?")
+TO_A_COUNT = re.compile(r"(?:->|→)\s*~?\d")
 
 
 def builds(path: str) -> bool:
@@ -57,12 +58,12 @@ def problem(value: str, code: dict, pr: int) -> str | None:
     """What is wrong with one ``Shrinks:`` value of pull request ``pr``; None when it holds."""
     value = re.sub(r"[`*]", "", value).strip()
     if value[:4].lower() == "none":
-        if "->" in value or "→" in value:
-            return "a drop stands behind 'none'; give it a line of its own"
+        if TO_A_COUNT.search(value):
+            return "an arrow to a count stands behind 'none'; a drop has a line of its own"
         return None if pr_body.reason("n/a" + value[4:]) else "'none' does not say how it was counted"
     drop = DROP.fullmatch(value)
     if not drop:
-        return "the 'Shrinks:' line is not in the form asked for"
+        return "the 'Shrinks:' line is not in the form asked for, one table and nothing behind its counts"
     table, before, after = drop[1], *(int(n.replace(",", "")) for n in drop.groups()[1:])
     if after >= before:
         return f"{table} does not get smaller from {before} to {after}"
