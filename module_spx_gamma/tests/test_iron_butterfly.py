@@ -203,17 +203,17 @@ def test_a_pin_off_the_chain_centres_on_the_strike_nearest_the_pin():
 
 
 def test_a_pin_with_a_call_alone_stays_the_centre_and_has_no_price():
-    """#3523: the centre went to the nearest strike with both sides, 100 points off, and turned the signal to PIN."""
-    chain = normalize_option_chain(_chain_dict([(7700.0, 6.0), (7800.0, 20.0), (7850.0, 9.0), (7900.0, 5.0), (7950.0, 2.0)]))
+    """#3523: the centre went to the nearest strike with both sides, 20 points off, and turned the signal to PIN."""
+    chain = normalize_option_chain(_chain_dict([(7760.0, 6.0), (7800.0, 20.0), (7820.0, 11.0), (7860.0, 2.0)]))
     p = ib.build_iron_butterfly({
         "current_level": 7800.0,
         "expected_move": {"points": 36.87, "iv_used": 0.076},
-        "prediction": {"active_pin": 7900.0, "downside_floor": 7650.0},
+        "prediction": {"active_pin": 7820.0, "downside_floor": 7650.0},
         "option_chain": [r for r in chain if r["type"] == "C" or r["strike"] <= 7800.0],
     })
-    assert p["center_strike"] == 7900.0 and p["signal"]["signal"] == "BEARISH_BREAKOUT"
+    assert p["center_strike"] == 7820.0 and p["signal"]["signal"] == "BEARISH_BREAKOUT"
     sold = {leg["type"]: (leg["strike"], leg["mid"]) for leg in p["legs"] if leg["action"] == "SELL"}
-    assert sold == {"PUT": (7900.0, None), "CALL": (7900.0, 5.0)}
+    assert sold == {"PUT": (7820.0, None), "CALL": (7820.0, 11.0)}
     assert p["net_credit"] is None and p["max_risk"] is None and p["lower_breakeven"] is None
     pairs = {row["k"]: row["v"] for row in v2_split._butterfly(p, "Bearish breakout", False, True)["blocks"][0]["rows"]}
     assert pairs["Net Credit"] == pairs["Return on Risk"] == "N/A"
