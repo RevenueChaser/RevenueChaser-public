@@ -16,6 +16,7 @@ export {
   DeltaChip,
   Notice,
   Banner,
+  RawError,
   SkeletonRows,
   NextStepCard,
   Dialog,

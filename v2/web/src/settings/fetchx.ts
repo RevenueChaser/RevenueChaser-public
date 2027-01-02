@@ -270,7 +270,7 @@ export function rangeBody(u: Universe, c: Calendar, a: Applied, groups: Record<s
 
 // ── A press and its request (v1 `queue` / `follow`) ──────────────────────────────────────────────────────────────
 
-export type PressState = { tone: 'q' | 'r' | 'd' | 'p' | 'f'; text: string } | null;
+export type PressState = { tone: 'q' | 'r' | 'd' | 'p' | 'f'; text: string; raw?: string } | null;
 
 export async function sendRequest(dataset: string, body: unknown, get: typeof fetch = fetch): Promise<{ id: string } | { error: string }> {
   try {
@@ -304,5 +304,5 @@ export function queueState(q: { active?: { id: unknown; status: string; note?: s
   if (row.status === 'running') return { state: { tone: 'r', text: 'running' }, again: true };
   if (row.status === 'done') return { state: { tone: 'd', text: `done · ${row.note || 'see the queue in the board above'}` }, again: false };
   if (row.status === 'skipped') return { state: { tone: 'p', text: `skipped · ${row.note || 'see the queue in the board above'}` }, again: false };
-  return { state: { tone: 'f', text: `${row.status} · ${row.note || 'see the open problems of its file'}` }, again: false };
+  return { state: row.note ? { tone: 'f', text: row.status, raw: row.note } : { tone: 'f', text: `${row.status} · see the open problems of its file` }, again: false };
 }

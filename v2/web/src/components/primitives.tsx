@@ -58,18 +58,31 @@ export function Notice({ children, tone = 'neutral', detail }: NoticeProps) {
   );
 }
 
+/** A plain sentence that opens the error's own words on a press (#3452): a class name and its message are for the one who mends it. */
+export function RawError({ words, children }: { words: string; children: string }) {
+  return (
+    <details className="rc-raw" data-rc="raw-error">
+      <summary>{words}</summary>
+      <code>{children}</code>
+    </details>
+  );
+}
+
 export type BannerProps = {
   children: ReactNode;
+  /** The failure's own words, behind a press. */
+  error?: string | null;
   tone?: Tone;
   /** What the screen is waiting for, which a sample-data banner must say (contract §8). */
   waitingFor?: string;
 };
 
 /** `banner`: sample data, stale data, partial data — it admits it rather than looking live (contract §8, §12). */
-export function Banner({ children, tone = 'amber', waitingFor }: BannerProps) {
+export function Banner({ children, error, tone = 'amber', waitingFor }: BannerProps) {
   return (
     <div className="rc-banner" data-tone={tone} data-rc="banner" role="status">
       <span className="rc-banner-text">{children}</span>
+      {error != null && <RawError words="Error text">{error}</RawError>}
       {waitingFor !== undefined && <span className="rc-banner-wait">Waiting for {waitingFor}.</span>}
     </div>
   );

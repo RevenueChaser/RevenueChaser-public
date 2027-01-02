@@ -257,6 +257,7 @@ import com.revenuechaser.v2.ui.settings.samplePath
 import com.revenuechaser.v2.ui.settings.stockFilterPath
 import com.revenuechaser.v2.ui.settings.switchRefusal
 import com.revenuechaser.v2.ui.age
+import com.revenuechaser.v2.ui.asofDated
 import com.revenuechaser.v2.ui.asofText
 import com.revenuechaser.v2.ui.liveListId
 import com.revenuechaser.v2.ui.parseDetail
@@ -1733,9 +1734,9 @@ fun App(vm: RcViewModel) {
             3 -> when (moreKey) {
                 "module_settings" -> settingsSection
                 "module_value_chain" -> if (vcRefresh == RefreshState.Running) "Refreshing…"
-                    else vcData?.asOf?.let { "as of ${asofText(it, now)}" }
+                    else vcData?.asOf?.let { "as of ${asofDated(it, now)}" }
                 CO_BOARD -> if (coRefresh == RefreshState.Running) "Refreshing…" else coRun?.asof?.let { "as of ${asofText(it, now)}" }
-                REL_BOARD -> if (relRefresh == RefreshState.Running) "Refreshing…" else relRun?.asof?.let { "as of ${asofText(it, now)}" }
+                REL_BOARD -> if (relRefresh == RefreshState.Running) "Refreshing…" else relRun?.asof?.let { "as of ${asofDated(it, now)}" }
                 F13_BOARD -> if (f13Refresh == RefreshState.Running) "Refreshing…" else f13Run?.asof?.let { "as of ${asofText(it, now)}" }
                 ALERTS_SCREEN -> if (alertsView.reading) "Refreshing…" else "armed"
                 PF_BOARD -> if (pfBusy) "Refreshing…" else pfAnswer?.report?.let { "report of ${pfWeekday(it.day, now)}" }

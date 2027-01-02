@@ -235,7 +235,7 @@ fun NewsScreen(
             Column {
                 viewsNote?.let { RcBanner(it, c.amber, c.amberSoft) }
                 if (d != null) snapshot?.problem?.let { RcBanner(reason?.let { why -> "The board below was read before; it could not be read now ($why)." } ?: it.sentence, c.amber, c.amberSoft) }
-                d?.missed?.forEach { RcBanner(it, c.amber, c.amberSoft) }
+                d?.missed?.forEach { (said, error) -> RcBanner(said, c.amber, c.amberSoft, error) }
                 stopped?.let { RcBanner("New headlines do not come in now ($it). The page keeps asking.", c.amber, c.amberSoft) }
             }
         }

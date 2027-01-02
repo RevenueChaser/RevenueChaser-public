@@ -9,6 +9,7 @@ import com.revenuechaser.v2.ui.MACRO_WIDGETS
 import com.revenuechaser.v2.ui.NO_CARDS
 import com.revenuechaser.v2.ui.RISK_WIDGET
 import com.revenuechaser.v2.ui.SERIES_WIDGET
+import com.revenuechaser.v2.ui.asofDated
 import com.revenuechaser.v2.ui.asofOf
 import com.revenuechaser.v2.ui.widgetsNow
 import kotlinx.serialization.json.Json
@@ -147,6 +148,14 @@ class WidgetsTest {
          "inputs":[$inputs]}
         """.trimIndent(),
     )
+
+    @Test fun aRunOfAnotherDaySaysItsDayInAmsterdam() {
+        val now = Instant.parse("2026-12-22T23:00:00Z").toEpochMilli()
+        assertEquals("20 Dec 22:20", asofDated("2026-12-20T21:20:05Z", now))
+        assertEquals("the day turns in Amsterdam", "21 Dec 00:10", asofDated("2026-12-20T23:10:00+00:00", now))
+        assertEquals("10 Dec", asofDated("2026-12-10", now))
+        assertEquals("unknown", asofDated(null, now))
+    }
 
     private fun input(id: String, value: Double) = """{"input":"$id","what":"reading of $id","value":$value,"as_of":"2026-12-10","stale":false}"""
 

@@ -525,6 +525,14 @@
         "rows": "+5,600 / −2",
         "calls": "12",
         "note": "one session"
+       },
+       {
+         "when": "2026-10-28",
+         "result": "failed",
+         "as_of": null,
+         "rows": "—",
+         "calls": "3",
+         "note": "swap failed: SwapRefused: price_bar_daily has 9.5% fewer rows than the live file"
        }
       ]
      }
