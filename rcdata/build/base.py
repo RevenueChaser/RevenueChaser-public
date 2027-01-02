@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
-import email.utils
 import gzip
 import json
 import logging
@@ -32,14 +31,14 @@ import time
 import uuid
 from collections import deque
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable, Iterable, Protocol
 
 import duckdb
 import httpx
 
-from ...core import calendar, config, job_lock, rawstore
+from ...core import calendar, config, job_lock, rawstore, retry_after
 from ...core.identity.cik import norm_cik  # noqa: F401 - the builders' name for it is ``base.norm_cik``
 from .. import caps, ops, serving
 from . import measure
@@ -751,22 +750,9 @@ def _log_http(ctx: RunContext, provider: str, method: str, url: str, result: str
 def server_wait(r: httpx.Response) -> float | None:
     """Seconds a 429 asks the client to wait, capped at ``HTTP_RETRY_AFTER_CAP_S``; None when it names none usable.
 
-    ``Retry-After`` first, in seconds or as an HTTP date (RFC 9110), then ``ratelimit-reset`` in seconds. A value that
-    is not a finite, non-negative number of seconds, or a date already past, is no wait (#2041)."""
-    raw = str(r.headers.get("Retry-After") or "").strip()
-    secs: float | None = None
-    if raw:
-        try:
-            secs = float(raw)
-        except ValueError:
-            try:
-                when = email.utils.parsedate_to_datetime(raw)
-            except (TypeError, ValueError):
-                when = None
-            if when is not None:
-                if when.tzinfo is None:
-                    when = when.replace(tzinfo=timezone.utc)
-                secs = (when - datetime.now(timezone.utc)).total_seconds()
+    ``Retry-After`` first (``core.retry_after.seconds``), then ``ratelimit-reset`` in seconds. A value that
+    is not a finite number of seconds above 0, or a date already past, is no wait (#2041)."""
+    secs = retry_after.seconds(r)
     if secs is None:
         reset = str(r.headers.get("ratelimit-reset") or "").strip()
         try:

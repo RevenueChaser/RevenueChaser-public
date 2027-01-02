@@ -25,7 +25,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import math
 import os
 import random
 import re
@@ -35,7 +34,7 @@ from typing import Callable
 
 import httpx
 
-from .. import llm_prices, llm_spend, offpeak, rawstore
+from .. import llm_prices, llm_spend, offpeak, rawstore, retry_after
 from ..credentials import key_for, redact
 
 logger = logging.getLogger(__name__)
@@ -215,20 +214,15 @@ def _cache_put(key: str, content: str, meta: dict) -> None:
 def _retry_delay(resp, attempt: int) -> float:
     """Seconds to wait before retry number ``attempt`` (1-based), never above ``_MAX_DELAY``.
 
-    A usable ``Retry-After`` (a finite, non-negative number of seconds) gets up
-    to 25% jitter on top and is then capped. Anything else (no header, an HTTP
-    date, ``nan``, a negative number) falls back to full-jitter backoff,
+    A usable ``Retry-After`` (``core.retry_after.seconds``, not below 0) gets up
+    to 25% jitter on top and is then capped. Anything else (no header, a date
+    already past, ``nan``, a negative number) falls back to full-jitter backoff,
     ``uniform(0, _RETRY_BASE * 2**(attempt-1))``. The cap comes last, so the
     jitter cannot push a wait past it.
     """
-    raw = (resp.headers.get("Retry-After") or "").strip() if resp is not None else ""
-    if raw:
-        try:
-            wait = float(raw)
-        except ValueError:
-            wait = math.nan
-        if math.isfinite(wait) and wait >= 0:
-            return min(_MAX_DELAY, wait * (1 + _RETRY_AFTER_JITTER * _random()))
+    wait = retry_after.seconds(resp)
+    if wait is not None and wait >= 0:
+        return min(_MAX_DELAY, wait * (1 + _RETRY_AFTER_JITTER * _random()))
     return min(_MAX_DELAY, _random() * _RETRY_BASE * 2.0 ** min(max(attempt - 1, 0), 16))
 
 

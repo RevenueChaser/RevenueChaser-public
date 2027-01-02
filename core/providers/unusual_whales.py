@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta
 from typing import Callable, Optional, Any
 from urllib.parse import quote
 import httpx
-from .. import credentials
+from .. import credentials, retry_after
 # Imported for its side effect: core/config.py loads .env, and the key is read from the
 # environment per client (credentials.key_for), so .env must be loaded before the first one.
 from .. import config as _config  # noqa: F401
@@ -137,12 +137,10 @@ def _body(data):
 
 
 def _retry_after(resp) -> Optional[float]:
-    """Seconds from a numeric ``Retry-After`` header, capped; None otherwise."""
-    raw = (getattr(resp, "headers", None) or {}).get("Retry-After")
-    try:
-        return min(max(float(raw), 0.0), RETRY_AFTER_CAP_S)
-    except (TypeError, ValueError):
-        return None  # absent, or an HTTP-date: use the normal backoff
+    """Seconds ``Retry-After`` asks for (``core.retry_after.seconds``), capped; None without one or below 0: the normal
+    backoff."""
+    wait = retry_after.seconds(resp)
+    return min(wait, RETRY_AFTER_CAP_S) if wait is not None and wait >= 0 else None
 
 
 class UWClient:

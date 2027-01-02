@@ -23,6 +23,7 @@ from datetime import date, datetime
 
 import httpx
 
+from .. import retry_after
 from . import spend
 from .result import ProviderResult
 from ..biotech.sponsor import _STATE_SUFFIX_RE, normalise_sponsor
@@ -64,14 +65,9 @@ def _is_retryable_status(status: int) -> bool:
 
 
 def _retry_delay(resp: httpx.Response, attempt: int) -> float:
-    """Honor ``Retry-After`` on a 429, else exponential backoff."""
-    if resp is not None and resp.status_code == 429:
-        raw = (resp.headers.get("Retry-After") or "").strip()
-        if raw:
-            try:
-                return min(max(0, int(raw)), _RETRY_AFTER_MAX)
-            except ValueError:
-                pass
+    """Honor ``Retry-After`` on a 429 (below 0 is at once: ``_throttle`` still spaces it), else exponential backoff."""
+    if resp is not None and resp.status_code == 429 and (wait := retry_after.seconds(resp)) is not None:
+        return min(max(0, wait), _RETRY_AFTER_MAX)
     return _RETRY_BASE ** attempt
 
 
