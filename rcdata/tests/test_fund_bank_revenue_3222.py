@@ -207,3 +207,5 @@ def test_a_total_that_still_holds_the_interest_paid_is_not_the_revenue_in_one_ye
     years = {year: {**lines, TOTAL: 500} for year in (2021, 2022, 2023)}
     assert _years(_bank({**years, 2024: {**lines, TOTAL: 600}}))[2024] == 500
     assert _years(_bank({**years, 2024: {**lines, TOTAL: 650}}))[2024] == 650       # other income beside the two lines
+    # It pays hardly any interest: a total 3 % above the two lines is no sign of it.
+    assert _years(_bank({**years, 2024: {**lines, EARNED: 305, PAID: 5, TOTAL: 515}}))[2024] == 515

@@ -74,8 +74,9 @@ def with_revenue(facts: dict, tags: list[str], sic: str | None = None) -> dict:
         return abs(f["val"] - whole[k]) <= max(near, CONVERTED) * abs(whole[k])
 
     def gross(k: tuple, f: dict) -> bool:
-        """The total still holds the interest the bank pays (#3376)."""
-        return k in paid and abs(f["val"] - whole[k] - paid[k]["val"]) <= NEAR * abs(f["val"])
+        """The total still holds the interest the bank pays (#3376), where that is more than ``NEAR`` itself: else every
+        total that is near the sum would be one."""
+        return k in paid and paid[k]["val"] > NEAR * abs(f["val"]) and abs(f["val"] - whole[k] - paid[k]["val"]) <= NEAR * abs(f["val"])
     found: dict[tuple, dict] = {}
     totals = [(_flows(gaap, t), NEAR) for t in tags] + [(_flows(gaap, NET_TOTAL), 0)]
     for total, near in totals:
