@@ -84,6 +84,7 @@ def test_the_daily_price_file_names_a_renamed_ticker_before_the_weekly_name_file
     assert _sec("KEPT")["gvkey"] == "050043" and _sec("OTHR")["gvkey"] is None
     assert _sec("HLTN")["gvkey"] == "050045" and _sec("HLTO")["gvkey"] is None
     assert _sec("CNTR")["gvkey"] == "050046" and _sec("CNTRD")["gvkey"] is None
+    assert _sec("CNTR")["tier"] == "C"      # the SEC file lists CNTRD too, over the counter (outside read of PR 3331)
     assert (_sec("FELN")["gvkey"], _sec("FELN")["tier"]) == ("050047", "C")
     assert (_sec("NOCN")["gvkey"], _sec("NOCN")["tier"]) == ("050049", "C")     # no code that day: the name file's
 
@@ -113,21 +114,25 @@ def test_a_stock_the_daily_file_has_over_the_counter_is_tier_c_under_its_own_tic
 
 
 def test_a_linked_stock_the_daily_file_has_over_the_counter_under_an_unlisted_ticker_is_tier_c(built, monkeypatch):
-    """#3320 (BRAG trades as BRGGF): the SEC file and the name file still have it on Nasdaq under its old ticker. Not
-    LONG, whose last day over the counter is weeks before the file's newest, nor MOVD, on an exchange under its new one."""
+    """#3320 (BRAG trades as BRGGF): the SEC file and the name file still have it on Nasdaq under its old ticker. So
+    has LONG, whose last day over the counter is weeks before the file's newest and has no trade (outside read of PR
+    3331). Not MOVD, on an exchange under its new ticker, nor UPLI, whose over-the-counter ticker ended that day."""
     _with(monkeypatch,
           [[4000071, "BRAGGING CORP", "BRGO", "Nasdaq"], [4000072, "LONGAGO CORP", "LONG", "Nasdaq"],
-           [4000073, "MOVED CORP", "MOVD", "Nasdaq"]],
+           [4000073, "MOVED CORP", "MOVD", "Nasdaq"], [4000074, "UPLISTING CORP", "UPLI", "Nasdaq"]],
           [_co("050071", "BRAGGING", "0004000071"), _co("050072", "LONGAGO", "0004000072"),
-           _co("050073", "MOVED", "0004000073")],
+           _co("050073", "MOVED", "0004000073"), _co("050074", "UPLISTING", "0004000074")],
           [_security("050071", "BRGO", "75500X231"), _security("050072", "LONG", "75500X232"),
-           _security("050073", "MOVD", "75500X233")])
+           _security("050073", "MOVD", "75500X233"), _security("050074", "UPLI", "75500X234")])
+    monkeypatch.setattr(fx, "IDHIST", fx.IDHIST + [
+        _tic("050074", "UPLIF", "2020-01-01", "2026-11-19"), _tic("050074", "UPLI", "2026-11-20", None)])
     put_secd(series("050071", "01", "BRGGF", 3, 1e6, last=date(2026, 11, 20), exchg=19)
-             + series("050072", "01", "LONGF", 3, 1e6, last=date(2026, 11, 1), exchg=19)
+             + [{**r, "cshtrd": None} for r in series("050072", "01", "LONGF", 3, 1e6, last=date(2026, 11, 1), exchg=19)]
+             + series("050074", "01", "UPLIF", 3, 1e6, last=date(2026, 11, 19), exchg=19)
              + series("050073", "01", "MOVN", 3, 1e6, last=date(2026, 11, 20), exchg=14))
     _wrds_snapshot(ARMED_DAY)
-    assert [(_sec(t)["gvkey"], _sec(t)["tier"]) for t in ("BRGO", "LONG", "MOVD")] == [
-        ("050071", "C"), ("050072", "A"), ("050073", "A")]
+    assert [(_sec(t)["gvkey"], _sec(t)["tier"]) for t in ("BRGO", "LONG", "MOVD", "UPLI")] == [
+        ("050071", "C"), ("050072", "C"), ("050073", "A"), ("050074", "A")]
 
 
 def test_a_stock_that_fell_over_the_counter_under_a_new_ticker_keeps_its_link_as_tier_c(built, monkeypatch):
