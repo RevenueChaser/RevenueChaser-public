@@ -1247,6 +1247,28 @@ def test_a_part_due_that_is_the_debt_itself_again_is_not_added():
 
 
 
+def test_a_first_line_of_0_or_a_whole_line_does_not_hold_back_the_proven_debts():
+    # Stem, June 2023: the notes payable are 0 beside a loan and convertible notes.
+    stem = {"Assets": 1_503_490, "Liabilities": 984_146, "LiabilitiesCurrent": 307_493, "OtherLiabilitiesNoncurrent": 95_252,
+            "LongTermNotesPayable": 0, "ConvertibleDebtNoncurrent": 522_506, "LongTermLoansPayable": 58_895, "LoansPayableCurrent": 18_158}
+    assert _lumentum(stem) == 599_559
+    # Veritone, September 2025: its whole line is the term loan alone.
+    assert _lumentum({"Assets": 200_221, "Liabilities": 184_203, "LiabilitiesCurrent": 64_656, "OtherLiabilitiesNoncurrent": 11_080,
+                      "LongTermDebt": 35_364, "ConvertibleDebtNoncurrent": 90_575, "LongTermLoansPayable": 17_892,
+                      "LoansPayableCurrent": 7_750}) == 116_217
+    # OPKO, 2024: the long-term line is none of the two that close the sheet, and the whole debt stands under the part due.
+    assert _lumentum({"Assets": 2_200_000, "LiabilitiesNoncurrent": 452_020, "OtherLiabilitiesNoncurrent": 32_838,
+                      "LongTermDebtNoncurrent": 3_002, "LongTermDebtCurrent": 437_203, "ConvertibleLongTermNotesPayable": 173_606,
+                      "SeniorLongTermNotes": 245_576}) == 440_205
+    # Creative Realities, 2020: its first report has all that is due later under the tag of the part due.
+    creative = {"Assets": 20_618, "Liabilities": 16_283, "LiabilitiesCurrent": 7_333, "LongTermLoansPayable": 4_436,
+                "ConvertibleLongTermNotesPayable": 2_270, "LoansPayableCurrent": 1_637, "OtherLiabilitiesNoncurrent": 2_244, "LongTermDebt": 8_258}
+    tags = {tag: [fx.thousands(val, "2025-12-31", "K26", "2027-02-28", "10-K", "FY")] for tag, val in creative.items()}
+    tags["LongTermDebtCurrent"] = [fx.thousands(6_706, "2025-12-31", "K25", "2026-02-28", "10-K", "FY")]
+    assert fx.total_debt(tags, "annual", "2025-12-31") == 8_343
+
+
+
 # ── #3479, #3491, #3324, #3376: a figure beside the sheet ─────────────────────────────────────────────────────
 
 _k = fx.thousands

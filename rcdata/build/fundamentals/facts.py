@@ -2028,13 +2028,14 @@ def _all_kinds(terms: list[dict], kinds: list[dict], out: dict[str, dict], index
     """``kinds`` (``_kinds_apart``) with their parts due within the year, where that is more than ``terms``; else nothing.
 
     Lumentum, 28 Sep 2019: a secured loan of 483.1 m was served, beside convertible notes of 356.5 m and 6.2 m of the loan
-    due within the year. A line of the first pass must be one of them. ``DebtCurrent`` or ``LongTermDebtCurrent`` answers for
-    every kind, as in ``_lines_on_one_sheet``; without them each kind has a tag of its own. A part due that is the line itself
-    again is none: a credit line under both tags (Coffee Holding 2021: 3.8 m), or an amount that another report moved to the
-    other tag (Idaho Strategic 2020; the sum of the lines, Creative Realities 2020). Two kinds may have one amount (Culp,
-    CleanSpark)."""
+    due within the year. A noncurrent line of the first pass must be one of them: OPKO's 3.0 m of 2024 is not, and its tag
+    for the part due holds the whole 437.2 m. A 0 is no such line (Stem, June 2023: 0 beside 581 m), and a whole line can be
+    less than all of them (Veritone, September 2025). ``DebtCurrent`` or ``LongTermDebtCurrent`` answers for every kind, as in
+    ``_lines_on_one_sheet``; without them each kind has a tag of its own. A part due that is the line itself again is none: a
+    credit line under both tags (Coffee Holding 2021: 3.8 m), or an amount that another report moved to the other tag (Idaho
+    Strategic 2020; the sum of the lines, Creative Realities 2020). Two kinds may have one amount (Culp, CleanSpark)."""
     fields = {r["field"] for r in terms}
-    if len(kinds) < 2 or fields & set(DEBT_LINES[:4]) and terms[0]["value"] not in {r["value"] for r in kinds}:
+    if len(kinds) < 2 or fields & set(LONG_TERM_DEBT) and terms[0]["value"] and not any(_closes(terms[0]["value"], r["value"]) for r in kinds):
         return []
     day = _day(end)
 
