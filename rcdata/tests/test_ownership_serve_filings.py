@@ -763,6 +763,46 @@ def test_a_line_some_times_off_its_price_is_corrected_where_the_filer_shows_the_
     assert read.corrected_13f(["AAPL"]) == [] == read.corrected_13f(["MSFT"], start="2026-12-31")
 
 
+def test_a_line_at_the_price_of_the_issuers_main_line_is_counted_there_2959(monkeypatch, http_mock):
+    """#2959, live Franklin's BAC-PL 2025 Q3: 8 million shares of Bank of America's common stock under the CUSIP of its
+    $1,200 preferred. HEI is at $200 and HEI-A at $1,000. Filer 5 writes 1,000 HEI under HEI-A's CUSIP beside its own 100
+    of each, filer 6 as its only line of the two: both go to HEI. Filer 7's line is 5 % off HEI's price: it stays. So
+    does filer 8's in HEI's CUSIP at the price of HEI-A, which fewer hold."""
+    monkeypatch.setattr(serve, "AGREE_HOLDERS", 4)
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    hei, heia = "422806109", "422806208"
+    monkeypatch.setitem(ox.SPINE_CUSIPS, "HEI", hei)
+    monkeypatch.setitem(ox.SPINE_CUSIPS, "HEI-A", heia)
+    ox.make_spine((*ox.SPINE_TICKERS, "HEI", "HEI-A"))
+    e = ox.Edgar()
+    both = [_h("HEICO CORP", hei, 20_000, 100), _h("HEICO CORP CL A", heia, 100_000, 100)]
+    odd = {5: [*both, _h("HEICO CORP CL A", heia, 200_000, 1_000)], 6: [_h("HEICO CORP CL A", heia, 200_000, 1_000)],
+           7: [both[0], _h("HEICO CORP CL A", heia, 21_000, 100)], 8: [_h("HEICO CORP", hei, 100_000, 100)],
+           9: both[:1]}
+    e.add_day("2026-10-27", [_f(f"000200000{i}-26-00000{i}", 2000000 + i, "2026-10-27", [*_book(), *odd.get(i, both)])
+                             for i in range(1, 10)])
+    e.install(http_mock)
+    _thirteen_f(as_of="2026-10-28")
+    row = _serve()
+    assert _served("SELECT ticker, shares, value, holders FROM sec13f_ticker_period WHERE ticker LIKE 'HEI%' ORDER BY 1") == [
+        ("HEI", 700.0 + 2_000 + 100, 7 * 20_000.0 + 400_000 + 100_000, 9),
+        ("HEI-A", 500.0 + 100, 500_000.0 + 21_000, 6)]
+    assert [(r["ticker"], r["cik"], r["how"], r["shares"], r["value"], r["filed_shares"], r["filed_value"])
+            for r in read.corrected_13f()] == [
+        ("HEI", "2000005", "class", 1_000.0, 200_000.0, 0.0, 0.0), ("HEI", "2000006", "class", 1_000.0, 200_000.0, 0.0, 0.0),
+        ("HEI-A", "2000005", "class", 0.0, 0.0, 1_000.0, 200_000.0),
+        ("HEI-A", "2000006", "class", 0.0, 0.0, 1_000.0, 200_000.0)]
+    issues = _issues()
+    assert {key for k, key in issues if k == "class_row_moved"} == {
+        f"2000005|2026-09-30|{heia}", f"2000006|2026-09-30|{heia}"}
+    assert issues[("class_row_moved", f"2000005|2026-09-30|{heia}")] == (
+        f"MANAGER 2000005, 2026-09-30, {heia}: 1,000 shares ($200,000) at the price of {hei}, the issuer's main line: "
+        "counted there")
+    assert not any(k.endswith("_row_replaced") for k, _ in issues)
+    assert "2 holdings at the price of their issuer's main line" in row["note"]
+
+
 def _msft_lines(http_mock, june: dict, sept: dict, second: dict | None = None):
     """Serve two quarters in which filer ``i`` writes the MSFT line ``(value, shares)`` of ``june`` and of ``sept``, beside
     five other names, and in September that of ``second`` too; then September's ``(shares, value)`` of MSFT and the lines

@@ -100,6 +100,12 @@
     the same way, and by their median step the two prices are nearer each other than as they stand, and less than
     ``STEADY`` times apart. A price that only fell or rose is no split (SMCI, 2024 Q3).
 
+  - *Another line of the same issuer* (#2959: Franklin wrote 8 million shares of Bank of America's common stock under the
+    CUSIP of its $1,200 preferred, 2025 Q3): VALUE over shares is, within 1 % (``SWAP_ROOM``), the price of the issuer's
+    most widely held CUSIP (its first six characters), one of ``AGREE_HOLDERS`` holders or more. Both columns are right
+    and the CUSIP is not, so the line is counted under that one (``class``). Only the most widely held: a fund family has
+    a hundred lines under one issuer, and some price of theirs is always near.
+
   Any other such line stays as filed. Measured over 54 quarters (28 Dec 2026): judged by the quarter before alone, the
   quarter after gave the same answer in 92-94 % of the 13,500 lines where it gave one, and the whole report's answer
   was the neighbours' in 87 of 93.
@@ -446,6 +452,8 @@ ISSUE_KINDS = {
                           "was read at that price",
     "share_row_replaced": "one of the largest holdings whose share count, not its value, was wrong by 3 times or "
                           "more against the 13F's own price for it: read as value over price, or swapped with it",
+    "class_row_moved": "one of the largest holdings written under the CUSIP of another line of its issuer: its value per "
+                       "share is the price of the issuer's most widely held line, and it is counted there",
     "value_suspect": "one of the largest filer-quarters left as filed whose VALUE per share lies over 3 times above or "
                      "below the 13F's own prices (VALUE or share counts wrong)",
     "cusip_not_listed": "a quarter's CUSIPs and dollars not on the SEC's Official List of Section 13(f) Securities for "
@@ -1343,6 +1351,7 @@ class OwnershipServe:
             summary["rows_replaced"] = common.count(con, "_rowfix", "how = 'value'")
             summary["shares_replaced"] = common.count(con, "_rowfix", "how IN ('shares', 'swapped')")
             summary["near_replaced"] = common.count(con, "_rowfix", "starts_with(how, 'near')")
+            summary["moved"] = common.count(con, "_rowfix", "how = 'class' AND new_shares > 0")
             summary["succeeded"] = common.count(con, "_succ")
             if left_out:
                 summary["left_out"] = left_out
@@ -1579,9 +1588,10 @@ class OwnershipServe:
                     ("old_value", "DOUBLE"), ("factor", "DOUBLE"), ("old_shares", "DOUBLE"), ("how", "TEXT"),
                     ("new_value", "DOUBLE"), ("new_shares", "DOUBLE")])
         fix = ("UPDATE _long SET value_usd = r.new_value / r.factor, shares = r.new_shares FROM _rowfix r "
-               "WHERE _long.rowid = r.rid")
+               "WHERE _long.rowid = r.rid AND r.how <> 'class'")
         con.execute(fix)
-        # #2959: a line 3 to 300 times off, where the filer's own quarters or its report's total say which column it is.
+        # #2959: a line 3 to 300 times off, where the filer's own quarters or its report's total say which column it is, or
+        # the price is the one of the issuer's main line: that is two rows, gone from the CUSIP filed and added to the other.
         _by_period(con, periods, "_rowfix", f"""
             WITH g AS (SELECT l.rowid AS rid, l.cik, l.cusip, l.filer_name, l.shares, p.px, x.names,
                               coalesce(x.factor, 1.0) AS factor, l.value_usd * coalesce(x.factor, 1.0) AS value,
@@ -1642,7 +1652,12 @@ class OwnershipServe:
                                  sum(l.value_usd * coalesce(x.factor, 1.0)) AS value
                           FROM _long l LEFT JOIN _fac x ON x.cik = l.cik AND x.period = l.period
                           WHERE l.period = ? AND l.cik IN (SELECT cik FROM m) GROUP BY ALL),
-                 k AS (SELECT m.*, CASE
+                 main AS (SELECT left(cusip, 6) AS issuer, cusip AS main, any_value(px) AS main_px FROM g
+                          WHERE left(cusip, 6) IN (SELECT left(cusip, 6) FROM m)
+                            AND off BETWEEN {1 / AGREE_BAND!r} AND {AGREE_BAND!r}
+                          GROUP BY cusip HAVING count(DISTINCT cik) >= {AGREE_HOLDERS}
+                          QUALIFY row_number() OVER (PARTITION BY issuer ORDER BY count(DISTINCT cik) DESC, cusip) = 1),
+                 k AS MATERIALIZED (SELECT m.*, main.main, CASE
                               -- a count over a split first: as it stands it is on the other share basis, and a holder's
                               -- own count says more than its report's total
                               WHEN s.turned_priced AND NOT s.turned_any_filed AND s.any_filed IS NOT TRUE
@@ -1651,17 +1666,23 @@ class OwnershipServe:
                                    THEN 'near value'
                               WHEN s.all_priced AND NOT s.any_filed THEN 'near shares'
                               WHEN s.all_filed AND NOT s.any_priced THEN 'near value'
+                              WHEN main.main <> m.cusip AND {_near("m.value / m.shares", "main.main_px", SWAP_ROOM)}
+                                   THEN 'class'
                               WHEN s.cik IS NULL AND m.off < 1 AND m.names >= {MIN_NAMES}
                                    AND {_near("m.ratio", "1.0", SAME)} AND {_near("b.cover", "b.value", SWAP_WIDE)}
                                    AND m.shares * m.px > greatest(b.cover, b.value) THEN 'near shares'
                               END AS how
                        FROM m SEMI JOIN sure USING (cusip) LEFT JOIN seen s ON s.cik = m.cik AND s.cusip = m.cusip
-                       LEFT JOIN book b ON b.cik = m.cik)
+                       LEFT JOIN book b ON b.cik = m.cik LEFT JOIN main ON main.issuer = left(m.cusip, 6))
             SELECT rid, cik, CAST(? AS DATE), cusip, filer_name, value, factor, shares, how,
-                   CASE how WHEN 'near shares' THEN value ELSE shares * px END,
-                   CASE how WHEN 'near shares' THEN value / px ELSE shares END
-            FROM k WHERE how IS NOT NULL""")
+                   CASE how WHEN 'near shares' THEN value WHEN 'class' THEN 0 ELSE shares * px END,
+                   CASE how WHEN 'near shares' THEN value / px WHEN 'class' THEN 0 ELSE shares END
+            FROM k WHERE how IS NOT NULL
+            UNION ALL
+            SELECT rid, cik, CAST(? AS DATE), main, filer_name, 0, factor, 0, how, value, shares FROM k WHERE how = 'class'""")
         con.execute(fix)
+        con.execute("UPDATE _long SET cusip = r.cusip FROM _rowfix r WHERE _long.rowid = r.rid AND r.how = 'class' "
+                    "AND r.new_shares > 0")
 
     @staticmethod
     def _map(con: duckdb.DuckDBPyConnection) -> int:
@@ -2192,10 +2213,17 @@ class OwnershipServe:
                           f"{name or cik}, {period}, {cusip}: ${old:,.0f} read at the 13F's own price, ${new:,.0f}"))
         for cik, period, cusip, name, old, new, value in con.execute(f"""
                 SELECT cik, period, cusip, filer_name, old_shares, new_shares, new_value FROM _rowfix
-                WHERE how NOT IN ('value', 'near value')
+                WHERE how NOT IN ('value', 'near value', 'class')
                 ORDER BY old_shares / new_shares * new_value DESC, cik, period, cusip LIMIT {ROWS_TOP}""").fetchall():
             found.append(("share_row_replaced", f"{cik}|{period}|{cusip}",
                           f"{name or cik}, {period}, {cusip}: {old:,.0f} shares read as {new:,.0f} (${value:,.0f})"))
+        for cik, period, cusip, name, other, shares, value in con.execute(f"""
+                SELECT a.cik, a.period, a.cusip, a.filer_name, b.cusip, b.new_shares, b.new_value
+                FROM _rowfix a JOIN _rowfix b USING (rid) WHERE a.how = 'class' AND a.new_shares = 0 AND b.new_shares > 0
+                ORDER BY b.new_value DESC, a.cik, a.period, a.cusip, b.new_shares LIMIT {ROWS_TOP}""").fetchall():
+            found.append(("class_row_moved", f"{cik}|{period}|{cusip}",
+                          f"{name or cik}, {period}, {cusip}: {shares:,.0f} shares (${value:,.0f}) at the price of {other}, "
+                          f"the issuer's main line: counted there"))
         listed = base.sql_path(sec13f_list.parquet_path())
         if sec13f_list.parquet_path().exists():
             for period, quarter, n, cusips, value, total, cusip, issuer in con.execute(f"""
@@ -2251,14 +2279,16 @@ class OwnershipServe:
         ``value`` as every other table counts them, ``filed_shares`` and ``filed_value`` as the filing had them, and
         ``how``, each rule that read them (#3167). The filer's own factor alone is no correction of a line: the filed VALUE
         is read with it or as it stands in the filing, whichever is nearer the value counted, and a line in dollars of a
-        filer read in thousands goes back to what was filed, so it has no row where the two are within ``AS_FILED``."""
+        filer read in thousands goes back to what was filed, so it has no row where the two are within ``AS_FILED``. A line
+        counted under another CUSIP (``class``) is 0 now under the one filed, and was 0 under the other."""
         return common.create_table(con, "sec13f_corrected", CORRECTED, f"""
             SELECT m.ticker, r.period, r.cik, max(r.filer_name) AS filer_name,
                    string_agg(DISTINCT r.how, ', ' ORDER BY r.how) AS how,
                    sum(r.new_shares / coalesce(v.units, 1)) AS shares, sum(r.new_value) AS value,
                    sum(r.old_shares / coalesce(v.units, 1)) AS filed_shares,
-                   sum(if(abs(ln(r.old_value / r.factor / r.new_value)) < abs(ln(r.old_value / r.new_value)),
-                          r.old_value / r.factor, r.old_value)) AS filed_value
+                   sum(CASE WHEN r.how = 'class' THEN r.old_value        -- one of the two is 0
+                            WHEN abs(ln(r.old_value / r.factor / r.new_value)) < abs(ln(r.old_value / r.new_value))
+                            THEN r.old_value / r.factor ELSE r.old_value END) AS filed_value
             FROM _rowfix r JOIN sec13f_cusip_map m ON m.cusip = r.cusip AND m.period = r.period
             LEFT JOIN _moved v ON v.cusip = r.cusip AND r.period BETWEEN v.first AND v.last
             WHERE m.ticker IS NOT NULL
@@ -2356,6 +2386,8 @@ class OwnershipServe:
         if summary.get("near_replaced"):
             ctx.notes.append(f"{summary['near_replaced']} holdings 3 to 300 times from the 13F's own price: the column "
                              "the filer's other quarters or its report's total show to be wrong read again")
+        if summary.get("moved"):
+            ctx.notes.append(f"{summary['moved']} holdings at the price of their issuer's main line: counted under its CUSIP")
         if summary.get("succeeded"):
             ctx.notes.append(f"{summary['succeeded']} filers succeeded by another (UW's successions): counted as their "
                              "successor across the hand-over, not as a stop")
