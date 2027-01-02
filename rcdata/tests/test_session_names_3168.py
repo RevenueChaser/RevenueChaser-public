@@ -46,6 +46,7 @@ def _serve(rows: dict[tuple[str, str], list[int]]) -> None:
 def test_every_table_with_a_session_is_counted_per_source_and_the_row_closes():
     before = {("iv_daily", "ibkr"): [300] * 13, ("option_eod", "thetadata"): [90] * 13}
     _serve({("iv_daily", "thetadata"): [100] * 12 + [80], **before, ("option_eod", "thetadata"): [90] * 12 + [40],
+            ("report_option_day", "thetadata"): [460] * 12 + [400],      # the names near a report (2 Jan 2027)
             ("a_table_of_tomorrow", "x"): [100] * 12 + [80], ("iv_daily", "uw"): [100] * 5 + [0] * 8})
     assert session_names.after_build("options") == 2
     found = {(d["table"], d["source"], d["session"], d["names"], d["before"]) for d in session_names.named()}
