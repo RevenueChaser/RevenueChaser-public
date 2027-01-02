@@ -125,8 +125,9 @@ def test_the_surfaces_stand_apart(scheme):
     """avo, 2 Jan 2027: the colours are too much alike. Page, card and card head were 1.1 to 1 apart."""
     assert _contrast(_rgba(scheme["bg"]), _rgba(scheme["card"])) >= 1.2
     assert _contrast(_rgba(scheme["card"]), _rgba(scheme["card-2"])) >= 1.15
-    # A field is known by its edge alone: 3 to 1 (WCAG 1.4.11).
-    assert _contrast(_rgba(scheme["input-border"]), _rgba(scheme["card"])) >= 3
+    # A field is known by its edge alone, and a chart's series by its colour: 3 to 1 on the card (WCAG 1.4.11).
+    for token in ("input-border", *(f"c{n}" for n in range(1, 7))):
+        assert _contrast(_rgba(scheme[token]), _rgba(scheme["card"])) >= 3, token
 
 
 def test_every_text_colour_reads_on_every_ground_it_stands_on(scheme):
@@ -146,13 +147,6 @@ def test_every_text_colour_reads_on_every_ground_it_stands_on(scheme):
               for s in ("heat-pos", "heat-neg")]
     low = {(t, where): round(c, 2) for t, where, ground in pairs if (c := _contrast(_rgba(scheme[t]), ground)) < 4.5}
     assert low == {}
-
-
-def test_every_series_colour_stands_out_on_a_card(scheme):
-    card = _rgba(scheme["card"])
-    weak = {t: round(_contrast(_rgba(scheme[t]), card), 2) for t in (f"c{n}" for n in range(1, 7))
-            if _contrast(_rgba(scheme[t]), card) < 3}
-    assert weak == {}
 
 
 def _rules(css: str) -> list[tuple[str, str]]:
