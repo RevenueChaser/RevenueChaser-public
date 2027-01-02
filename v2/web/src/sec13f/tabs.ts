@@ -312,7 +312,8 @@ export function congressCaption(d: Congress, hits: number, query: string, now: D
 /* ── Insiders ──────────────────────────────────────────────────────────── */
 /** The ticker page's rows (`InsiderTrade`), each with its ticker and the day it was first filed. */
 export type FiledTrade = InsiderTrade & { ticker: string; filed: string };
-export type FiledTrades = { days: number; rows: FiledTrade[] };
+/** `total`: of all trades filed in those days, of which the newest are in `rows`. */
+export type FiledTrades = { days: number; total: number; rows: FiledTrade[] };
 export const INSIDER_COLUMNS: ColumnSpec[] = [
   { key: 'ticker', label: 'Ticker', kind: 'text' },
   { key: 'insider', label: 'Insider', kind: 'text' },
@@ -346,9 +347,10 @@ export function insiderCaption(d: FiledTrades, shown: readonly FiledTrade[], que
     const n = shown.filter((t) => t.side === side).length;
     return `${n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`;
   };
-  if (shown.length === 0) return query.trim() === '' ? `No trade filed in the last ${d.days} days.` : 'No trade matches.';
+  const cut = d.total > d.rows.length ? `the newest ${d.rows.length.toLocaleString('en-US')} of ${d.total.toLocaleString('en-US')} trades` : '';
+  if (shown.length === 0) return query.trim() === '' ? `No trade filed in the last ${d.days} days.` : `No trade matches${cut === '' ? '' : ` among ${cut}`}.`;
   const other = shown.some((t) => t.side === null) ? `, ${count(null, 'other trade')}` : '';
-  return `Filed in the last ${d.days} days, newest first (${dayOf(d.rows[0].filed, now)}): ${count('buy', 'buy')} and ${count('sale', 'sale')} on the open market${other}.`;
+  return `Filed in the last ${d.days} days, newest first (${dayOf(d.rows[0].filed, now)}): ${count('buy', 'buy')} and ${count('sale', 'sale')} on the open market${other}.${cut === '' ? '' : ` Listed: ${cut}.`}`;
 }
 
 /* ── the two cards under Investors ─────────────────────────────────────── */

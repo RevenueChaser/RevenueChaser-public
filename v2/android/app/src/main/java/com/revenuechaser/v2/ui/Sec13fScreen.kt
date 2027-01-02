@@ -52,7 +52,6 @@ import java.time.ZoneId
  * The reads are `Sec13fState`; every rule and figure is `Sec13f.kt`.
  */
 
-private const val INSIDERS_ALL = "insiders?trades=all"
 
 /** The screen's working copy: kept by the caller, so the toolbar's saved views read and set it. */
 class F13UiState(private val kept: F13Kept? = null) {
@@ -149,8 +148,8 @@ fun Sec13fScreen(
     var watchFor by remember { mutableStateOf<String?>(null) }
     var aboutOpen by rememberSaveable { mutableStateOf(false) }
     var congressRead by remember { mutableStateOf(false) }
-    /** What was asked of the insiders' trades: the open market first; once all are asked for, that answer holds both. */
-    var insidersRead by remember { mutableStateOf<String?>(null) }
+    /** Which lists of the insiders' trades were opened, `true` for all. Two answers: all trades are cut to the newest, the buys and sales are not. */
+    var insidersRead by remember { mutableStateOf(emptySet<Boolean>()) }
     // A company without a row says so in its own sheet.
     askedOf(F13_BOARD, run != null) { ui.place = ui.place.copy(tab = "Tickers"); openFor = it; true }
     LaunchedEffect(head) { head?.let { ui.defaults = it.defaults; ui.mark = it.mark } }
@@ -182,10 +181,10 @@ fun Sec13fScreen(
     // Held here, so the Congress tab does not read its answer again when it is opened again.
     val congress = rememberAnswer(if (ui.place.tab == "Congress" || congressRead) now else null, { asks.lookup("congress") }) { F13Congress(it, now) }
     LaunchedEffect(ui.place.tab) { if (ui.place.tab == "Congress") congressRead = true }
-    val insiders = rememberAnswer(insidersRead?.let { it to now }, { asks.lookup(insidersRead!!) }) { F13Insiders(it, now) }
-    LaunchedEffect(ui.place.tab, ui.place.insidersAll) {
-        if (ui.place.tab == "Insiders") insidersRead = if (ui.place.insidersAll || insidersRead == INSIDERS_ALL) INSIDERS_ALL else "insiders"
-    }
+    val sidedTrades = rememberAnswer(now.takeIf { false in insidersRead }, { asks.lookup("insiders") }) { F13Insiders(it, now) }
+    val allTrades = rememberAnswer(now.takeIf { true in insidersRead }, { asks.lookup("insiders?trades=all") }) { F13Insiders(it, now) }
+    val insiders = if (ui.place.insidersAll) allTrades else sidedTrades
+    LaunchedEffect(ui.place.tab, ui.place.insidersAll) { if (ui.place.tab == "Insiders") insidersRead = insidersRead + ui.place.insidersAll }
 
     Column(Modifier.fillMaxSize()) {
         RcSegmented(F13_TABS.map { it to it }, ui.place.tab, Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp)) { ui.place = ui.place.copy(tab = it) }

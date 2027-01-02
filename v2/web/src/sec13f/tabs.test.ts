@@ -215,7 +215,10 @@ describe('Insiders (#3259)', () => {
     expect(insiderCaption(filed, sided, '', now)).toBe('Filed in the last 30 days, newest first (Dec 22): 14 buys and 44 sales on the open market.');
     expect(insiderCaption(filed, filed.rows, '', now)).toMatch(/on the open market, 4 other trades\.$/);
     expect(insiderCaption(filed, [], 'zz', now)).toBe('No trade matches.');
-    expect(insiderCaption({ ...filed, rows: [] }, [], '', now)).toBe('No trade filed in the last 30 days.');
+    const cut = { ...filed, total: 12345 };
+    expect(insiderCaption(cut, filed.rows, '', now)).toMatch(/4 other trades\. Listed: the newest 62 of 12,345 trades\.$/);
+    expect(insiderCaption(cut, [], 'zz', now)).toBe('No trade matches among the newest 62 of 12,345 trades.');
+    expect(insiderCaption({ ...filed, total: 0, rows: [] }, [], '', now)).toBe('No trade filed in the last 30 days.');
   });
 });
 

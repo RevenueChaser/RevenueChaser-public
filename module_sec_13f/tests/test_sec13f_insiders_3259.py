@@ -51,6 +51,16 @@ def test_the_tab_has_the_newest_filing_first_and_the_largest_of_a_day_first(ask)
     assert [r["trade"] for r in body["rows"]] == ["Grant"] and asked[0][2] == {"sided": False, "checked": False}
 
 
+def test_all_trades_are_cut_to_the_newest_and_the_buys_and_sales_are_not(ask, monkeypatch):
+    from revenuechaser.module_sec_13f import v2_split
+    monkeypatch.setattr(v2_split, "INSIDER_MOST", 2)
+    rows = [_row("A", filed="2026-12-01"), _row("B", side=None, filed="2026-12-21"), _row("C", side=None, filed="2026-12-22")]
+    _, body, _ = ask(rows, "?trades=all")
+    assert ([r["ticker"] for r in body["rows"]], body["total"]) == (["C", "B"], 3)
+    _, body, _ = ask([_row(t) for t in "ABC"])
+    assert (len(body["rows"]), body["total"]) == (3, 3)
+
+
 def test_a_broken_store_is_not_an_empty_list_and_unread_prices_are_read_again(ask):
     status, body, _ = ask(OSError("no ownership store"))
     assert (status, body["ok"]) == (503, False)

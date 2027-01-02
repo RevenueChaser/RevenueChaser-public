@@ -265,15 +265,17 @@ def head(quarters: list[str], entries: list[dict], late: set[str], status: list[
 
 
 INSIDER_DAYS = 30           # the insiders' trades of all names filed in this many days (#3259)
+INSIDER_MOST = 5000         # the trades sent with the grants and the rest among them; the buys and sales are sent whole
 #: What the Insiders tab reads of ``ownership.insider_trades_filed``' rows.
 INSIDER_FIELDS = ("ticker", "day", "filed", "name", "others", "role", "trade", "side", "shares", "price", "value", "notes")
 
 
-def insiders_view(rows: list[dict]) -> dict:
+def insiders_view(rows: list[dict], most: int | None = None) -> dict:
     """The Insiders tab's trades (#3259) from ``ownership.insider_trades_filed``, the newest filing first and the largest
-    of a day first: one row per insider, day and kind of trade, in the words of the ticker page's list."""
-    return {"days": INSIDER_DAYS, "rows": [{k: r[k] for k in INSIDER_FIELDS} for r in
-                                           sorted(rows, key=lambda r: (r["filed"], r["value"] or 0.0, r["ticker"], r["name"]), reverse=True)]}
+    of a day first: one row per insider, day and kind of trade, in the words of the ticker page's list.
+    ``rows`` are the first ``most`` of them, ``total`` counts them all."""
+    newest = sorted(rows, key=lambda r: (r["filed"], r["value"] or 0.0, r["ticker"], r["name"]), reverse=True)[:most]
+    return {"days": INSIDER_DAYS, "total": len(rows), "rows": [{k: r[k] for k in INSIDER_FIELDS} for r in newest]}
 
 
 #: What of a Congress trade the share's own price says something of; a bond with the company's ticker moves on its own.

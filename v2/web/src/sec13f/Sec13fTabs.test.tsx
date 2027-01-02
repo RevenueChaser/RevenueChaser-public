@@ -24,8 +24,8 @@ const ROUTES: Route[] = [
   [/\/(etfs|v2\/filers)\//, {}, 404],
   [/\/etfs\?q=/, tabs.etfs],
   [/\/congress$/, tabs.congress],
-  [/\/insiders$/, { ...tabs.insiders, rows: tabs.insiders.rows.filter((r) => r.side !== null) }],
-  [/\/insiders\?trades=all$/, tabs.insiders],
+  [/\/insiders$/, { ...tabs.insiders, total: 58, rows: tabs.insiders.rows.filter((r) => r.side !== null) }],
+  [/\/insiders\?trades=all$/, { ...tabs.insiders, total: 9000 }],
   [/\/reported_by\?q=zz$/, { ok: true, total: 0, filers: [] }],
   [/\/reported_by/, tabs.reported_by],
   [/\/reveals$/, tabs.reveals],
@@ -276,14 +276,14 @@ describe('Congress (OF16)', () => {
 });
 
 describe('Insiders (#3259)', () => {
-  it('opens on the buys and sales; All reads the other trades once, and holds both', async () => {
+  it('opens on the buys and sales; All reads the other trades once, and each list is kept', async () => {
     const { calls } = open('&tab=insiders');
     const list = await card('Trades by insiders');
     await waitFor(() => expect(cells(list)).toHaveLength(50));
     expect(list.textContent).toContain('14 buys and 44 sales on the open market.');
     expect(list.textContent).not.toContain('Grant');
     fireEvent.click(within(list).getByRole('button', { name: 'All' }));
-    await waitFor(() => expect(list.textContent).toContain('4 other trades'));
+    await waitFor(() => expect(list.textContent).toContain('4 other trades. Listed: the newest 62 of 9,000 trades.'));
     await waitFor(() => expect(window.location.search).toContain('insiderTrades=all'));
     type(within(list).getByRole('searchbox'), 'marsh');
     await waitFor(() => expect(cells(list)).toHaveLength(1));

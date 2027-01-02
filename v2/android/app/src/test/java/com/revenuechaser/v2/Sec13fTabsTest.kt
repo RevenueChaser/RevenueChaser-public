@@ -246,6 +246,9 @@ class Sec13fTabsTest {
         assertEquals("No trade matches.", insiders.caption(emptyList(), "zz"))
         assertEquals("No trade filed in the last 30 days.", insiders.caption(emptyList(), ""))
         assertEquals("ALDR", f13Ranked(sided, Sort("value", true)).first().title)
+        val cut = F13Insiders(JsonObject(f13Sample("insiders") + ("total" to JsonPrimitive(12345))), now)
+        assertTrue(cut.caption(cut.rows, "").endsWith("4 other trades. Listed: the newest 62 of 12,345 trades."))
+        assertEquals("No trade matches among the newest 62 of 12,345 trades.", cut.caption(emptyList(), "zz"))
     }
 
     // ── the cards and the pickers ──

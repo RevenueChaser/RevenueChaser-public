@@ -314,6 +314,8 @@ class F13Insiders(o: JsonObject, private val now: LocalDate) {
     private val nowMs = now.toEpochDay() * 86_400_000L
     private val newest = o.objects("rows").firstOrNull()?.str("filed")
     val rows = o.objects("rows").mapIndexed(::trade)
+    /** Of all trades filed in those days the newest are sent; empty when that is all of them. */
+    private val cut = o.num("total")?.toInt()?.takeIf { it > rows.size }?.let { "the newest ${coWhole(rows.size)} of ${coWhole(it)} trades" } ?: ""
 
     private fun trade(i: Int, o: JsonObject): F13Drawn {
         val t = InsiderTrade(o, nowMs)
@@ -340,9 +342,9 @@ class F13Insiders(o: JsonObject, private val now: LocalDate) {
 
     fun caption(shown: List<F13Drawn>, query: String): String {
         fun count(side: String?, word: String) = shown.count { it.value("side") == side }.let { "${coWhole(it)} $word${if (it == 1) "" else "s"}" }
-        if (shown.isEmpty()) return if (query.isBlank()) "No trade filed in the last $days days." else "No trade matches."
+        if (shown.isEmpty()) return if (query.isBlank()) "No trade filed in the last $days days." else "No trade matches${if (cut.isEmpty()) "" else " among $cut"}."
         val other = if (shown.any { it.value("side") == null }) ", ${count(null, "other trade")}" else ""
-        return "Filed in the last $days days, newest first (${f13Day(newest, now)}): ${count("buy", "buy")} and ${count("sale", "sale")} on the open market$other."
+        return "Filed in the last $days days, newest first (${f13Day(newest, now)}): ${count("buy", "buy")} and ${count("sale", "sale")} on the open market$other.${if (cut.isEmpty()) "" else " Listed: $cut."}"
     }
 }
 

@@ -71,11 +71,11 @@ export default function Sec13fScreen() {
   const [congressSeen, setCongressSeen] = useState(tab === 'Congress');
   if (tab === 'Congress' && !congressSeen) setCongressSeen(true);
   const congress = useLookup(congressSeen ? 'congress' : null);
-  // The open-market trades first; once all are asked for, that answer holds both.
-  const [insidersSeen, setInsidersSeen] = useState<'none' | 'sided' | 'all'>('none');
-  const asks = tab === 'Insiders' ? place.insiderTrades : 'none';
-  if (asks !== 'none' && insidersSeen !== 'all' && insidersSeen !== asks) setInsidersSeen(asks);
-  const insiders = useLookup(insidersSeen === 'none' ? null : insidersSeen === 'all' ? 'insiders?trades=all' : 'insiders');
+  // Two answers: all trades are cut to the newest, the buys and sales are not.
+  const [insidersSeen, setInsidersSeen] = useState<ReadonlyArray<Place['insiderTrades']>>([]);
+  if (tab === 'Insiders' && !insidersSeen.includes(place.insiderTrades)) setInsidersSeen([...insidersSeen, place.insiderTrades]);
+  const sidedTrades = useLookup(insidersSeen.includes('sided') ? 'insiders' : null);
+  const allTrades = useLookup(insidersSeen.includes('all') ? 'insiders?trades=all' : null);
   const searchBox = useRef<HTMLInputElement>(null);
 
   /** The names whose tree the Sector filter shows: every one, or none yet. */
@@ -433,7 +433,7 @@ export default function Sec13fScreen() {
         {tab === 'Investors' && <Investors env={env} part={part} again={again} noBoard={noBoard} watch={tiles} place={place} go={go} />}
         {tab === 'ETFs' && <Etfs defaults={head?.defaults} watch={tiles} place={place} go={go} />}
         {tab === 'Congress' && <Congress answer={congress} now={now} watch={tiles} place={place} go={go} />}
-        {tab === 'Insiders' && <Insiders answer={insiders} now={now} watch={tiles} place={place} go={go} />}
+        {tab === 'Insiders' && <Insiders answer={place.insiderTrades === 'all' ? allTrades : sidedTrades} now={now} watch={tiles} place={place} go={go} />}
         {breaksOf !== null && (
           <Dialog
             title={`${breaksOf}: where the filer flow breaks`}
