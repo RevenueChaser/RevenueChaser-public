@@ -134,6 +134,25 @@ class HttpMock:
 
 
 @pytest.fixture
+def renamed(monkeypatch):
+    """``{the new name: whether the file's bytes were synced before the rename}`` of every file this test renames."""
+    import os
+    synced, out, fsync, replace = set(), {}, os.fsync, os.replace
+
+    def _fsync(fd):
+        fsync(fd)
+        synced.add(os.fstat(fd).st_ino)
+
+    def _replace(src, dst, **kw):
+        out[os.path.basename(os.fspath(dst))] = os.stat(src).st_ino in synced
+        return replace(src, dst, **kw)
+
+    monkeypatch.setattr(os, "fsync", _fsync)
+    monkeypatch.setattr(os, "replace", _replace)
+    return out
+
+
+@pytest.fixture
 def http_mock(monkeypatch):
     import httpx
     mock = HttpMock()

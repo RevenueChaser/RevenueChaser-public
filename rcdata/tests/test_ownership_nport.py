@@ -2023,3 +2023,8 @@ def test_the_plan_sees_a_new_ncen_class_list(mixed):
     assert plan is not None and plan.reason is None, plan and plan.reason
     assert cls in plan.changed
     assert not plan.dirty[nport.NAME].clean
+
+
+def test_a_downloaded_set_is_on_the_disk_before_it_gets_its_name(sets, renamed):
+    _run()
+    assert renamed[NEW] is True

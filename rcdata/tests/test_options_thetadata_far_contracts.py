@@ -279,3 +279,11 @@ def test_a_class_shares_far_contract_has_the_spines_ticker_and_keeps_its_own_sym
     with _ctx(_handler(D)[0]) as ctx:
         rows = fc.DATASET.session_rows(ctx, D)
     assert [(r["ticker"], r["option_symbol"]) for r in rows] == [("ZQB-B", "ZQBB271217C00050000")]
+
+
+def test_a_sessions_answers_are_on_the_disk_before_they_get_their_names(monkeypatch, renamed):
+    _evening(monkeypatch, D)
+    handler, _asked = _handler(D)
+    with _ctx(handler) as ctx:
+        fc.DATASET.fetch(ctx, D)
+    assert [renamed.get(fc.answer_path(D, stem).name) for stem in fc.STEMS] == [True] * len(fc.STEMS)

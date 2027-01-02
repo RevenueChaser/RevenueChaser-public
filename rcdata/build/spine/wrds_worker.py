@@ -144,6 +144,8 @@ def _write(con, sql: str, out: str) -> int:
         if os.path.exists(tmp):
             os.remove(tmp)
         raise
+    with open(tmp, "rb+") as done:             # on the disk before it has its name, as base.publish (this file imports no rcdata)
+        os.fsync(done.fileno())
     os.replace(tmp, out)
     return rows
 
