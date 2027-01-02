@@ -173,7 +173,7 @@ class RotationUiState {
 class RotAsks(val trail: (String) -> Unit = {}, val open: (String) -> Unit = {}, val close: () -> Unit = {})
 
 private fun RcColors.quadrant(q: String): Color = when (q) { "LEADING" -> pos; "IMPROVING" -> sky; "WEAKENING" -> amber; "LAGGING" -> neg; else -> muted }
-private fun RcColors.shade(v: Double?, stop: Double): Color = rotStrength(v, stop)?.let { (up, share) -> lerp(card2, if (up) pos else neg, share / 100f) } ?: card2
+private fun RcColors.shade(v: Double?, stop: Double): Color = rotStrength(v, stop)?.let { (up, share) -> lerp(card2, if (up) heatPos else heatNeg, share / 100f) } ?: card2
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable

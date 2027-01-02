@@ -56,11 +56,11 @@ fun RcTheme(pref: String?, content: @Composable () -> Unit) {
     val dark = when (pref) { "light" -> false; "auto" -> isSystemInDarkTheme(); else -> true }
     val c: RcColors = if (dark) RcDarkColors else RcLightColors
     val scheme = if (dark) {
-        darkColorScheme(primary = c.accent, background = c.bg, surface = c.card, onBackground = c.fg,
+        darkColorScheme(primary = c.accent, onPrimary = c.onAccent, background = c.bg, surface = c.card, onBackground = c.fg,
             onSurface = c.fg, surfaceVariant = c.card2, onSurfaceVariant = c.muted, outline = c.inputBorder,
             surfaceContainer = c.sidebar, secondaryContainer = c.accentSoft, onSecondaryContainer = c.bright)
     } else {
-        lightColorScheme(primary = c.accent, background = c.bg, surface = c.card, onBackground = c.fg,
+        lightColorScheme(primary = c.accent, onPrimary = c.onAccent, background = c.bg, surface = c.card, onBackground = c.fg,
             onSurface = c.fg, surfaceVariant = c.card2, onSurfaceVariant = c.muted, outline = c.inputBorder,
             surfaceContainer = c.sidebar, secondaryContainer = c.accentSoft, onSecondaryContainer = c.bright)
     }
