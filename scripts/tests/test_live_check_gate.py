@@ -315,6 +315,35 @@ def test_main_writes_the_verdict_and_fails_closed(pr, tmp_path, monkeypatch):
     assert out.read_text(encoding="utf-8").startswith("live=fail\n")
 
 
+@pytest.mark.parametrize("path", ["core/ownership.py", FACTS, "rcdata/build/prices/caps.py"])
+def test_a_repair_names_the_daily_check_that_sees_its_fault(pr, path):
+    """#3026: a wrong number that was repaired is compared every day from then on."""
+    subprocess.run(["git", "branch", "-f", "base"], check=True)
+    pr(mod.CHECKS, 'TRUTHS = (\n    Truth("year", "Fundamentals"),\n    Truth("radar", "Earnings Radar"),\n)\n')
+    live = _count(pr(path, "n = 1\n")) + "\nLive check: n/a - a comment only\n"
+
+    def says(body, number=mod.TRUTH_FROM):
+        return mod.from_checkout("base", live + body, "HEAD", number)
+    for body in ("Truth: year", "- **Truth:** `radar`", "Truth: year, radar", "Truth: n/a - a faster query, no number moves"):
+        assert says(body)["live"] == "pass", body
+    for body in ("", "Truth:", "Truth: n/a", "Truth: n/a - <reason>", "Truth: no_such_check", "Truth: year, no_such_check"):
+        assert says(body)["live"] == "fail" and "radar, year" in says(body)["note"], body
+    assert "Truth" not in says("", mod.TRUTH_FROM - 1)["note"]              # written before the rule
+
+
+def test_a_change_without_a_number_names_no_daily_check(pr):
+    subprocess.run(["git", "branch", "-f", "base"], check=True)
+    pr("rcdata/build/prices/tests/test_caps.py", "t = 1\n")
+    pr("rcdata/build/README.md", "text\n")
+    assert mod.from_checkout("base", "", "HEAD", mod.TRUTH_FROM)["live"] == "skipped"
+
+
+def test_the_daily_checks_are_found_in_their_own_file():
+    from revenuechaser.app.number_check import checks
+    found = mod.truth_keys((_REPO / mod.CHECKS).read_text(encoding="utf-8"))
+    assert found == {truth.key for truth in checks.TRUTHS}
+
+
 # ---- the gate in .github/workflows/tests.yml ---------------------------------------------------------------------
 
 def _workflow() -> str:
@@ -326,6 +355,7 @@ def test_job_plan_runs_the_gate_and_hands_its_verdict_on():
     step = plan.split("\n      - id: live\n", 1)[1]
     assert "          PR_BODY: ${{ github.event.pull_request.body }}\n" in step
     assert "          PR_HEAD: ${{ github.event.pull_request.head.sha }}\n" in step
+    assert "          PR_NUMBER: ${{ github.event.pull_request.number }}\n" in step
     assert 'python scripts/live_check_gate.py "$BASE" || { echo "live=fail"; ' in step
     assert "      live: ${{ steps.live.outputs.live }}\n" in plan
     assert "      live_note: ${{ steps.live.outputs.live_note }}\n" in plan
