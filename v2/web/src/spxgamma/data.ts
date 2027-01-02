@@ -40,8 +40,8 @@ export type Block =
   | { kind: 'verdict'; label: string; value: string; note: string }
   | { kind: 'hero'; label: string; value: string; note: string }
   | LevelLine
-  /** `mark` stands on the expiry that goes next. */
-  | { kind: 'expiries'; rows: { name: string; value: number; text: string; mark: string }[]; total: string }
+  /** `mark` says which has expired, goes tonight or goes next; `gone` is true of the first two. */
+  | { kind: 'expiries'; rows: { name: string; value: number; text: string; mark: string; gone: boolean }[]; total: string }
   | { kind: 'tiles'; tiles: { label: string; value: string; note: string; tone: Mark }[] }
   | { kind: 'rules'; rows: { k: string; v: string }[] }
   | { kind: 'odds'; rows: { name: string; pct: string; text: string; hourly: string; tone: Mark }[] }

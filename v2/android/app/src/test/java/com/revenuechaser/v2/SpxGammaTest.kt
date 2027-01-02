@@ -106,7 +106,7 @@ class SpxGammaTest {
 
     @Test fun theExpiriesStandOnOneScaleWithZeroInItAndTheNextOneIsMarked() {
         val sent = chain.first<SpxBlock.Expiries>("g5b")
-        assertEquals(listOf("gone tonight", ""), sent.rows.map { it.mark })
+        assertEquals(listOf("gone tonight" to true, "" to false), sent.rows.map { it.mark to it.gone })
         assertEquals("+700.0K", sent.total)
         val both = SpxBlock.Expiries(listOf(SpxExpiry("a", -100.0, "-100", ""), SpxExpiry("b", 300.0, "+300", "")), "+200")
         assertEquals(listOf(0f, 0.25f, 1f), listOf(-100.0, 0.0, 300.0).map(both::at))

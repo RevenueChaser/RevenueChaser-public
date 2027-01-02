@@ -920,7 +920,7 @@ def api_spxgamma_v2():
     day = asked or v2_split.newest()
     if day is None:
         return jsonify(v2_split.answer())
-    key = (day, v2_split.stamp(day), _data_version())
+    key = (day, v2_split.stamp(day), v2_split.clock(), _data_version())
     rebuild = request.args.get("rebuild") == "1"
     answer = None if rebuild else _SPXGAMMA_MEMO.pop(key, None)
     try:

@@ -12,6 +12,7 @@ import json
 import math
 from datetime import date, timedelta
 
+from revenuechaser.core import calendar
 from revenuechaser.core.html_safe import plain
 from revenuechaser.core.reporting_common import provider_health_html
 
@@ -99,10 +100,16 @@ def _iv30(snapshot: dict) -> float | None:
                      if r.get("volatility") and r.get("dte") is not None and r["dte"] >= IV_MIN_DTE])
 
 
-def _expires(front: dict, rows: list[dict]) -> str:
-    """"Expires tonight" of the nearest expiry, unless a weekend or a holiday stands before it."""
-    dte = next((r.get("dte") for r in rows if r.get("expiry") == front["expiry"]), None)
-    return "Expires tonight" if dte is not None and dte <= 1 else "Expires next"
+def clock() -> tuple[date, bool]:
+    """Today in New York and whether its expiry has closed: what the words on an expiry hang on besides the stored day."""
+    now = calendar.now_ny()
+    return now.date(), now >= calendar.day_close(now.date())
+
+
+def _when(expiry: str) -> str:
+    """Where ``expiry`` stands now, not on the day the chain is of: ``expired``, ``tonight`` or ``ahead``."""
+    (today, closed), day = clock(), date.fromisoformat(str(expiry)[:10])
+    return "expired" if day < today or closed and day == today else "tonight" if day == today else "ahead"
 
 
 def _chain_tiles(snapshot: dict, c: dict) -> dict[str, dict]:
@@ -115,10 +122,11 @@ def _chain_tiles(snapshot: dict, c: dict) -> dict[str, dict]:
     if em:
         out["Straddle"] = {"label": "Expected move", "value": f"±{em['points']:,.1f}", "note": "one session, from IV", "tone": ""}
     if front:
-        share = snapshot["front_expiry_share"]["share_pct"]
+        share, when = snapshot["front_expiry_share"]["share_pct"], _when(snapshot["front_expiry_share"]["expiry"])
         out["Net premium"] = {
-            "label": _expires(front, snapshot["expiry_distribution"]), "value": front["front"], "tone": _sign(snapshot["front_expiry_share"]["front_net_gex"]),
-            "note": f"{front['expiry']}, " + (f"{share:.0f}% of net gamma" if 0 <= share <= 100 else f"all expiries {front['total']}")}
+            "label": "Expires tonight" if when == "tonight" else f"{'Expired' if when == 'expired' else 'Next expiry'} {front['expiry']}",
+            "value": front["front"], "tone": _sign(snapshot["front_expiry_share"]["front_net_gex"]),
+            "note": f"{share:.0f}% of net gamma" if 0 <= share <= 100 else f"all expiries {front['total']}"}
     return out
 
 
@@ -208,18 +216,23 @@ def _hedge(snapshot: dict) -> dict:
 
 
 def _expiry_group(snapshot: dict, c: dict) -> dict | None:
-    """Net GEX by expiry with the one that goes next marked, and the hedge for 1 % (#3261). The bars are the live expiries
-    ``front_expiry_share`` reads, so they add up to its total."""
+    """Net GEX by expiry and the hedge for 1 % (#3261). The bars are the expiries that were live on the stored day, which
+    ``front_expiry_share`` reads, so they add up to its total; those that have passed since, tonight's and else the next one
+    say so, and ``gone`` is true of the first two."""
     front = snapshot.get("front_expiry_share")
     if not front:
         return None
     live = [r for r in snapshot["expiry_distribution"] if r.get("net_gex") is not None and str(r.get("expiry") or "") >= front["expiry"]]
     later, total, top = live[EXPIRIES:], front["total_net_gex"], snapshot.get("net_gamma_total")
-    gone = "gone tonight" if _expires(front, live) == "Expires tonight" else "expires next"
-    rows = [{"name": r["expiry"], "value": r["net_gex"], "text": compact(r["net_gex"]), "mark": "" if i else gone} for i, r in enumerate(live[:EXPIRIES])]
+    when = [_when(r["expiry"]) for r in live]
+    words = {"expired": "expired", "tonight": "gone tonight", "ahead": ""}
+    rows = [{"name": r["expiry"], "value": r["net_gex"], "text": compact(r["net_gex"]), "mark": words[w], "gone": w != "ahead"}
+            for r, w in zip(live[:EXPIRIES], when)]
+    if "tonight" not in when and "ahead" in when[:EXPIRIES]:
+        rows[when.index("ahead")]["mark"] = "expires next"
     if later:
         rest = sum(r["net_gex"] for r in later)
-        rows.append({"name": f"Later ({len(later)})", "value": rest, "text": compact(rest), "mark": ""})
+        rows.append({"name": f"Later ({len(later)})", "value": rest, "text": compact(rest), "mark": "", "gone": False})
     blocks = [{"kind": "expiries", "rows": rows, "total": compact(total)}, _head("Hedging a 1% move"), _hedge(snapshot)]
     if top is not None and compact(top) != compact(total):
         blocks.append(_note(f"The Net GEX at a glance, {compact(top)}, is summed over the strikes; the source's own sum over the expiries differs.", "foot"))

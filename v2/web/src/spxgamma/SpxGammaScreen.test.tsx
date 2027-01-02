@@ -144,7 +144,7 @@ it('the levels stand on one line in price order with spot among them, two at one
 it('gamma by expiry: a bar for each on one scale with zero in it, the next one marked, and the sum (#3261)', async () => {
   const sent = structuredClone(raw.uw);
   const [bars] = blocks(sent, 'expiries');
-  bars.rows = [{ name: '2026-08-14', value: -100, text: '-100', mark: 'gone tonight' }, { name: 'Later (4)', value: 300, text: '+300', mark: '' }];
+  bars.rows = [{ name: '2026-08-14', value: -100, text: '-100', mark: 'gone tonight', gone: true }, { name: 'Later (4)', value: 300, text: '+300', mark: '', gone: false }];
   open('', [[/\/api\/spxgamma\/v2$/, sent]]);
   await settled(sample.uw);
   const box = part('spxgamma-g5b');

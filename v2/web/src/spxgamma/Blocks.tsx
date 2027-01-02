@@ -181,7 +181,7 @@ function Part({ b, day }: { b: Block; day: string }) {
   }
 }
 
-/** Net GEX by expiry on one scale with 0 in it; the one that goes next is striped. */
+/** Net GEX by expiry on one scale with 0 in it; those that have gone, or go tonight, are striped. */
 function Expiries({ rows, total }: { rows: Extract<Block, { kind: 'expiries' }>['rows']; total: string }) {
   const low = Math.min(0, ...rows.map((r) => r.value));
   const span = Math.max(0, ...rows.map((r) => r.value)) - low || 1;
@@ -193,7 +193,7 @@ function Expiries({ rows, total }: { rows: Extract<Block, { kind: 'expiries' }>[
           <span>{r.name}</span>
           <span className="rc-spx-quiet">{r.mark}</span>
           <span className="rc-spx-diverge" aria-hidden="true">
-            <i data-tone={r.value < 0 ? 'neg' : 'pos'} data-gone={r.mark !== '' || undefined} style={{ left: at(Math.min(0, r.value)), width: `${(Math.abs(r.value) / span) * 100}%` }} />
+            <i data-tone={r.value < 0 ? 'neg' : 'pos'} data-gone={r.gone || undefined} style={{ left: at(Math.min(0, r.value)), width: `${(Math.abs(r.value) / span) * 100}%` }} />
             <b style={{ left: at(0) }} />
           </span>
           <b data-tone={r.value < 0 ? 'neg' : 'pos'}>{r.text}</b>

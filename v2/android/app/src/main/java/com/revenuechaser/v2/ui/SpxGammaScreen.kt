@@ -465,7 +465,7 @@ private fun Odds(o: SpxOdds) = Column(Modifier.semantics(mergeDescendants = true
     if (o.hourly.isNotEmpty()) CoQuiet(o.hourly)
 }
 
-/** An expiry's net GEX on the scale of all of them, 0 where the thin line stands; the one that goes next is faint. */
+/** An expiry's net GEX on the scale of all of them, 0 where the thin line stands; those that have gone, or go tonight, are faint. */
 @Composable
 private fun ExpiryBar(b: SpxBlock.Expiries, r: SpxExpiry) = Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(3.dp)) {
     val c = LocalRc.current
@@ -477,7 +477,7 @@ private fun ExpiryBar(b: SpxBlock.Expiries, r: SpxExpiry) = Column(Modifier.sema
     }
     Canvas(Modifier.fillMaxWidth().height(8.dp)) {
         val (from, to) = b.at(minOf(0.0, r.value)) * size.width to b.at(maxOf(0.0, r.value)) * size.width
-        drawRect(ink.copy(alpha = if (r.mark.isEmpty()) 1f else 0.5f), Offset(from, 0f), Size(maxOf(to - from, 1.dp.toPx()), size.height))
+        drawRect(ink.copy(alpha = if (r.gone) 0.5f else 1f), Offset(from, 0f), Size(maxOf(to - from, 1.dp.toPx()), size.height))
         drawLine(c.muted, Offset(b.at(0.0) * size.width, 0f), Offset(b.at(0.0) * size.width, size.height))
     }
 }

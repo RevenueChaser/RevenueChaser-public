@@ -6,11 +6,13 @@ import hashlib
 import html
 import json
 import re
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
 from revenuechaser.app import dashboard
+from revenuechaser.core import calendar
 from revenuechaser.module_spx_gamma import chain_day, render, run, store, store_reads, v2_split
 from revenuechaser.module_spx_gamma.charts import position_map, tornado
 
@@ -87,7 +89,7 @@ def test_a_day_of_the_chain_has_a_figure_in_every_tile(served):
     said = {t["label"]: (t["value"], t["note"], t["tone"]) for t in tiles}
     assert said["Expected move"] == (f"±{snapshot['expected_move']['points']:,.1f}", "one session, from IV", "")
     assert said["IV30"] == ("21.0%", "at the money, from the chain", "")
-    assert said["Expires tonight"] == ("+350.0K", "2026-12-11, 50% of net gamma", "pos")
+    assert said["Expires tonight"] == ("+350.0K", "50% of net gamma", "pos")
     assert not {"Straddle", "Net premium"} & set(said), "no figure stands under a name it is not"
     # A day of Unusual Whales keeps its own figures, and a figure from a later session its "n/a (historical)".
     kept = {name: [t["label"] for b in _blocks(_get(f"?day={rows.DAYS[name][0]}"), "tiles") for t in b["tiles"]] for name in ("uw", "later")}
@@ -122,7 +124,8 @@ def test_the_bars_by_expiry_add_up_to_the_net_gamma_and_the_next_one_is_marked(s
     assert "the source's own sum over the expiries differs" in json.dumps(_get()["groups"]) and "sum over the expiries differs" not in json.dumps(body)
 
 
-def test_the_later_expiries_are_one_bar_and_a_settled_one_is_none():
+def test_the_later_expiries_are_one_bar_and_a_settled_one_is_none(monkeypatch):
+    monkeypatch.setattr(calendar, "_now", lambda: rows.MORNING)
     days = ["2026-12-10"] + [f"2026-12-{d}" for d in range(11, 31)]
     live = [{"expiry": d, "dte": float(i), "net_gex": 10.0 * i - 45.0} for i, d in enumerate(days)]
     total = sum(r["net_gex"] for r in live[1:])
@@ -142,17 +145,36 @@ def test_dealers_hedge_against_the_move_when_gamma_is_positive_and_with_it_when_
     assert v2_split._hedge({"current_level": 6800.0, "strike_exposures": []})["kind"] == "note"
 
 
-@pytest.mark.parametrize(("front", "label", "note"), [
-    ({"dte": 1.0, "share_pct": 50.0}, "Expires tonight", "2026-12-11, 50% of net gamma"),
-    ({"dte": 3.0, "share_pct": 50.0}, "Expires next", "2026-12-11, 50% of net gamma"),        # a Friday's chain: Monday is next
-    ({"dte": 1.0, "share_pct": -40.0}, "Expires tonight", "2026-12-11, all expiries +700.0K"),    # the two have opposite signs: no share
+@pytest.mark.parametrize(("now", "label", "marks"), [
+    ("2026-12-10T22:00", "Next expiry 2026-12-11", ["expires next", ""]),       # the evening of the chain itself
+    ("2026-12-11T13:00", "Expires tonight", ["gone tonight", ""]),
+    ("2026-12-11T20:59", "Expires tonight", ["gone tonight", ""]),
+    ("2026-12-11T21:00", "Expired 2026-12-11", ["expired", "expires next"]),    # 16:00 in New York: it has closed
+    ("2027-01-02T15:00", "Expired 2026-12-11", ["expired", "expires next"]),    # an old day opened later
+    ("2027-01-20T15:00", "Expired 2026-12-11", ["expired", "expired"]),
 ])
-def test_what_expires_next_is_called_tonight_only_when_it_is(front, label, note):
-    snapshot = {**rows.chain_snapshot()}
-    snapshot["expiry_distribution"] = [{**r, "dte": front["dte"]} if r["expiry"] == "2026-12-11" else r for r in snapshot["expiry_distribution"]]
-    snapshot["front_expiry_share"] = {**snapshot["front_expiry_share"], "share_pct": front["share_pct"]}
+def test_an_expiry_goes_tonight_by_todays_date_not_by_the_chains(monkeypatch, now, label, marks):
+    monkeypatch.setattr(calendar, "_now", lambda: datetime.fromisoformat(now).replace(tzinfo=timezone.utc))
+    snapshot = rows.chain_snapshot()
     tile = v2_split._chain_tiles(snapshot, {"front_share": render._front_share(snapshot)})["Net premium"]
-    assert (tile["label"], tile["note"]) == (label, note)
+    bars = v2_split._expiry_group(snapshot, {})["blocks"][0]["rows"]
+    assert (tile["label"], [r["mark"] for r in bars]) == (label, marks)
+    assert [r["gone"] for r in bars] == [m in ("expired", "gone tonight") for m in marks]
+
+
+def test_the_page_is_drawn_again_when_an_expiry_has_passed(served, monkeypatch):
+    def label():
+        return [t["label"] for b in _blocks(_get(f"?day={rows.CHAIN_DAY}"), "tiles") for t in b["tiles"]][2]
+    assert label() == "Expires tonight"
+    monkeypatch.setattr(calendar, "_now", lambda: rows.MORNING + timedelta(days=1))
+    assert label() == "Expired 2026-12-11"
+
+
+@pytest.mark.parametrize(("share", "note"), [(50.0, "50% of net gamma"), (-40.0, "all expiries +700.0K")])     # opposite signs: no share
+def test_what_goes_next_says_its_part_of_the_net_gamma(share, note):
+    snapshot = rows.chain_snapshot()
+    snapshot["front_expiry_share"] = {**snapshot["front_expiry_share"], "share_pct": share}
+    assert v2_split._chain_tiles(snapshot, {"front_share": render._front_share(snapshot)})["Net premium"]["note"] == note
 
 
 def test_the_30_day_volatility_is_between_the_two_expiries_around_it():

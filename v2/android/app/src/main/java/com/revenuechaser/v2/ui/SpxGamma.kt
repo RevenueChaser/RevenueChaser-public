@@ -51,8 +51,8 @@ class SpxPair(val label: String, val value: SpxText, val more: String)
 class SpxCard(val title: String, val tag: String, val badges: List<Pair<SpxText, String>>, val legs: List<SpxText>, val blocks: List<SpxBlock>)
 class SpxStep(val n: String, val step: String, val reading: String, val state: SpxText, val on: Boolean)
 class SpxTile(val tile: RelTile, val tone: String)
-/** [mark] stands on the expiry that goes next. */
-class SpxExpiry(val name: String, val value: Double, val text: String, val mark: String)
+/** [mark] says which has expired, goes tonight or goes next; [gone] is true of the first two. */
+class SpxExpiry(val name: String, val value: Double, val text: String, val mark: String, val gone: Boolean = false)
 /** A level of the price ladder; spot is a rung of its own. */
 class SpxRung(val label: String, val value: String, val note: String, val at: Double?, val spot: Boolean = false)
 class SpxOdds(val name: SpxText, val share: String, val text: String, val hourly: String) {
@@ -141,7 +141,7 @@ private fun block(o: JsonObject): SpxBlock? = when (o.txt("kind")) {
     "steps" -> SpxBlock.Steps(o.objects("rows").map { SpxStep(it.txt("n"), it.txt("step"), it.txt("reading"), SpxText(it.txt("state"), it.txt("tone")), it.truthy("on")) })
     "verdict", "hero" -> SpxBlock.Big(o.txt("label"), o.txt("value"), o.txt("note"))
     "levels" -> SpxBlock.Levels(o.num("spot"), o.objects("rows").map { SpxRung(it.txt("label"), it.txt("value"), it.txt("note"), it.num("at")) })
-    "expiries" -> SpxBlock.Expiries(o.objects("rows").map { SpxExpiry(it.txt("name"), it.real("value"), it.txt("text"), it.txt("mark")) }, o.txt("total"))
+    "expiries" -> SpxBlock.Expiries(o.objects("rows").map { SpxExpiry(it.txt("name"), it.real("value"), it.txt("text"), it.txt("mark"), it.truthy("gone")) }, o.txt("total"))
     "tiles" -> SpxBlock.Tiles(o.objects("tiles").map { SpxTile(RelTile(it.txt("label"), it.txt("value"), listOfNotNull(it.str("note"))), it.txt("tone")) })
     "rules" -> SpxBlock.Rules(o.objects("rows").map { it.txt("k") to it.txt("v") })
     "odds" -> SpxBlock.Odds(o.objects("rows").map { SpxOdds(SpxText(it.txt("name"), it.txt("tone")), it.txt("pct"), it.txt("text"), it.txt("hourly")) })
