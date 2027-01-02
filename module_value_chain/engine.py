@@ -431,11 +431,12 @@ def _xbrl_customer_edges(ticker: str, customers: list[dict], names: dict | None 
         if hit is None and aliases.FILER_NAMES.get((ticker, aliases.strict(name)), "") is None:
             hit = {"name": name, "ticker": ""}      # a known customer without a line here keeps its share (ALSN, #3521)
         pct, compustat = round(float(c["share"]) * 100, 2), c.get("source") == _COMPUSTAT
-        if hit is None or pct <= 0 or aliases.issuer(hit["ticker"]) == me or hit["ticker"] in out or (
+        key = hit and (hit["ticker"] or aliases.strict(name))
+        if hit is None or pct <= 0 or aliases.issuer(hit["ticker"]) == me or key in out or (
                 compustat and (ticker, hit["ticker"]) in _NOT_THE_CUSTOMER):
             continue        # a share of nothing would take the place of a stated one (#2637)
         age = _age(c.get("period_end"), filed)
-        out[hit["ticker"]] = {
+        out[key] = {
             "dst_name": hit["name"], "dst_ticker": hit["ticker"], "relation": "customer",
             "snippet": _compustat_text(c["customer"], pct, c.get("period_end")) if compustat else (
                 f"Annual report XBRL: {c['customer']} {pct:g}% of {'a part of the ' if _of_a_part(c) else ''}revenue "
@@ -671,8 +672,9 @@ def _party_relation(edge: dict) -> tuple[str, str]:
 
 
 def _compustat_government(edge: dict) -> bool:
-    """Compustat's US-government row (``_government_edge``), the one row of its that has no ticker."""
-    return edge.get("source") == "compustat" and not edge.get("dst_ticker")
+    """Compustat's US-government row (``_government_edge``), told by its name: a customer that ``aliases.FILER_NAMES`` gives
+    no ticker has none either (Allison's Daimler, #3521)."""
+    return edge.get("source") == "compustat" and edge.get("dst_name") == aliases.US_GOVERNMENT
 
 
 def _yields(edge: dict) -> bool:
