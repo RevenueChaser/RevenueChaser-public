@@ -585,13 +585,15 @@ class BuildFile:
         that window: a build holding fewer sessions than the live file's own window is refused (#292 N-4). A drop of
         :data:`PLANNED_SHRINKS` passes once, inside its range (#3510).
         """
-        _mark_landed_shrinks(self.con, self.kind)
-        self.con.execute("CHECKPOINT")
-        self.close()
+        relax = frozenset(allow_shrink)
         try:
+            _mark_landed_shrinks(self.con, self.kind, relax)
+            self.con.execute("CHECKPOINT")
+            self.close()
             _verify(self.kind, self.path, expected_counts, list(checks))
-            shrank = _verify_against_live(self.kind, self.path, relax=frozenset(allow_shrink))
+            shrank = _verify_against_live(self.kind, self.path, relax=relax)
         except Exception as e:
+            self.close()
             _remove(self.path)
             raise SwapRefused(f"{self.kind} build {self.build_id} refused: {e}") from e
         live, prev = live_path(self.kind), prev_path(self.kind)
@@ -725,10 +727,11 @@ def _window_values(path: Path, windows: dict[str, tuple[str, str]]) -> dict[str,
         con.close()
 
 
-def _planned_shrinks(kind: str, table: str) -> dict[str, PlannedShrink]:
-    """The entries of :data:`PLANNED_SHRINKS` for ``table`` of ``kind``, by their mark."""
-    return {f"{p.table}@{p.version}:{p.low}-{p.high}": p for p in PLANNED_SHRINKS
-            if (p.kind, p.table) == (kind, table) and p.version <= SERVING_SCHEMA_VERSION[kind]}
+def _planned_shrinks(kind: str) -> dict[str, PlannedShrink]:
+    """The entries of :data:`PLANNED_SHRINKS` for ``kind``, by their mark. It names the pull request and not the range,
+    which may be corrected after the drop has landed."""
+    return {f"{p.table}#{p.pr}": p for p in PLANNED_SHRINKS
+            if p.kind == kind and p.version <= SERVING_SCHEMA_VERSION[kind]}
 
 
 def _landed_shrinks(kind: str) -> set[str]:
@@ -744,18 +747,27 @@ def _landed_shrinks(kind: str) -> set[str]:
     return {mark for marks, in rows for mark in (marks or "").split()}
 
 
-def _mark_landed_shrinks(con: duckdb.DuckDBPyConnection, kind: str) -> None:
-    """Write into the build's version row which planned shrinks have landed: the live file's, and those whose ``high`` a
-    table of this build has come down to, also when it went past ``low`` and was let in by hand. That is what makes an
-    entry pass once (#3510). Only the marks of entries still in code: a change that was reverted can land again.
+def _mark_landed_shrinks(con: duckdb.DuckDBPyConnection, kind: str, relax: frozenset[str]) -> None:
+    """Write into the build's version row which planned shrinks have landed: the live file's, those whose ``high`` a
+    table of this build has come down to, and those of a table let in by hand (``relax``) that lost more than the guard
+    allows, wherever it came down to. That is what makes an entry pass once (#3510). Only the marks of entries still in
+    code: a change that was reverted can land again.
 
     In the file and not beside it, so the way back to the file before opens the entry again; a column and not a table,
     so code from before it can still replace the file (and drops the marks)."""
-    landed, marks = _landed_shrinks(kind), set()
-    tables = {r[0] for r in con.execute("SELECT table_name FROM duckdb_tables()").fetchall()}
-    for table in {p.table for p in PLANNED_SHRINKS if p.kind == kind} & tables:
-        rows = con.execute(f'SELECT count(*) FROM "{table}"').fetchone()[0]
-        marks |= {mark for mark, p in _planned_shrinks(kind, table).items() if mark in landed or rows <= p.high}
+    planned = _planned_shrinks(kind)
+    if not planned:
+        return
+    marks = _landed_shrinks(kind) & planned.keys()
+    live = _counts(live_path(kind)) if live_path(kind).exists() else {}
+    tables = {r[0] for r in con.execute("SELECT table_name FROM duckdb_tables() WHERE database_name = "
+                                        "current_database()").fetchall()}
+    for mark, p in planned.items():
+        if p.table in tables:
+            rows = con.execute(f'SELECT count(*) FROM main."{p.table}"').fetchone()[0]
+            by_hand = p.table in relax and rows < live.get(p.table, 0) * (1 - MAX_SHRINK)
+            if rows <= p.high or by_hand:
+                marks.add(mark)
     if marks:
         con.execute(f"ALTER TABLE {VERSION_TABLE} ADD COLUMN IF NOT EXISTS landed_shrinks TEXT")
         con.execute(f"UPDATE {VERSION_TABLE} SET landed_shrinks = ?", (" ".join(sorted(marks)),))
@@ -765,7 +777,7 @@ def _shrink_plan(kind: str, table: str, rows: int) -> str:
     """What :data:`PLANNED_SHRINKS` says to ``table`` coming down to ``rows``: ``"open"``, a pull request meant it;
     ``"closed"``, an entry fits but a build has landed it, or the live file's version is a later one or cannot be read;
     ``"none"``."""
-    planned = {mark: p for mark, p in _planned_shrinks(kind, table).items() if p.low <= rows <= p.high}
+    planned = {mark: p for mark, p in _planned_shrinks(kind).items() if p.table == table and p.low <= rows <= p.high}
     if not planned:
         return "none"
     at, landed = live_version(kind), _landed_shrinks(kind)

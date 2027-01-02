@@ -441,10 +441,9 @@ def test_a_shrink_under_the_limit_swaps_in_and_leaves_a_build_issue():
 
 def _plan(monkeypatch, *entries: tuple) -> None:
     """``PLANNED_SHRINKS`` holding ``entries``: (kind, table, version, low, high), from pull requests 1, 2, ..."""
-    plan = getattr(serving, "PlannedShrink", None)
-    made = [(*e, n) for n, e in enumerate(entries, 1)]
-    made = [plan(**dict(zip(plan._fields, e))) for e in made] if plan else made
-    monkeypatch.setattr(serving, "PLANNED_SHRINKS", tuple(made), raising=False)
+    plan = getattr(serving, "PlannedShrink", lambda *fields: fields)
+    made = tuple(plan(*e, n) for n, e in enumerate(entries, 1))
+    monkeypatch.setattr(serving, "PLANNED_SHRINKS", made, raising=False)
 
 
 def _rows(table: str = "t") -> int:
@@ -654,10 +653,39 @@ def test_3510_a_live_file_without_a_readable_version_opens_no_entry(monkeypatch)
         _build_t(5)
 
 
+def _faults(entries) -> list[str]:
+    """What keeps an entry from being met, or makes it let through more than one drop."""
+    from revenuechaser.rcdata.build import DATASETS
+    served = {(ds.kind, table) for ds in DATASETS.values() for table in ds.tables}
+    found = []
+    for kind, table, version, low, high, pr in entries:
+        if (kind, table) not in served:
+            found.append(f"{kind} has no table {table}")
+        elif version > serving.SERVING_SCHEMA_VERSION[kind]:
+            found.append(f"{table}: no build reaches version {version}")
+        if not 1 <= low <= high <= low * 1.05:
+            found.append(f"{table}: {low} to {high} is no range, or wider than 5 %")
+        if [(e[0], e[1], e[5]) for e in entries].count((kind, table, pr)) > 1:
+            found.append(f"{table}: two entries of pull request {pr}")
+    return found
+
+
 def test_3510_each_entry_in_code_can_be_met_and_is_narrow():
-    for kind, table, version, low, high in serving.PLANNED_SHRINKS:
-        assert version <= serving.SERVING_SCHEMA_VERSION[kind], f"{table}: no build reaches version {version}"
-        assert 1 <= low <= high <= low * 1.05, f"{table}: {low} to {high} is no range, or wider than 5 %"
+    assert _faults(serving.PLANNED_SHRINKS) == []
+
+
+@pytest.mark.parametrize("changed, says", [
+    ({}, None),
+    ({"kind": "market"}, "market has no table fund_debt_holding"),
+    ({"version": 999}, "no build reaches"),
+    ({"low": 40_000}, "wider than 5 %"),
+    ({"low": 0, "high": 0}, "no range"),
+])
+def test_3510_what_is_wrong_with_an_entry(changed, says):
+    entry = serving.PlannedShrink("ownership", "fund_debt_holding", 14, 42_000, 43_000, 3166)._replace(**changed)
+    found = _faults([entry])
+    assert (says in found[0]) if says else found == []
+    assert len(_faults([entry, entry])) == 2 * len(found) + 2
 
 
 def _build_window(days: list[str], rows_per: int = 10, **swap_kw) -> None:

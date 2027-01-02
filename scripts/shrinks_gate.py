@@ -9,15 +9,16 @@ of these, the first once for each table:
 
   Shrinks: <table> <before> -> <after>
         and ``PLANNED_SHRINKS`` in ``rcdata/serving_versions.py`` has the entry that lets this drop through: the table, the store's
-        serving version of today, and a range that holds <after> and not <before>. A drop the swap lets go by itself needs none:
-        up to 1 %, or a table of ``SHRINKS_BY_CHOICE``.
+        serving version of today, a range that holds <after> and not <before>, and the number of this pull request (an older one's
+        entry may be used up). That the table is the store's own is a unit test's (``test_serving.py``). A drop the swap lets go by
+        itself needs none: up to 1 %, or a table of ``SHRINKS_BY_CHOICE``, unless it empties.
   Shrinks: none - <how it was counted>
 
 shortcut: it reads that the line is there, not that the count is right. A wrong ``none`` is still stopped by the swap.
 
 Usage:
   python scripts/shrinks_gate.py BASE_REF    the checked-out pull request against its merge-base with BASE_REF. The body comes from
-                                             PR_BODY. Prints one JSON line and, under GitHub Actions, writes the outputs ``shrinks``
+                                             PR_BODY, its number from PR_NUMBER. Prints one JSON line and, under GitHub Actions, writes the outputs ``shrinks``
                                              (pass | fail | skipped) and ``shrinks_note``. Always exits 0: job ``merge-gate``
                                              reads the output.
 """
@@ -38,8 +39,8 @@ else:                   # run as a script: this folder is on the path
 
 VERSIONS = Path(__file__).resolve().parents[1] / "rcdata" / "serving_versions.py"
 MAX_SHRINK = 0.01       # ``rcdata/serving.py``'s, which cannot be imported here
-# One drop a line: a second arrow is a second table, which would go unread.
-DROP = re.compile(r"(\w+)\s+(\d[\d,]*)\s*(?:->|→)\s*(\d[\d,]*)(?!\w|\.\d)(?!.*(?:->|→))")
+# One drop a line and nothing behind it: a second table there would go unread.
+DROP = re.compile(r"(\w+)\s+(\d[\d,]*)\s*(?:->|→)\s*(\d[\d,]*)(?:\s+rows)?\s*\.?")
 
 
 def builds(path: str) -> bool:
@@ -52,28 +53,35 @@ def in_code() -> dict:
     return runpy.run_path(str(VERSIONS))
 
 
-def problem(value: str, code: dict) -> str | None:
-    """What is wrong with one ``Shrinks:`` value; None when it holds."""
+def problem(value: str, code: dict, pr: int) -> str | None:
+    """What is wrong with one ``Shrinks:`` value of pull request ``pr``; None when it holds."""
+    value = re.sub(r"[`*]", "", value).strip()
     if value[:4].lower() == "none":
+        if "->" in value or "→" in value:
+            return "a drop stands behind 'none'; give it a line of its own"
         return None if pr_body.reason("n/a" + value[4:]) else "'none' does not say how it was counted"
-    drop = DROP.match(value)
+    drop = DROP.fullmatch(value)
     if not drop:
         return "the 'Shrinks:' line is not in the form asked for"
     table, before, after = drop[1], *(int(n.replace(",", "")) for n in drop.groups()[1:])
+    if after >= before:
+        return f"{table} does not get smaller from {before} to {after}"
+    if not after and table not in code["EMPTIES_BY_CHOICE"]:
+        return f"{table} empties, which the swap refuses"
     if table in code["SHRINKS_BY_CHOICE"] or after >= before * (1 - MAX_SHRINK):
         return None
-    for kind, name, version, low, high in code["PLANNED_SHRINKS"]:
-        if name == table and version == code["SERVING_SCHEMA_VERSION"][kind] and low <= after <= high < before:
+    for kind, name, version, low, high, by in code["PLANNED_SHRINKS"]:
+        if (name, version, by) == (table, code["SERVING_SCHEMA_VERSION"][kind], pr) and low <= after <= high < before:
             return None
-    return (f"{table} has no entry in PLANNED_SHRINKS (rcdata/serving_versions.py) of today's serving version whose range "
-            f"holds {after} and not {before}")
+    return (f"{table} has no entry in PLANNED_SHRINKS (rcdata/serving_versions.py) of today's serving version and pull request "
+            f"{pr} whose range holds {after} and not {before}")
 
 
-def verdict(files: list[str], body: str, code: dict) -> dict:
+def verdict(files: list[str], body: str, code: dict, pr: int) -> dict:
     if not files:
         return {"shrinks": "skipped", "note": "no store build changed"}
     values = pr_body.lines("Shrinks", body)
-    problems = [p for p in (problem(value, code) for value in values) if p] if values else ["no 'Shrinks:' line in the PR body"]
+    problems = [p for p in (problem(value, code, pr) for value in values) if p] if values else ["no 'Shrinks:' line in the PR body"]
     if not problems:
         return {"shrinks": "pass", "note": "; ".join(values)}
     named = ", ".join(files[:3]) + (f" and {len(files) - 3} more" if len(files) > 3 else "")
@@ -82,11 +90,11 @@ def verdict(files: list[str], body: str, code: dict) -> dict:
         "'Shrinks: <table> <before> -> <after>' for each one that gets smaller, or 'Shrinks: none - <how it was counted>'.")}
 
 
-def from_checkout(base_ref: str, body: str) -> dict:
+def from_checkout(base_ref: str, body: str, pr: int) -> dict:
     # --no-renames: a moved file shows under its old and its new name. quotePath: without it git writes é.py in quotes.
     diff = subprocess.run(["git", "-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", f"{base_ref}...HEAD"],
                           capture_output=True, text=True, check=True)
-    return verdict([path for path in diff.stdout.splitlines() if builds(path)], body, in_code())
+    return verdict([path for path in diff.stdout.splitlines() if builds(path)], body, in_code(), pr)
 
 
 def main(argv: list[str]) -> int:
@@ -94,7 +102,7 @@ def main(argv: list[str]) -> int:
         print(__doc__)
         return 2
     try:
-        result = from_checkout(argv[0], os.environ.get("PR_BODY", ""))
+        result = from_checkout(argv[0], os.environ.get("PR_BODY", ""), int(os.environ["PR_NUMBER"]))
     except Exception as error:  # the gate must never hide the test results of the same run
         result = {"shrinks": "fail", "note": f"shrinks_gate.py could not read the diff: {error}"}
     pr_body.say(json.dumps(result))

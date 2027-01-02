@@ -1063,9 +1063,10 @@ calendar is a forward window and a snapshot day's partition is replaced whole by
 shrink by any amount and still may not empty, except the tables of `serving.EMPTIES_BY_CHOICE` (`market_news`,
 `company_news`: a 7-day window of one feed, which a feed stopped for 7 days empties; #2600, avo 21 Dec 2026), whose
 alert on the newest story's age fires first. A drop a pull request means stands in
-`serving.PLANNED_SHRINKS` (store, table, serving version, lowest and highest row count; #3510): the swap accepts it once and
+`serving.PLANNED_SHRINKS` (store, table, serving version, lowest and highest row count, pull request; #3510): the swap accepts it once and
 only inside that range. The build that lands it writes that into its own version row (`landed_shrinks`), which later builds
-carry on, so the next loss of the same rows is refused again. `merge-gate` asks a pull request that changes `rcdata/build/`
+carry on, so the next loss of the same rows is refused again. A drop of the table let in by hand uses the entry up too,
+and so does a real loss that falls inside the range before the meant one (a count cannot tell them apart). `merge-gate` asks a pull request that changes `rcdata/build/`
 which tables it makes smaller (`scripts/shrinks_gate.py`). A build also refuses
 a missing Parquet root (the raw disk not mounted). `prices` adds a guard of its own before the swap (`rcdata/build/prices/serving.py` `_refuse_shrink`): `price_bar_daily` is compared with the live file **per security id** as well as over the file, so a name it goes on serving with fewer bars refuses the build even when the table grows (#1096, avo 19 Nov 2026). The per-id check has a tolerance of `5` bars (`PER_ID_SHRINK_BARS`), which is what a source restating the last days of one name costs; a shortfall within it is named in the build note instead of refused, and the file total may not shrink at all whatever the per-id counts are. A name no source returns a bar for at all keeps its stored bars, carried over from the live file (#1088). Then the live file is copied to `<kind>.prev.duckdb` under
 `serving_prev/` of the raw root (the HDD; `RC_SERVING_PREV_DIR` moves it) and

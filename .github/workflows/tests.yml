@@ -201,6 +201,7 @@ jobs:
         env:
           BASE: origin/${{ github.base_ref }}
           PR_BODY: ${{ github.event.pull_request.body }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: python scripts/shrinks_gate.py "$BASE" || { echo "shrinks=fail"; echo "shrinks_note=shrinks_gate.py crashed before its verdict"; } >> "$GITHUB_OUTPUT"
 
   unit:
