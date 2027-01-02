@@ -149,9 +149,11 @@ DEAD_DAYS = 45
 UNTRADED_SESSIONS, DELISTED_SESSIONS = 60, 5
 #: How many days before those 60 sessions a Form 25 still counts: BRAG traded for nine days after its own.
 FORM_25_BEFORE = 30
-#: More members than this leaving at once for want of a trade are a short price file, not halted companies (8 on 29 Dec
-#: 2026): none of them leaves (the outside read of #3108).
+#: More members than this that Compustat does not even price any more, leaving at once, are a short price file, not
+#: halted companies (8 on 29 Dec 2026, the priced ones counted): none of them leaves (the outside read of #3108).
 MAX_UNPRICED = 20
+#: How the ``reason`` of a stock that left by this rule begins; the change row is read back (:func:`_untraded_stocks`).
+NO_TRADE, FORM_25 = "no trade", "Form 25 filed"
 #: The ``rule`` of a fund that entered because it is on a list the jobs read (rule E).
 JOB_LIST = "job_list"
 
@@ -351,23 +353,25 @@ def _etfs(con: duckdb.DuckDBPyConnection, rules: Rules) -> list[dict]:
 
 def priced_since(tickers: list[str], since: date, traded: bool = False) -> set[str] | None:
     """The tickers with a bar on or after ``since`` in the raw Alpaca or Yahoo bar Parquet (``traded``: a bar with a
-    volume), or None when neither is there at all (an input outage is no evidence that a fund stopped trading)."""
+    volume), or None when neither has a bar of any name since then: an input outage, files that are only old among
+    them, is no evidence that a name stopped trading."""
     root = base.parquet_root()
     alpaca = [f for f in (root / "alpaca" / "bars").glob("date=*/part-0.parquet")
               if f.parent.name[5:] >= since.isoformat()]
     yahoo = sorted((root / "yfinance" / "bars").glob("ticker=*/part-0.parquet"))
     if not alpaca and not yahoo:
         return None
-    wanted = sorted({str(t).strip().upper() for t in tickers if str(t or "").strip()})
-    parts = [f"SELECT ticker FROM read_parquet([{', '.join(base.sql_path(f) for f in files)}], union_by_name = true) "
-             f"WHERE session_date >= DATE '{since.isoformat()}' AND ticker IN (SELECT unnest(?))"
-             + (" AND volume > 0" if traded else "")
-             for files in (alpaca, yahoo) if files]
+    wanted = {str(t).strip().upper() for t in tickers if str(t or "").strip()}
+    bars = " UNION ALL ".join(
+        f"SELECT ticker, {'volume > 0' if traded else 'TRUE'} AS counts FROM read_parquet("
+        f"[{', '.join(base.sql_path(f) for f in files)}], union_by_name = true) "
+        f"WHERE session_date >= DATE '{since.isoformat()}'" for files in (alpaca, yahoo) if files)
     con = base.scratch_con()
     try:
-        return {t for (t,) in con.execute(" UNION ".join(parts), [wanted] * len(parts)).fetchall()}
+        seen = con.execute(f"SELECT ticker, coalesce(bool_or(counts), FALSE) FROM ({bars}) GROUP BY 1").fetchall()
     finally:
         con.close()
+    return {t for t, counts in seen if counts and t in wanted} if seen else None
 
 
 def _dead_funds(etfs: list[dict], as_of: date) -> set[str]:
@@ -403,59 +407,92 @@ def _form_25(ciks: dict[str, str | None], since: date, as_of: date) -> set[str]:
     return out
 
 
-def _untraded_stocks(stocks: list[dict], live: list[dict] | None, as_of: date) -> dict[str, str]:
-    """``{ticker: why}`` of the stocks that are no members because they do not trade (#3320, avo 29 Dec 2026): no trade in
-    Compustat's newest :data:`UNTRADED_SESSIONS` sessions, or in its newest :data:`DELISTED_SESSIONS` when a Form 25 is
-    filed. A trade is a day with a volume, in Compustat (by the security or its ticker), Alpaca or Yahoo: Compustat and
-    Yahoo go on pricing a halted stock without one (SVA, halted since February 2019, had a Yahoo day in November 2026).
+def _first_listed(con: duckdb.DuckDBPyConnection) -> dict[str, date]:
+    """``{ticker: day}`` of the first stored SEC list that holds the ticker under the company that has it now."""
+    return dict(con.execute("SELECT s.ticker, min(h.source_as_of) FROM security s JOIN stg_sec_all h "
+                            "ON h.ticker = s.ticker AND h.cik = s.cik GROUP BY 1").fetchall())
+
+
+def _untraded_stocks(stocks: list[dict], live: list[dict] | None, as_of: date,
+                     first_listed: dict[str, date]) -> tuple[dict[str, str], set[str]]:
+    """``({ticker: why}, shown)`` of the stocks that are no members because they do not trade (#3320, avo 29 Dec 2026):
+    no trade in Compustat's newest :data:`UNTRADED_SESSIONS` sessions, or in its newest
+    :data:`DELISTED_SESSIONS` when a Form 25 is filed. A trade is a day with a volume, in Compustat (by the security or
+    its ticker), Alpaca or Yahoo: Compustat and Yahoo go on pricing a halted stock without one (SVA, halted since February 2019, had a Yahoo day in November 2026).
 
     A Form 25 alone says little: it may be for a warrant, a note or another exchange (59 of the 66 members with one in 60
     days traded on). A stock that first entered less than :data:`DEAD_DAYS` days ago is not asked: it may not trade yet
-    (#3009: RZRA, TRCX). The first day comes from the changes table too, so a stock that left stays out until it trades,
-    and is back with the first trade in Compustat, which prices members and others alike. Nothing is
-    dropped with fewer sessions than that in Compustat's files, or with no bar source at all; when more than
-    :data:`MAX_UNPRICED` members would leave at once, none does (``rows``).
+    (#3009: RZRA, TRCX), nor one whose company is that new on the ticker (``first_listed``). The first day
+    comes from the changes table too. A stock that left by this rule stays out until its first trade in
+    Compustat, which prices members and others alike. A session is a day with at least half of Compustat's usual number
+    of trades, so a day that is only half loaded is none. No member is dropped with fewer sessions than that in Compustat's files, or while neither
+    Alpaca nor Yahoo has a bar of anybody.
+
+    ``shown`` are the ones Compustat still prices in the newest sessions, without a trade: the stock is silent, not the
+    file. Of the others, when more than :data:`MAX_UNPRICED` members would leave at once, none does (``rows``).
 
     shortcut: Yahoo and Alpaca are asked for members only, so a dropped stock comes back by Compustat's trade or a manual
     add; one that trades only where the Compustat pull does not look (never on a big exchange) needs the add."""
+    members = {r["ticker"] for r in live or []}
     came = [(r["ticker"], r["entered_on"]) for r in live or []]
-    came += [(r["ticker"], r["as_of"]) for r in stage.live_rows(CHANGES, ["ticker", "change", "as_of"]) or []
-             if r["change"] == ENTERED]
-    old = {t for t, day in came if day is not None and day <= as_of - timedelta(days=DEAD_DAYS)}
+    left: dict[str, tuple[date, str]] = {}                      # left by this rule and not back since -> when and why
+    for r in sorted(stage.live_rows(CHANGES, ["ticker", "change", "reason", "as_of"]) or [],
+                    key=lambda r: (r["as_of"] or date.min, r["change"] == LEFT)):
+        if r["change"] == ENTERED:
+            came.append((r["ticker"], r["as_of"]))
+            left.pop(r["ticker"], None)
+        elif r["ticker"] not in members and str(r["reason"] or "").startswith((NO_TRADE, FORM_25)):
+            left[r["ticker"]] = (r["as_of"], r["reason"])
+    long_ago = as_of - timedelta(days=DEAD_DAYS)
+    old = {t for t, day in came if day is not None and day <= long_ago and first_listed.get(t, date.min) <= long_ago}
     files = etf_mod.secd_files(as_of)
     cand = [s for s in stocks if s["ticker"] in old]
+    still_out = {s["ticker"]: left[s["ticker"]][1] for s in cand if s["ticker"] in left}
     if not cand or not files:
-        return {}
-    traded = (f"FROM read_parquet([{', '.join(base.sql_path(f) for f in files)}], union_by_name = true) "
-              f"WHERE {secd.PRICED} AND cshtrd > 0 AND datadate <= DATE '{as_of.isoformat()}'")
+        return still_out, set()
+    priced = (f"FROM read_parquet([{', '.join(base.sql_path(f) for f in files)}], union_by_name = true) "
+              f"WHERE {secd.PRICED} AND datadate <= DATE '{as_of.isoformat()}'")
+    keys_sql = "gvkey || ':' || iid, replace(upper(tic), '.', '-')"
     con = base.scratch_con()
     try:
-        days = [d for (d,) in con.execute(f"SELECT DISTINCT datadate {traded} ORDER BY 1 DESC LIMIT {UNTRADED_SESSIONS}"
-                                          ).fetchall()]
+        days = [d for (d,) in con.execute(
+            f"SELECT datadate FROM (SELECT datadate, count(*) AS n {priced} AND cshtrd > 0 GROUP BY 1) "
+            f"QUALIFY n >= median(n) OVER () / 2 ORDER BY 1 DESC LIMIT {UNTRADED_SESSIONS}").fetchall()]
+        if len(days) < UNTRADED_SESSIONS:
+            return still_out, set()
         last: dict[str, date] = {}                              # a security and a ticker -> its last trade
-        for *keys, day in con.execute("SELECT gvkey || ':' || iid, replace(upper(tic), '.', '-'), max(datadate) "
-                                      f"{traded} GROUP BY 1, 2").fetchall():
+        for *keys, day in con.execute(
+                f"SELECT {keys_sql}, max(datadate) {priced} AND cshtrd > 0 GROUP BY 1, 2").fetchall():
             last.update({k: max(day, last.get(k, day)) for k in keys if k})
+        seen = {k for row in con.execute(f"SELECT DISTINCT {keys_sql} {priced} AND datadate >= ?",
+                                         [days[DELISTED_SESSIONS - 1]]).fetchall() for k in row if k}
     finally:
         con.close()
-    if len(days) < UNTRADED_SESSIONS:
-        return {}
+
+    def keys_of(s: dict) -> tuple[str, str]:
+        return s["ticker"], f"{s['gvkey']}:{s['iid']}"
 
     def quiet(since: date) -> list[dict]:
-        return [s for s in cand if all(last.get(k, date.min) < since for k in (s["ticker"], f"{s['gvkey']}:{s['iid']}"))]
+        return [s for s in cand if all(last.get(k, date.min) < since for k in keys_of(s))]
 
     long, short = quiet(days[-1]), quiet(days[DELISTED_SESSIONS - 1])
     # A name may trade on for weeks after its Form 25, so the form is looked for that much before the sessions.
     filed = _form_25({s["ticker"]: s["cik"] for s in short}, days[-1] - timedelta(days=FORM_25_BEFORE), as_of)
-    out: dict[str, str] = {}
+    # A Form 25 is looked for in a window that moves on, so a stock that left by one stays out by the change row itself.
+    # Its last trade then was more than DELISTED_SESSIONS days before it left; a later one brings it back.
+    out = {}
+    for s in cand:
+        t = s["ticker"]
+        if t in left:
+            back = left[t][0] - timedelta(days=DELISTED_SESSIONS)
+            if all(last.get(k, date.min) < back for k in keys_of(s)):
+                out[t] = left[t][1]
     for tickers, since, why in (
-            (sorted(filed), days[DELISTED_SESSIONS - 1], f"Form 25 filed, no trade in {DELISTED_SESSIONS} sessions"),
-            ([s["ticker"] for s in long], days[-1], f"no trade in {UNTRADED_SESSIONS} sessions")):
+            (sorted(filed), days[DELISTED_SESSIONS - 1], f"{FORM_25}, no trade in {DELISTED_SESSIONS} sessions"),
+            ([s["ticker"] for s in long], days[-1], f"{NO_TRADE} in {UNTRADED_SESSIONS} sessions")):
         barred = priced_since(tickers, since, traded=True) if tickers else set()
-        if barred is None:
-            return {}
-        out.update({t: why for t in tickers if t not in barred})
-    return out
+        out.update({t: why for t in tickers if t not in (members if barred is None else barred)})
+    return out, {s["ticker"] for s in cand if any(k in seen for k in keys_of(s))}
 
 
 def _rows(con: duckdb.DuckDBPyConnection, sql: str) -> list[dict]:
@@ -504,12 +541,12 @@ def rows(ctx: base.RunContext, con: duckdb.DuckDBPyConnection, rules: Rules | No
                 "run_id": ctx.run_id, **dict.fromkeys(FILTER_COLUMNS)}
 
     stocks = _stocks(con, rules)
-    untraded = _untraded_stocks(stocks, live, as_of)
-    leaving = untraded.keys() & {r["ticker"] for r in live or []}
+    untraded, shown = _untraded_stocks(stocks, live, as_of, _first_listed(con))
+    leaving = untraded.keys() & {r["ticker"] for r in live or []} - shown
     if len(leaving) > MAX_UNPRICED:                 # one that left before stays out: it needs a trade to come back
         issues.append(("my_universe_stock_unpriced", "short_file",
-                       f"{len(leaving)} members would leave at once for want of a trade: a price file is short, so none "
-                       "of them leaves"))
+                       f"{len(leaving)} members that no price file shows any more would leave at once: a file is short, "
+                       "so none of them leaves until it is looked at"))
         untraded = {t: why for t, why in untraded.items() if t not in leaving}
     if untraded:
         issues.append(("my_universe_stock_unpriced", STOCK,

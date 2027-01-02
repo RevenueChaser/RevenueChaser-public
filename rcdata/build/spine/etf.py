@@ -451,9 +451,9 @@ def daily_tickers(tickers: list[str], as_of: date | None = None) -> dict[str, tu
     return {str(t): (str(g), str(i), e, d) for t, g, i, e, d in rows}
 
 
-def over_the_counter(as_of: date | None = None) -> dict[tuple[str, str], str]:
-    """``{(gvkey, iid): ticker}`` of the Compustat series that trade over the counter on their own newest priced day, within
-    :data:`TIC_RECENT_DAYS` of Compustat's newest, with the ticker of that day."""
+def over_the_counter(as_of: date | None = None) -> dict[tuple[str, str], tuple[str, date]]:
+    """``{(gvkey, iid): (ticker, day)}`` of the Compustat series that stand over the counter on their own newest priced
+    day, however long ago and with a trade or without: a stock back on an exchange has a newer day there."""
     files = secd_files(as_of)
     if not files:
         return {}
@@ -464,13 +464,13 @@ def over_the_counter(as_of: date | None = None) -> dict[tuple[str, str], str]:
             WITH last_day AS (
                 SELECT gvkey, iid, replace(upper(tic), '.', '-') AS ticker, exchg, datadate
                 FROM read_parquet([{', '.join(base.sql_path(f) for f in files)}], union_by_name = true)
-                WHERE {secd.PRICED_USD} AND cshtrd IS NOT NULL AND tic IS NOT NULL{cutoff}
+                WHERE {secd.PRICED_USD} AND tic IS NOT NULL{cutoff}
                 QUALIFY row_number() OVER (PARTITION BY gvkey, iid ORDER BY datadate DESC) = 1)
-            SELECT gvkey, iid, ticker FROM last_day WHERE exchg IN ({', '.join(map(str, COMPUSTAT_OTC))})
-              AND datadate > (SELECT max(datadate) FROM last_day) - INTERVAL {TIC_RECENT_DAYS} DAY""").fetchall()
+            SELECT gvkey, iid, ticker, datadate FROM last_day
+            WHERE exchg IN ({', '.join(map(str, COMPUSTAT_OTC))})""").fetchall()
     finally:
         con.close()
-    return {(str(g), str(i)): str(t) for g, i, t in rows}
+    return {(str(g), str(i)): (str(t), d) for g, i, t, d in rows}
 
 
 SHARES_X_CLOSE, NCEN_SERIES = "shares_x_close", "ncen_series"

@@ -19,7 +19,7 @@ import duckdb
 import pytest
 
 from revenuechaser.rcdata.build import base
-from revenuechaser.rcdata.build.spine import etf, my_universe, ncen, sec_tickers_mf, security
+from revenuechaser.rcdata.build.spine import etf, my_universe, ncen, sec_tickers, sec_tickers_mf, security
 
 from .test_spine_etf_adv import put_secd, series
 
@@ -32,13 +32,14 @@ def _ctx(as_of=date(2026, 11, 4)) -> base.RunContext:
     return base.RunContext(run_id="run-test", dataset=security.NAME, as_of=as_of)
 
 
-def _con(securities=(), etfs=(), fund_file=None) -> duckdb.DuckDBPyConnection:
-    """``security``, ``etf`` and the N-CEN filer staging ``etf.TRUST_SQL`` reads; ``fund_file`` (ETF tickers) adds
-    the SEC fund file's staging, which only the spine build holds."""
+def _con(securities=(), etfs=(), fund_file=None, sec_lists=()) -> duckdb.DuckDBPyConnection:
+    """``security``, ``etf``, the stored SEC lists and the N-CEN filer staging ``etf.TRUST_SQL`` reads; ``fund_file``
+    (ETF tickers) adds the SEC fund file's staging, which only the spine build holds."""
     con = duckdb.connect()
     base.rows_table(con, "security", _plain(security.SECURITY), list(securities))
     base.rows_table(con, "etf", _plain(etf.SCHEMA), list(etfs))
     base.rows_table(con, ncen.FILERS, ncen.FILER, [])
+    base.rows_table(con, "stg_sec_all", sec_tickers.SCHEMA, list(sec_lists))
     if fund_file is not None:
         base.rows_table(con, "stg_sec_mf", sec_tickers_mf.SCHEMA, [{"ticker": t, "is_etf": True} for t in fund_file])
     return con
@@ -798,6 +799,9 @@ def test_priced_since_reads_the_alpaca_and_yahoo_bars_on_or_after_the_day():
     assert got == {"ANEW", "YNEW"}
     # ``traded``: Yahoo's day without a volume is a price and no trade (SVA, 20 Nov 2026)
     assert my_universe.priced_since(["ANEW", "YNEW"], date(2026, 12, 1), traded=True) == {"ANEW"}
+    # files that are only old are an outage, not a silence of every name (outside read of PR 3331, point 1)
+    assert my_universe.priced_since(["ANEW"], date(2026, 12, 11)) is None
+    assert my_universe.priced_since(["ZZZ"], date(2026, 12, 10)) == set()
 
 
 # ── stocks that do not trade (#3009, #3320) ─────────────────────────────────────────────────────────────────────────
@@ -938,6 +942,60 @@ def test_many_silent_stocks_at_once_are_a_short_price_file_not_halted_companies(
     assert sorted(rows) == names                                # GONE left before: it stays out
     assert [d for k, _, d in issues if k == "my_universe_stock_unpriced" and "short" in d]
     assert _rows(_con([_sec(t) for t in names[1:]]))[0] == {}
+
+
+def test_any_number_of_stocks_that_compustat_prices_without_a_trade_may_leave(live_my_universe, monkeypatch):
+    """Outside read of PR 3331, point 4: 21 real ones held each other in the list for good. Compustat's own rows without a
+    volume say that the stock is silent and the file is not short. One it has no row of is still counted for the guard."""
+    names = [f"S{i:02d}" for i in range(my_universe.MAX_UNPRICED + 1)]
+    live_my_universe(rows=[_live_stock(t, date(2026, 8, 1)) for t in [*names, "NOROW"]])
+    _bars(monkeypatch)
+    put_secd(_MARKET + [r for i, t in enumerate(names) for r in _halted(f"1{i:05d}", t, date(2026, 9, 3), days=1)])
+    rows, _, issues = _rows(_con([_sec(t) for t in [*names, "NOROW"]]))
+    assert rows == {} and not [d for _, key, d in issues if key == "short_file"]
+
+
+def test_a_session_that_is_only_half_loaded_is_no_session(live_my_universe, monkeypatch):
+    """Point 1: five days on which Compustat has one stock of ten do not make the other nine silent for five sessions."""
+    market = [r for i in range(9) for r in series(f"2{i:05d}", "01", f"M{i}", 60, 1e6, last=date(2026, 10, 28))]
+    for t, cik in (("VRNS", 11), ("GONE", 12)):
+        _form(cik, "25-NSE", "2026-10-20")
+    live_my_universe(rows=[_live_stock(t, date(2026, 8, 1)) for t in ("VRNS", "GONE")])
+    _bars(monkeypatch)
+    put_secd(market + series("000001", "01", "MSFT", 70, 1e6)
+             + series("000011", "01", "VRNS", 1, 1e6, last=date(2026, 10, 28))
+             + series("000012", "01", "GONE", 1, 1e6, last=date(2026, 10, 23)))
+    con = _con([_sec("VRNS", gvkey="000011", iid="01", cik="11"), _sec("GONE", gvkey="000012", iid="01", cik="12")])
+    assert sorted(_rows(con)[0]) == ["VRNS"]                    # GONE: silent on the five whole days, 24 to 28 October
+
+
+def test_a_stock_that_left_by_its_form_25_stays_out_when_the_form_is_old(live_my_universe, monkeypatch):
+    """Point 5: the form falls out of the window before 60 silent sessions are full, and the stock came back untraded. An
+    outage of every file does not bring it back either. Its next trade does."""
+    first = date(2026, 6, 1)
+    _form(11, "25-NSE", "2026-07-01")
+    live_my_universe(rows=[_live_stock("MSFT", first)], changes=[_entered("MSFT", first), _entered("OLDF", first), {
+        **_entered("OLDF", date(2026, 10, 5)), "change": "left", "reason": "Form 25 filed, no trade in 5 sessions"}])
+    _bars(monkeypatch)
+    con = _con([_sec("MSFT"), _sec("OLDF", gvkey="000011", iid="01", cik="11")])
+    assert sorted(_rows(con)[0]) == ["MSFT"]                    # no Compustat file at all
+    put_secd(_MARKET + series("000011", "01", "OLDF", 1, 1e6, last=date(2026, 9, 20)))
+    assert sorted(_rows(con)[0]) == ["MSFT"]
+    put_secd(_MARKET + series("000011", "01", "OLDF", 1, 1e6, last=date(2026, 10, 30)))
+    assert sorted(_rows(con)[0]) == ["MSFT", "OLDF"]
+
+
+def test_a_new_company_on_an_old_ticker_has_its_own_45_days(live_my_universe, monkeypatch):
+    """Point 6: REUS belonged to another company until the summer. SAME has been the same company all along."""
+    first = date(2026, 6, 1)
+    live_my_universe(rows=[_live_stock("MSFT", first)], changes=[
+        r for t in ("REUS", "SAME") for r in (_entered(t, first), {**_entered(t, date(2026, 8, 1)), "change": "left"})])
+    _bars(monkeypatch)
+    put_secd(_MARKET)
+    lists = [{"ticker": t, "cik": cik, "source_as_of": day} for t, cik, day in (
+        ("REUS", "1", first), ("REUS", "2", date(2026, 10, 30)), ("SAME", "3", first), ("SAME", "3", date(2026, 10, 30)))]
+    rows = _rows(_con([_sec("MSFT"), _sec("REUS", cik="2"), _sec("SAME", cik="3")], sec_lists=lists))[0]
+    assert sorted(rows) == ["MSFT", "REUS"]
 
 
 # ── The stock filter flag (UV02, RC-public #2191) ───────────────────────────────────────────────────────────────
