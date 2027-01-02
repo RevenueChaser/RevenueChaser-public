@@ -10,6 +10,11 @@ One record or none: every flow the year carries must come through on one quarter
 except that a gross profit the filer does not tag is revenue minus cost of revenue (the extraction's
 ``gross_profit_derived``). A board that cannot get every figure the year gives stays on the year, never a mix.
 
+After a company moved its year end, the newest year to date starts at the change and not after the last full year, so the
+rule above would stop there until a full new year is filed. The trailing year is then the sum of its last four quarters
+(#3472; AnaptysBio, a year to December and then one to June). That needs the short year's closing balance sheet to be
+held as a year's: one dated in the same calendar year as the last full year is a quarter's, and the rule above stays.
+
 Records are the shape ``sec_edgar.extract_annual`` / ``extract_quarterly`` write (and ``core/fundamentals_layer``
 rebuilds): a key per field, ``period_ends`` / ``period_starts`` maps on a year, ``period`` and ``ytd`` on a quarter.
 """
@@ -23,6 +28,7 @@ NEAR_DAYS = 10              # a quarter "at" a day ends within this many days of
 YTD_MONTHS = (3, 6, 9)
 YEAR_TOLERANCE = 0.02       # C15: a fiscal year whose four quarters miss it by more is two bases, not one year
 REVENUE_FLOOR = 0.01        # C53: ... and by more than this share of the year's revenue (a point of the Rule of 40)
+FOUR_QUARTERS = 12          # ``months`` of a trailing year that is the sum of its four quarters
 EDGE_DAYS = 3               # a quarter belongs to a year when it starts and ends within this many days of its span
 
 
@@ -118,6 +124,30 @@ def year_adds_up(annual_rec: dict, quarterly: list[dict], field: str, upto=None,
     return abs(part + sum(vals) - total) <= max(tol * abs(total), floor)
 
 
+def _after_change(ordered: list[dict], e0: str) -> dict | None:
+    """The newest quarter with a revenue year to date, when that starts after a change of the fiscal year: later than the
+    day after the last full year's end ``e0``, and less than a year later. From a year on it is no change but a year whose
+    own figures are missing (Wolfspeed and WW after their bankruptcies: the quarters before and after are two companies)."""
+    q = next((q for q in reversed(ordered) if str(q.get("period"))[:10] > e0 and ytd(q, "revenue")), None)
+    gap = _days(e0, ytd(q, "revenue")[0]) if q else None
+    return q if gap is not None and NEXT_START_DAYS[1] < gap < YEAR_DAYS[0] else None
+
+
+def _four_quarters(ordered: list[dict], field: str, end: str) -> float | None:
+    """The sum of the four quarters of ``field`` up to the one ending on ``end``, or None: each starts right after the one
+    before, together they are a year, and none is a UW preliminary figure."""
+    run = [q for q in ordered if _float(q.get(field)) is not None and str(q.get("period"))[:10] <= end][-4:]
+    if len(run) < 4 or str(run[-1].get("period"))[:10] != end or any(field in (q.get("preliminary") or ()) for q in run):
+        return None
+    starts = [(q.get("period_starts") or {}).get(field) for q in run]
+    gaps = [_days(q.get("period"), s) for q, s in zip(run, starts[1:])]
+    span = _days(starts[0], end)
+    if (span is None or not YEAR_DAYS[0] <= span <= YEAR_DAYS[1]
+            or any(g is None or not NEXT_START_DAYS[0] <= g <= NEXT_START_DAYS[1] for g in gaps)):
+        return None
+    return sum(_float(q[field]) for q in run)
+
+
 # Flows that only stand in for a gross profit the filer did not tag: a trailing year is built without them. The cost
 # before D&A stands in only when the year has a gross profit or a full cost; when it is the year's only margin input,
 # a trailing year that cannot sum it is no trailing year (one period per card, Gemini review 1).
@@ -133,8 +163,10 @@ def trailing_year(annual: list[dict], quarterly: list[dict], i: int, flows, bala
     only stands in for ``gross_profit``); ``balance`` fields are the quarter's (each one the year carries must be
     on it, and a UW preliminary figure is none). The quarter is the newest one after the year whose revenue year to date starts the day after the year
     ends; ``months`` pins its length and ``near`` its end (within ``NEAR_DAYS``), for the trailing year a year
-    before another one. A flow named in ``whole_years`` whose quarters do not add up to the year (``year_adds_up``
-    False) leaves no trailing year (C15; Fundamentals and Asymmetric Growth pass it). The record carries
+    before another one. After a change of the fiscal year it is the sum of the four quarters up to the newest one
+    (``_after_change``, ``months`` ``FOUR_QUARTERS``) when those give every figure, else the rule above. A flow named
+    in ``whole_years`` whose quarters do not add up to the year (``year_adds_up`` False) leaves no trailing year (C15;
+    Fundamentals and Asymmetric Growth pass it). The record carries
     ``period`` (its end), ``months``, ``period_ends`` (every field: that
     end) and ``fiscal_year`` (the year it starts from). ``why``, a list, gets the reason when there is no record
     (Fundamentals' card says why it reads the fiscal year while a newer 10-Q is filed, #2171); nothing else reads it."""
@@ -152,6 +184,46 @@ def trailing_year(annual: list[dict], quarterly: list[dict], i: int, flows, bala
         return no("no_revenue")
     e0, s0 = str(ends["revenue"])[:10], starts["revenue"]
     ordered = sorted(quarterly or [], key=lambda r: str(r.get("period")))
+    stand_ins = _COST_STAND_INS if (_float(a.get("gross_profit")) is not None
+                                    or _float(a.get("cost_of_revenue")) is not None) else ("cost_of_revenue",)
+
+    def record(rec: dict, cur: dict, m: int) -> tuple[dict | None, str | None]:
+        """The flows ``rec`` with quarter ``cur``'s balance sheet, or None and the figure that is missing."""
+        cur_end = str(cur.get("period"))[:10]
+        # Delta review D1: a figure UW filled ahead of the 10-Q (``preliminary``) is no SEC figure: the year stands.
+        prelim = set(cur.get("preliminary") or [])
+        if "gross_profit" not in rec and "cost_of_revenue" in rec and "revenue" in rec:
+            rec["gross_profit"] = rec["revenue"] - rec["cost_of_revenue"]
+        missing = [f for f in present if f not in stand_ins and f not in rec]
+        if missing:
+            return None, f"flow_missing:{missing[0]}"
+        for f in balance:
+            if _float(a.get(f)) is not None:
+                v = _float(cur.get(f)) if f not in prelim else None
+                if v is None:
+                    return None, f"balance_missing:{f}"
+                rec[f] = v
+        return {**rec, "period": cur_end, "months": m, "fiscal_year": a.get("fiscal_year"),
+                "period_ends": {f: cur_end for f in rec}}, None
+
+    # A change of the year with a full year after it is over: that year's own record is read instead.
+    full_year_since = any(_float(r.get("revenue")) is not None
+                          and str((r.get("period_ends") or {}).get("revenue") or "")[:10] > e0 for r in annual)
+    newest = None
+    if months is None and near is None and not full_year_since:
+        newest = _after_change(ordered, e0)
+    elif months == FOUR_QUARTERS:       # the trailing year a year before one that is such a sum
+        newest = next((q for q in reversed(ordered) if (off := _days(q.get("period"), near)) is not None
+                       and abs(off) <= NEAR_DAYS), None)
+    if newest is not None:
+        end = str(newest.get("period"))[:10]
+        sums = {f: v for f in present if (v := _four_quarters(ordered, f, end)) is not None}
+        bad = next((f for f in sums if f in whole_years and year_adds_up(a, ordered, f) is False), None)
+        out, reason = (None, f"year_inconsistent:{bad}") if bad else record(sums, newest, FOUR_QUARTERS)
+        if out is not None or months == FOUR_QUARTERS:
+            return out or no(reason)
+    elif months == FOUR_QUARTERS:
+        return no("ytd_incomplete_current")
     cur = None
     for q in reversed(ordered):
         end = str(q.get("period"))[:10]
@@ -171,7 +243,6 @@ def trailing_year(annual: list[dict], quarterly: list[dict], i: int, flows, bala
         return no("ytd_incomplete_current" if any(str(q.get("period"))[:10] > e0 for q in ordered) else "latest_is_fy")
     cur_start, m = ytd(cur, "revenue")[:2]
     cur_end = str(cur.get("period"))[:10]
-    # Delta review D1: a figure UW filled ahead of the 10-Q (``preliminary``) is no SEC figure: the year stands.
     prelim = set(cur.get("preliminary") or [])
     rec: dict = {}
     for f in present:
@@ -182,21 +253,8 @@ def trailing_year(annual: list[dict], quarterly: list[dict], i: int, flows, bala
             return no(f"year_inconsistent:{f}")   # C15: the year and the year to date it is cut by are two bases
         if prior is not None:
             rec[f] = _float(a[f]) + y[2] - prior[1][f]
-    if "gross_profit" not in rec and "cost_of_revenue" in rec and "revenue" in rec:
-        rec["gross_profit"] = rec["revenue"] - rec["cost_of_revenue"]
-    stand_ins = _COST_STAND_INS if (_float(a.get("gross_profit")) is not None
-                                    or _float(a.get("cost_of_revenue")) is not None) else ("cost_of_revenue",)
-    missing = [f for f in present if f not in stand_ins and f not in rec]
-    if missing:
-        return no(f"flow_missing:{missing[0]}")
-    for f in balance:
-        if _float(a.get(f)) is not None:
-            v = _float(cur.get(f)) if f not in prelim else None
-            if v is None:
-                return no(f"balance_missing:{f}")
-            rec[f] = v
-    return {**rec, "period": cur_end, "months": m, "fiscal_year": a.get("fiscal_year"),
-            "period_ends": {f: cur_end for f in rec}}
+    out, reason = record(rec, cur, m)
+    return out or no(reason)
 
 
 def year_before(day: str) -> str:

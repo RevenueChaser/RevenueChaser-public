@@ -2327,7 +2327,9 @@ cut, in `filing_section`. What each board reads there:
 | Value Chain | The newest annual report's business section the SEC form reader serves (`sec/forms`, `filing_section`; `read.form_business`, #841), which is both the corpus its edges are read out of and the filing list the board shows - on the layer the board cuts nothing of its own and no longer reads `sec/filings`' `filing_item`. Plus the annual report's XBRL major customers (`customer_share`, share of revenue): a customer the alias list names is a `customer` edge with its share, or without one when the only share is of a part of the revenue (#3086); a sentence that states the same customer keeps its text and gains the share; an anonymised customer is no edge |
 
 The trailing year (`core/trailing_year.py`) is the fiscal year plus the newest year to date minus the same months a
-year earlier, each flow all or nothing, the balance sheet the quarter's.
+year earlier, each flow all or nothing, the balance sheet the quarter's. Between a change of the fiscal year and the first
+full new year it is the sum of the last four quarters, when they follow each other and none is preliminary (#3472); not
+when both year ends fall in one calendar year, where the layer holds the new one as a quarter.
 
 ### The options data (`options.duckdb`, G8)
 
