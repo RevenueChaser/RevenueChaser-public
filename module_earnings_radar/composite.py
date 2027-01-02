@@ -44,7 +44,8 @@ SHARES_DIRECTION = 18
 # 14: the pre-score, which orders the cards and picks those within the cap, leaves an unknown open interest out instead of
 #     counting it as 0, and takes the run's median known move for the unknown move of a report that is out (#3405).
 #     R1 says "quarter not confirmed" in its first reason, the one the card prints, and no longer as a third (#3314).
-SELECTION_VERSION = "14"
+# 15: R4 reads no stored volatility older than five sessions (#3527); recorded, no vote.
+SELECTION_VERSION = "15"
 
 # The cuts a board's freeze hashes for the ledger's model version: every cut above, by name.
 SCORING_CUTS = {
