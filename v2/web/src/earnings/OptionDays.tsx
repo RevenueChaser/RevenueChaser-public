@@ -11,14 +11,14 @@ const GROUPS = [['short', 'Short-dated'], ['leaps', 'LEAPS']] as const;
 const [W, H, ROW, HALF] = [320, 128, 57, 19];
 const dollars = (v: number) => (v === 0 ? '$0' : compact(v, '$'));
 
-export function OptionDaysStrip({ flow, past }: { flow: readonly OptionDays[]; past: readonly string[] }) {
+export function OptionDaysStrip({ flow, unlisted, past }: { flow: readonly OptionDays[]; unlisted: readonly string[]; past: readonly string[] }) {
   const [picked, setPicked] = useState('');
   const held = flow.filter((r) => past.includes(r.day));
   const report = held.find((r) => r.day === picked) ?? held[0];
   const missing = past.filter((day) => !held.some((r) => r.day === day)).length;
   return (
     <div className="rc-er-flow" data-rc="earnings-option-days">
-      {report === undefined ? <p className="rc-er-quiet">No option days could be read for these reports.</p> : (
+      {report === undefined ? <p className="rc-er-quiet">{unread(past.length, past.filter((day) => unlisted.includes(day)).length)}</p> : (
         <>
           <label>
             Big option trades before the report of
@@ -47,6 +47,11 @@ export function OptionDaysStrip({ flow, past }: { flow: readonly OptionDays[]; p
     </div>
   );
 }
+
+/** Why no report has option days. The stored file ends at some day: a newer report was never asked, and nothing is said of its options. */
+const unread = (all: number, unlisted: number): string => (unlisted === 0 ? 'No option days could be read for these reports.'
+  : unlisted === all ? 'No listed options were found before these reports.'
+    : `No listed options were found before ${unlisted} of these ${all} reports. For the rest, no option days are stored.`);
 
 function Strip({ report }: { report: OptionDays }) {
   const { places } = report;
