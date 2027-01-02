@@ -116,6 +116,12 @@ describe('the panel footer (contract §7: source · as of · age · delay/build,
     expect(asofText('2026-12-10T22:36:00Z', later)).toBe('23:36');
   });
 
+  it('gives a run of days ago its day beside the clock time (#3452)', () => {
+    const spec = { source: 'SEC', nowMs: Date.parse('2026-12-31T22:00:00Z'), build: 'build 1', dated: true };
+    expect(footerLine({ ...spec, asof: '2026-12-27T21:15:00+00:00' })).toBe('SEC · as of 27 Dec 22:15 · 4d ago · build 1');
+    expect(footerLine({ ...spec, asof: null })).toBe('SEC · as of unknown · build 1');
+  });
+
   it('says the as-of is unknown rather than inventing one', () => {
     expect(footerLine({ source: 'sample', asof: null, nowMs: now, build: 'build 0000000' })).toBe(
       'sample · as of unknown · build 0000000',

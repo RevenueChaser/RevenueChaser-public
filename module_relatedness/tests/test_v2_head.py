@@ -44,10 +44,21 @@ def test_every_text_of_the_head_stands_on_v1s_page(over):
 def test_a_reason_without_a_name_is_left_out_and_each_other_one_is_a_line():
     assert _head()["tiles"][1]["lines"] == ["no SEC service read yet"]
     assert _head(**RUNS[2])["tiles"][1] == {
-        "key": "pending", "value": "1252", "label": "Pending",
+        "key": "pending", "value": "1,252", "label": "Pending",
         "lines": ["no SEC service read yet", "1,200 without filing text", "3 with too short a filing text",
                   "44 shell companies", "5 without a company record"]}
     assert _head(**RUNS[2])["tiles"][0]["lines"][1] == "1,500 name no customer, supplier or competitor"
+
+
+def test_the_last_sync_is_amsterdam_time_with_its_day_winter_and_summer():
+    assert _head(as_of="2026-12-27T21:15:00+00:00")["sync_text"] == "27 Dec 2026 22:15 Amsterdam"
+    assert _head(as_of="2026-07-05T22:30:00+00:00")["sync_text"] == "6 Jul 2026 00:30 Amsterdam"
+
+
+def test_every_count_of_the_head_has_its_thousands_comma():
+    head = _head(n=5000, universe_total=5230)
+    assert [t["value"] for t in head["tiles"]][::2] == ["5,000", "5,230"]
+    assert "5,000 companies" in head["help"]
 
 
 def test_the_head_carries_the_numbers_and_the_filters_the_page_script_has():

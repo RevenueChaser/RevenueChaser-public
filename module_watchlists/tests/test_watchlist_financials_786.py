@@ -158,6 +158,97 @@ def test_a_steady_share_count_a_split_or_a_mistyped_count_keeps_the_filed_eps():
     assert kept(adr), "an ADR shows no EPS"
 
 
+def _counted(diluted: float, basic: float | None) -> tuple[list[dict], list[dict]]:
+    """``_filer`` whose year and quarters of last year stood on these counts, and the two new ones on 10 and 10."""
+    annual, quarters = _filer()
+    for rec, dil, bas in zip(annual + quarters, [diluted] * 3 + [10.0] * 2, [basic] * 3 + [10.0] * 2):
+        rec.update(diluted_shares=dil, basic_shares=bas, eps_diluted=rec["net_income"] / dil)
+    return annual, quarters
+
+
+@pytest.mark.parametrize("diluted, basic, issued", [
+    (5.0, 5.0, True),       # twice the shares
+    (5.5, 5.5, False),      # less than twice
+    (5.0, None, True),      # last year's basic count not filed: the diluted one alone
+    (5.5, None, False),
+    (5.5, 2.0, True),       # like Hinge Health: not quite twice diluted, far more basic
+    (7.0, 2.0, False),      # Ethos: the diluted count held the preferred shares all along
+    (30.0, 15.0, True),     # a third left
+    (30.0, 10.0, False),    # Sky Harbour: only the warrants left the diluted count
+    (20.0, 20.0, False),    # halved, but the sum is near net income over the newest count
+])
+def test_a_share_issue_moves_both_counts(diluted, basic, issued):
+    """#3369. Net income is 47 over 10 shares; the filed sums lie between 3.37 and 6.70."""
+    found = financials.statements(*_counted(diluted, basic))
+    got = financials.after_share_issue(found, [], TODAY)
+    assert (got is not found) is issued
+    if issued:
+        assert financials.found_eps_on_today(got, [], TODAY) == pytest.approx(4.70)
+
+
+def test_a_share_issue_is_seen_when_one_old_count_is_not_filed():
+    """#3369, Hyperliquid Strategies: the counts that are filed moved, which a missing one does not undo."""
+    annual, quarters = _counted(1.0, 1.0)
+    del quarters[0]["diluted_shares"], quarters[0]["basic_shares"]
+    found = financials.statements(annual, quarters)
+    assert financials.after_share_issue(found, [], TODAY) is found["quotient"] is not None
+
+
+def test_a_count_that_holds_units_whose_income_is_not_in_net_income_proves_nothing():
+    """#3369, Flowco: 20.1 million over 91.4 million diluted shares is 0.22, and it filed 0.40. A loss may lie further
+    from its filed EPS, because preferred dividends make that one larger."""
+    def proven(income, eps):
+        annual, quarters = _listed(before=1.0)
+        quarters[-1].update(net_income=income, eps_diluted=eps)
+        return financials.statements(annual, quarters)["quotient"] is not None
+    assert not proven(12.0, 2.0), "1.20 of 2.00"
+    assert proven(12.0, 1.7), "1.20 of 1.70"
+    assert proven(-12.0, -2.0)
+
+
+def test_a_report_filed_after_the_newest_close_and_a_split_is_put_back_on_the_closes_shares():
+    """The close is of 28 April, the 2-for-1 of the 29th, the last report of the 30th: 4.70 stands beside that close,
+    and 2.35 once the split is in it."""
+    found = financials.statements(*_filer(split=2.0))
+    split = [{"action": "split", "ex_date": date(2026, 4, 29), "ratio": 2.0}]
+    assert financials.found_eps_on_today(found, split, date(2026, 4, 28)) == pytest.approx(4.70)
+    assert financials.found_eps_on_today(found, split, date(2026, 4, 29)) == pytest.approx(2.35)
+
+
+def _loss_year(basic_only: bool = False) -> tuple[list[dict], list[dict]]:
+    """A trailing net loss of 3 whose filed EPS add up to a profit: last year's profit quarter was filed on 16 diluted
+    shares, everything else on 10."""
+    annual, quarters = _filer()
+    for rec, income, shares in zip(annual + quarters, (-20.0, 16.0, -30.0, 2.0, 1.0), (10.0, 16.0, 10.0, 10.0, 10.0)):
+        rec.update(net_income=income, diluted_shares=shares, eps_diluted=income / shares)
+        if basic_only:
+            rec["basic_shares"] = rec.pop("diluted_shares")
+    for q, to_date in zip(quarters, (16.0, -14.0, 2.0, 3.0)):
+        q["ytd"]["net_income"]["val"] = to_date
+    return annual, quarters
+
+
+@pytest.mark.parametrize("basic_only", [False, True], ids=["PENN", "XLO: tags no diluted count"])
+def test_a_trailing_net_loss_is_never_a_profit_per_share(basic_only):
+    """#3369: -2.00 + 0.20 + 0.10 - 1.00 + 3.00 = 0.30, but net income is -20 + 3 + 14 = -3 over 10 shares."""
+    found = financials.statements(*_loss_year(basic_only))
+    assert financials.found_eps_on_today(found, [], TODAY) == pytest.approx(0.30)
+    got = financials.after_share_issue(found, [], TODAY)
+    assert financials.found_eps_on_today(got, [], TODAY) == pytest.approx(-0.30)
+    assert got["fb"] == "TTM to 2026-03-31; EPS is before preferred dividends"
+
+
+def test_a_profit_that_preferred_dividends_eat_stays_a_loss_per_share():
+    """The other way round is right as filed: 47 of net income, but the year's 40 went to the preferred holders with 10
+    more (#3369): -1.00 + 2.70 - 2.00 = -0.30."""
+    annual, quarters = _filer()
+    annual[0]["eps_diluted"] = -1.0
+    found = financials.statements(annual, quarters)
+    assert financials.found_eps_on_today(found, [], TODAY) == pytest.approx(-0.30)
+    assert found["quotient"]["eps"] == pytest.approx(4.70)
+    assert financials.after_share_issue(found, [], TODAY) is found
+
+
 def test_the_trailing_revenue_stands_without_a_trailing_eps_and_the_years_eps_beside_it():
     """#2981: a quarter without a net income (Parker-Hannifin's, December 2026) or without a share count. The
     revenue is 400 + 120 - 100 = 420 all the same; the EPS is the fiscal year's, and the row says both."""
@@ -375,6 +466,41 @@ def test_the_financials_tab_answers_one_row_per_us_listing(stubbed):
     assert row["div"] == pytest.approx(0.04)
     assert row["yld"] == pytest.approx(0.04 / 180.0 * 100)
     assert row["beta"] is None, "no bars, no beta"
+
+
+def test_a_year_with_a_balance_sheet_alone_is_passed_over():
+    """AnaptysBio (#3398): its year of 2025, then a balance sheet of 30 June 2026 from a report on six months. Revenue
+    and EPS were empty under "FY2026"."""
+    year = _year(2025, 234.603, -13.232, 30.0, eps=-0.44, start="2025-01-01", end="2025-12-31")
+    sheet = {"fiscal_year": "2026", "total_assets": 316.984, "period_ends": {"total_assets": "2026-06-30"}}
+    got = financials.statements([year, sheet], [], TODAY)
+    assert (got["rev"], got["eps"], got["fb"]) == (234.603, -0.44, "FY2025")
+
+
+def test_the_year_before_a_balance_sheet_is_not_shown_once_it_is_old():
+    """Wolfspeed (#3398): its year to June 2026 has no twelve months of flows (it left bankruptcy in September 2025),
+    and its year to June 2025 is over 470 days back. A year that is itself the newest stays, however old."""
+    year = _year(2025, 757.6, -1609.2, 141.0, eps=-11.39, start="2024-07-01", end="2025-06-29")
+    sheet = {"fiscal_year": "2026", "total_assets": 3004.9, "period_ends": {"total_assets": "2026-06-28"}}
+    assert financials.statements([year, sheet], [], TODAY) == {"rev": None, "eps": None, "fb": None, "basis": None}
+    assert financials.statements([year], [], TODAY)["fb"] == "FY2025"
+
+
+def test_the_tab_reads_a_listing_and_a_split_with_the_closes_session(stubbed, monkeypatch):
+    """The tab itself, not only the rules: LSTD listed since (-13.30 as filed, #3249), and SPLT split 2-for-1 between the
+    newest close and the report filed after it (2.35 without the session, #3369). Both make 4.70."""
+    rows = {"LSTD": _listed(before=1.0), "SPLT": _filer(split=2.0)}
+    monkeypatch.setattr(board.read, "identity", lambda tickers=None: [])
+    monkeypatch.setattr(board.read, "security_ids", lambda *a, **k: {t: f"S-{t}" for t in rows})
+    monkeypatch.setattr(board.read, "latest_market", lambda *a, **k: {
+        t: {"price": 47.0, "price_session": date(2026, 4, 28)} for t in rows})
+    monkeypatch.setattr(board.read, "actions", lambda *a, **k: [
+        {"security_id": "S-SPLT", "action": "split", "ex_date": date(2026, 4, 29), "ratio": 2.0}])
+    monkeypatch.setattr(board.fundamentals_layer, "records_many", lambda tickers: {
+        t: (*rows[t], {}) for t in tickers})
+    got = board._financials([board._parse(t, True) for t in rows], list(rows))
+    assert {t: (round(r["eps"], 6), round(r["pe"], 6)) for t, r in got.items()} == {
+        "LSTD": (4.7, 10.0), "SPLT": (4.7, 10.0)}
 
 
 def test_an_adr_has_no_eps_and_no_pe_and_keeps_the_rest(stubbed, monkeypatch):

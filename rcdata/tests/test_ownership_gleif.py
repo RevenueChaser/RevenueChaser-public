@@ -100,8 +100,7 @@ def test_a_file_already_held_is_not_downloaded_again(src):
 
 
 def test_only_the_newest_snapshot_is_served(src):
-    """A new week's map replaces the old one; it grows, as the real one does week to week, so the shrink guard of
-    the swap (which a snapshot that lost rows would meet) stays in force."""
+    """A new week's map replaces the old one."""
     _run("2026-12-04")
     src.routes.insert(0, ("/api/latest", _golden("2026-12-10"), 200, {}))
     src.routes.insert(0, ("/api/v2/isin-lei", _mapping("20261210T081511"), 200, {}))
@@ -113,6 +112,41 @@ def test_only_the_newest_snapshot_is_served(src):
     _run("2026-12-11")
     assert _served(f"SELECT DISTINCT CAST(date AS TEXT) FROM {gleif.TABLE}") == [("2026-12-10",)]
     assert _served(f"SELECT count(*) FROM {gleif.TABLE}") == [(4,)]
+
+
+def _week(src, stamp: str, day: str, isins: int) -> dict:
+    """The run of a week whose list holds ``isins`` ISINs of one LEI."""
+    src.routes.insert(0, ("/api/latest", _golden(day), 200, {}))
+    src.routes.insert(0, ("/api/v2/isin-lei", _mapping(stamp), 200, {}))
+    src.routes.insert(0, (f"/{stamp}/download", _zip("lei-isin.csv", "LEI,ISIN\n" + "".join(
+        f"HWUPKR0MPOU8FGXBT394,US{i:010d}\n" for i in range(isins))), 200, {}))
+    return _run(day)
+
+
+def test_a_list_that_isins_left_is_served(src):
+    """31 Dec 2026: GLEIF's list lost 2.8 % of its rows at the year's end, more than the swap guard's 1 %, and the
+    refused swap held back every table of ``ownership``."""
+    _week(src, "20261210T081511", "2026-12-10", 100)
+    assert _week(src, "20261217T081511", "2026-12-17", 90)["result"] == "changed"
+    assert _served(f"SELECT count(*), CAST(max(date) AS TEXT) FROM {gleif.TABLE}") == [(90, "2026-12-17")]
+
+
+@pytest.mark.parametrize("isins", [89, 50, 0])
+def test_an_incomplete_list_is_not_stored_and_the_last_one_stays(src, isins):
+    _week(src, "20261210T081511", "2026-12-10", 100)
+    row = _week(src, "20261217T081511", "2026-12-17", isins)
+    assert row["result"] == "failed" and "of the last stored list" in json.dumps(row, default=str)
+    assert not (gleif.parquet_dir() / "date=2026-12-17").exists()
+    assert _served(f"SELECT count(*), CAST(max(date) AS TEXT) FROM {gleif.TABLE}") == [(100, "2026-12-10")]
+    # the next run finds the files held and still fails, until a full list comes
+    assert _run("2026-12-18")["result"] == "failed"
+    assert _week(src, "20261224T081511", "2026-12-24", 100)["result"] == "changed"
+
+
+def test_a_second_list_of_the_same_day_is_compared_with_the_first(src):
+    _week(src, "20261210T081511", "2026-12-10", 100)
+    assert _week(src, "20261211T081511", "2026-12-10", 50)["result"] == "failed"
+    assert _served(f"SELECT count(*) FROM {gleif.TABLE}") == [(100,)]
 
 
 def test_an_answer_that_is_not_a_zip_is_refused_and_not_kept(src):

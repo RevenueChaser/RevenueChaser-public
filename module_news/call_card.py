@@ -137,15 +137,21 @@ _MOVED = re.compile(rf"\b(?:(?P<up>{_UP})|(?P<down>{_DOWN}))\b(?:\s+(?:by|of)\b"
 #: "an increase in same-store sales of 2.5%".
 _MOVE_IN = re.compile(rf"\b(?:an?|the)\s+(?:(?P<up>increase|improvement)|(?P<down>decrease|decline|reduction))\s+in\b"
                       rf"(?:(?!\bto\b)[^\d,;.$]){{1,50}}?\bof\s*{_ABOUT}$", re.I)
-#: A percentage named as a move after it ("a 68% increase in", "7.1% net sales growth", "12% higher"). A little word
-#: or a margin in between ends the search: "20% margin on lower sales" is a level.
+#: The words that end the search between a figure and its move word.
+_LITTLE = r"of|to|and|or|on|in|with|from|as|by|due|for|versus|vs|than|margins?"
+#: A percentage named as a move after it ("a 68% increase in", "7.1% net sales growth", "12% higher"). A little word,
+#: a margin or a word that turns the move round ends the search: "20% margin on lower sales" is a level, and "5%
+#: slower growth" or "5% growth slowed" has no sign to show (#3158).
 _MOVE_AFTER = re.compile(
     r"\s*(?:%|percent)(?:\s+(?:(?P<up>higher)|(?P<down>lower))\b"
-    r"|(?:\s+(?!(?:of|to|and|or|on|in|with|from|as|by|due|for|versus|vs|than|margins?)\b)[a-z][\w-]*){0,3}?"
-    r"\s+(?:(?P<up2>increase|growth)|(?P<down2>decrease|decline|reduction))s?\b)", re.I)
+    rf"|(?:\s+(?!(?:{_LITTLE}"
+    r"|(?:after|despite|following|negative|slower|weaker|less|no|not)(?!-))\b)[a-z][\w-]*){0,3}?"
+    r"\s+(?:(?P<up2>increase|growth(?!\s+(?:slowed|slowing|fell|declined|dropped)\b))|(?P<down2>decrease|decline|reduction))s?\b)", re.I)
 #: The figure before an "and N%": "a decline of 4% on a reported basis and 5%" names two moves with one word.
 _SECOND = re.compile(rf"\d[\d.,]*\s*(?:%|percent)[^\d.,;$]{{0,40}}\band\s*{_ABOUT}$", re.I)
-_LEVEL_AFTER = re.compile(r"\s*(?:%|percent)\s+(?:of|margins?)\b", re.I)
+#: The second figure is a level, or has a move word of its own ("fell 8% and 5% growth slowed", #3158).
+_LEVEL_AFTER = re.compile(r"\s*(?:%|percent)(?:\s+(?:of|margins?|came|coming|was|were)"
+                          rf"|(?:\s+(?!(?:{_LITTLE})\b)[a-z][\w-]*){{0,3}}?\s+(?:growth|negative|slower|weaker|less|no|not)(?!-))\b", re.I)
 
 
 def change_sign(k: dict) -> str:
@@ -368,7 +374,8 @@ def _number_rows(a: dict) -> list[dict]:
         vs += [f"{_amount(k['prior'], k.get('unit') or '')} a year ago"] if k.get("prior") is not None else []
         span = _PERIOD_WORD.get(k.get("period") or "", "period not stated" if k.get("period") == "unclear" else "")
         out.append(_row([_t(k.get("name"), "b"), _t(_amount(k.get("value"), k.get("unit") or "", k.get("value_high")), "val"),
-                         _t(", ".join(vs), "muted")], _tags((span, "warn")), _cite(k)))
+                         _t(", ".join(vs), "muted")], _tags((span, "warn")),
+                        _cite(k) + (_cite(k, "compared_at", "compared_quote") if k.get("compared_quote") else [])))
     return out
 
 

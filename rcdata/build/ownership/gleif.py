@@ -60,6 +60,9 @@ SCHEMA = [("isin", "TEXT"), ("lei", "TEXT"), ("legal_name", "TEXT"), ("entity_st
           ("registration_status", "TEXT"), ("country", "TEXT"), ("category", "TEXT"), ("date", "DATE"),
           ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
 SERVED = SCHEMA + [("source", "TEXT")]
+# A list under this share of the last stored one's rows is incomplete and not stored: the swap guard no longer refuses
+# it (``serving_versions.SHRINKS_BY_CHOICE``). The largest drop seen is 2.8 % (31 Dec 2026).
+MIN_SHARE = 0.9
 # The Relationship Record's periods (#1925): ``start_date`` is the first RELATIONSHIP_PERIOD's start among them.
 RR_PERIODS = 5
 
@@ -169,7 +172,10 @@ class GleifLei:
                            self._download(ctx, rr_name, rr_u)) if p]
         if not got:
             ctx.notes.append(f"gleif: {isin_name}, {gold_name} and {rr_name} are held already")
-            return []
+            # A day without a partition is read again: its list was refused (``MIN_SHARE``), so that the check stays
+            # failed, or the run ended before the Parquet.
+            if (parquet_dir() / f"date={day}" / "part-0.parquet").exists():
+                return []
         pair = raw_dir() / f"{day}.pair.json"
         base.write_raw_json(pair, {"isin": isin_name, "golden": gold_name, "rr": rr_name, "day": day})
         return [pair]
@@ -195,11 +201,17 @@ class GleifLei:
                     con.execute(f"CREATE TEMP TABLE _isin AS SELECT DISTINCT upper(trim(ISIN)) AS isin, "
                                 f"upper(trim(LEI)) AS lei FROM read_csv({base.sql_path(csv_path)}, header = true, "
                                 f"all_varchar = true) WHERE ISIN IS NOT NULL AND LEI IS NOT NULL")
+                n = con.execute("SELECT count(*) FROM _isin").fetchone()[0]
+                last = [f for d, f in partitions(parquet_dir(), "date") if d <= day.isoformat()][-1:]
+                held = con.execute(f"SELECT count(*) FROM read_parquet({base.sql_path(last[0])})"
+                                   ).fetchone()[0] if last else 0
+                if n < MIN_SHARE * held:
+                    raise base.SourceError(f"gleif {day}: {n:,} ISINs, under {MIN_SHARE:.0%} of the {held:,} of the "
+                                           "last stored list: not stored")
                 leis = {r[0] for r in con.execute("SELECT DISTINCT lei FROM _isin").fetchall()}
                 level1 = read_level1(gold_zip, leis)
                 base.rows_table(con, "_l1", [("lei", "TEXT")] + [(c, "TEXT") for c in list(LEVEL1.values())[1:]],
                                 [{"lei": k, **v} for k, v in level1.items()])
-                n = con.execute("SELECT count(*) FROM _isin").fetchone()[0]
                 ctx.notes.append(f"gleif {day}: {n:,} ISINs, {len(leis):,} LEIs, "
                                  f"{len(level1):,} with a Level 1 record")
                 run = {"date": day, "fetched_at": fetched.get("fetched_at"), "run_id": fetched.get("run_id")}

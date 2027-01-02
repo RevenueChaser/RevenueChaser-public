@@ -8,7 +8,7 @@ import file from './around.sample.json';
 import type { Window } from './data';
 
 /** The panel's part "Moves around earnings" (C47), on the invented answers of `module_earnings_radar/tests/around_rows.py`. */
-const sample = file as unknown as Record<'whole' | 'fresh' | 'young' | 'none', Answer>;
+const sample = file as unknown as Record<'whole' | 'options' | 'fresh' | 'young' | 'none', Answer>;
 const part = () => document.querySelector('[data-rc="earnings-around"]') as HTMLElement;
 const drawn = (kind: string) => part().querySelectorAll(`svg [data-line="${kind}"]`).length;
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
@@ -104,6 +104,59 @@ it('too few reports, no fund and a report far away each say so', async () => {
   expect([sector.getAttribute('aria-disabled'), sector.title]).toEqual(['true', 'No sector fund can be read for this company.']);
   fireEvent.click(sector);
   expect(screen.getByRole('button', { name: 'Own' }).getAttribute('aria-pressed')).toBe('true');
+});
+
+const strip = () => part().querySelector('[data-rc="earnings-option-days"]') as HTMLElement;
+
+it('option days: the newest report that has them, bullish up and bearish down, and nothing where none are stored (#2963)', async () => {
+  const { unmount } = await open(sample.whole);
+  expect(strip()).toBeNull();
+  unmount();
+  await open(sample.options);
+  const pick = screen.getByLabelText('Big option trades before the report of') as HTMLSelectElement;
+  expect([pick.value, ...[...pick.options].map((o) => o.textContent)]).toEqual(['2026-07-23', '23 Jul 2026', '23 Apr 2026']);
+  const group = (name: string) => strip().querySelector(`[data-group="${name}"]`) as Element;
+  const many = (name: string, mark: string) => group(name).querySelectorAll(mark).length;
+  expect([many('short', '[data-side="up"]'), many('short', 'circle'), many('short', '[data-unread]')]).toEqual([9, 1, 1]);
+  expect([many('leaps', '[data-side="up"]'), many('leaps', 'circle'), many('leaps', '[data-unread]')]).toEqual([2, 8, 1]);
+  expect([group('short').textContent, group('leaps').textContent]).toEqual(['Short-datedfull height $400K', 'LEAPSfull height $1.3M']);
+  const bar = (side: string) => [...group('short').querySelectorAll(`[data-side="${side}"]`)].at(-1) as Element;   // 22 July: $400K up, $150K down
+  const edges = (r: Element) => [Number(r.getAttribute('y')), Number(r.getAttribute('y')) + Number(r.getAttribute('height'))];
+  const zero = Number(group('short').querySelector('line')?.getAttribute('y1'));
+  expect([edges(bar('up')), edges(bar('down'))]).toEqual([[zero - 19, zero], [zero, zero + 19 * 0.375]]);
+  expect(strip().querySelector('figcaption')?.textContent).toBe('22 Jul 2026Short-dated: $400K bullish, $150K bearishLEAPS: nothing counted');
+  expect(strip().textContent).toContain('6 of these 8 reports have no option days that could be read.');
+});
+
+it('option days: another report, and why a session was not read', async () => {
+  vi.stubGlobal('PointerEvent', MouseEvent);
+  await open(sample.options);
+  const svg = () => strip().querySelector('svg') as SVGSVGElement;
+  const at = (clientX: number) => {
+    vi.spyOn(svg(), 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 110, height: 44 } as DOMRect);
+    fireEvent.pointerMove(svg(), { clientX });
+    return strip().querySelector('figcaption')?.textContent;
+  };
+  expect(at(105)).toBe('23 Jul 2026Not read: the stored sessions end before the report day');
+  fireEvent.change(screen.getByLabelText('Big option trades before the report of'), { target: { value: '2026-04-23' } });
+  expect(strip().querySelectorAll('[data-group="short"] [data-unread]')).toHaveLength(2);
+  expect(at(1)).toBe('10 Apr 2026Not read: no data');
+});
+
+it('option days: when none of the reports on screen has them, the part says so', async () => {
+  const only = { ...sample.options, flow: { failed: false, reports: [{ ...sample.options.flow!.reports[0], day: '2025-04-24' }] } };
+  await open(only, '4');
+  expect(strip().textContent).toBe('No option days could be read for these reports.');
+});
+
+it('option days: a failed read says so and leaves the prices, and a report without one short-dated trade says why that can be', async () => {
+  const { unmount } = await open({ ...sample.whole, flow: { reports: [], failed: true } });
+  expect(part().textContent).toContain('The option days could not be read.');
+  expect(drawn('past')).toBe(8);
+  unmount();
+  const [first] = sample.options.flow!.reports;
+  await open({ ...sample.options, flow: { failed: false, reports: [{ ...first, places: first.places.map((p) => ({ ...p, short: null })) }] } });
+  expect(strip().textContent).toContain('No short-dated trade was counted: nothing was large enough, or no expected move is stored for this report.');
 });
 
 it('without a report, and after a failed read, the part says why and draws nothing', async () => {

@@ -28,7 +28,11 @@ const val WATCH_PATH = "api/v1/alerts"
 const val KEPT_PATH = "api/v1/proxy/api/settings/alerts"
 
 /** One message: an alert that fired, or that prices are not watched. [atS] is epoch seconds. */
-data class AlertMessage(val key: String, val title: String, val text: String, val atS: Double, val ticker: String?, val note: String)
+data class AlertMessage(
+    val key: String, val title: String, val text: String, val atS: Double, val ticker: String?, val note: String,
+    /** The price a price alert fired at; null for any other message. */
+    val price: Double? = null, val ofBoard: Boolean = false,
+)
 
 data class PriceAlert(val id: String, val ticker: String, val above: Boolean, val price: Double, val note: String, val armed: Boolean, val firedKey: String?)
 
@@ -63,7 +67,7 @@ private fun JsonObject.flag(key: String): Boolean = (this[key] as? JsonPrimitive
 private fun JsonObject.rows(key: String): List<JsonObject> = (this[key] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
 
 private fun message(o: JsonObject): AlertMessage? {
-    return AlertMessage(o.text("key") ?: return null, o.text("title") ?: return null, o.text("text").orEmpty(), o.number("at") ?: return null, o.text("ticker"), o.text("note").orEmpty())
+    return AlertMessage(o.text("key") ?: return null, o.text("title") ?: return null, o.text("text").orEmpty(), o.number("at") ?: return null, o.text("ticker"), o.text("note").orEmpty(), o.number("price"), o.text("board") != null)
 }
 
 private fun alert(o: JsonObject): PriceAlert? {
@@ -250,13 +254,19 @@ fun addNote(notes: String?, by: String, what: String, nowMs: Long): String {
 fun pauseMs(misses: Int, vpn: Boolean, close: Double, nowMs: Long): Long =
     (5_000L shl misses.coerceAtMost(8)).coerceAtMost(if (vpn) 60_000L else 900_000L).coerceAtMost((close * 1000).toLong() - nowMs).coerceAtLeast(5_000L)
 
+/** The first two tickers, and how many more. */
+private fun named(tickers: List<String>): String = tickers.take(2).joinToString(", ") + if (tickers.size > 2) " +${tickers.size - 2}" else ""
+
 /** The quiet line's words. [lostMs] is when the door last answered, once it has been silent for a while. */
 fun holdWords(watch: Watch?, lostMs: Long?, nowMs: Long): String = when {
     lostMs != null -> "No answer from homesrv since ${stamp(lostMs, nowMs)}. A message may come late."
     watch == null || watch.armed == 0 -> "Connecting…"
     !watch.watched && nowMs / 1000.0 >= watch.open -> "Not watched now: ${watch.why.ifEmpty { "live prices are late" }}."
-    watch.notLive.isNotEmpty() -> "${many(watch.armed)}; not watched: ${watch.notLive.keys.sorted().joinToString(", ")}."
-    else -> "${many(watch.armed)} watched until ${at(watch.close, nowMs)}."
+    else -> {
+        val (not, live) = watch.tickers.sorted().partition { it in watch.notLive }
+        listOfNotNull("${named(live)} watched until ${at(watch.close, nowMs)}".takeIf { live.isNotEmpty() }, "not watched: ${named(not)}".takeIf { not.isNotEmpty() })
+            .joinToString("; ").replaceFirstChar { it.uppercase() } + "."
+    }
 }
 
 // ── a phone that cannot reach the door ──

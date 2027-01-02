@@ -411,6 +411,27 @@ def test_a_half_read_fed_page_takes_no_coming_day_away(sources, http_mock, fixtu
         == {"fed:2026", "fed:2027"}
 
 
+def test_a_moved_fed_meetings_old_days_do_not_come_back_once_they_are_past(sources, http_mock, fixture_text):
+    """#3294: 31 Oct to 1 Nov moves to 8-9 Dec, and on 4 Nov the old days read as a meeting that took place. Then December
+    moves out of the year: a day later the page may be half read, after two weeks without it, it is not."""
+    old = fixture_text("fomc.htm")
+    moved = old.replace("Oct/Nov", "December").replace("31-1", "8-9")
+    out = old.replace("<strong>Oct/Nov</strong>", "<strong></strong>")
+
+    def asked(day: str, page: str) -> tuple[list[date], bool]:
+        http_mock.routes.insert(0, ("fed.test", page.encode(), 200, {}))
+        assert base.run_request({"dataset": ms.NAME, "params": {"as_of": day}}, sleep=lambda s: None)["result"] != "failed"
+        short = [r for r in ops.rows("build_issues") if r["kind"] == "page_read_short" and r["resolved_on"] is None]
+        return _fed_days(2026)["FOMC_DECISION"], bool(short)
+
+    held = [date(2026, 1, 28), date(2026, 3, 18), date(2026, 4, 29)]
+    assert asked("2026-10-01", old) == ([*held, date(2026, 11, 1)], False)
+    assert asked("2026-10-02", moved) == ([*held, date(2026, 12, 9)], False)
+    assert asked("2026-11-04", moved) == ([*held, date(2026, 12, 9)], False)
+    assert asked("2026-11-05", out) == ([*held, date(2026, 12, 9)], True)
+    assert asked("2026-11-20", out) == (held, False)
+
+
 def test_an_spx_value_on_a_day_without_a_session_is_not_served(sources, http_mock):
     """#3011: Cboe's SPX file held Friday's close under Sunday 6 Dec 2026 too. A day before the calendar's table stays,
     and so does VIX's own value on Labor Day."""

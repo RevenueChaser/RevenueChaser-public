@@ -128,6 +128,48 @@ def test_a_refused_read_writes_nothing_and_leaves_the_mark():
     assert not rawstore.query("SELECT 1 FROM news_meta WHERE key = ?", [x_reader.STATE_KEY], db="news")
 
 
+def test_a_pass_after_a_long_gap_reads_back_to_the_mark():
+    """31 Dec 2026: X could not be read for hours; five pages then left the older missed posts out for good."""
+    x_reader.run(now=AT, fetch=_pages([_raw(ID, "old")]), pause=lambda: None)
+    missed = [[_raw(ID + n, f"post {n}")] for n in range(8, 0, -1)]
+    got = x_reader.run(now=AT + 86400, fetch=_pages(*missed, [_raw(ID, "old")]), pause=lambda: None)
+    assert got["stored"] == 8
+
+
+def test_the_handshake_follows_the_page_s_import_map(monkeypatch):
+    """31 Dec 2026: the entry script's imports answer 404; only the page's import map names the served files."""
+    import bs4
+    twikit = pytest.importorskip("twikit")
+    made = []
+
+    class Client(twikit.Client):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            made.append(self)
+
+    monkeypatch.setattr(twikit, "Client", Client)
+    base = "https://abs.twimg.com/x-web/x-web/"
+    files = {
+        base + "entry-client-test1.js": 'import{a}from"./assets/startup-old.js";',
+        base + "assets/startup-new.js": '"x-client-transaction-id";import(`./signer.js`).then(e=>e.default())',
+        base + "assets/signer.js": "a[30], 16;a[36], 16;a[45], 16;a[14], 16",
+    }
+
+    class Session:
+        async def request(self, method, url, headers=None):
+            return types.SimpleNamespace(text=files.get(url, "404"))
+
+    names = json.dumps({"imports": {base + "assets/startup-old.js": base + "assets/startup-new.js"}})
+    page = bs4.BeautifulSoup(f'<script type="importmap">{names}</script>'
+                             f'<script>var entryHref="{base}entry-client-test1.js"</script>', "lxml")
+    fetch = x_reader.login("invented", "invented")
+    try:
+        got = asyncio.run(made[0].client_transaction.get_indices(page, Session(), {}))
+    finally:
+        fetch.close()
+    assert got == (30, [36, 45, 14])
+
+
 def test_missing_cookies_are_named_not_read(monkeypatch):
     for name in x_reader.COOKIES:
         monkeypatch.delenv(name, raising=False)
@@ -162,6 +204,7 @@ def fake_x(monkeypatch):
         seen["loops"].append(real())
         return seen["loops"][-1]
     monkeypatch.setitem(sys.modules, "twikit", types.SimpleNamespace(Client=Client))
+    monkeypatch.setitem(sys.modules, "twikit.x_client_transaction", types.SimpleNamespace(ClientTransaction=object))
     monkeypatch.setattr(x_reader.asyncio, "new_event_loop", new_loop)
     for name in x_reader.COOKIES:
         monkeypatch.setenv(name, "invented")

@@ -262,3 +262,37 @@ def test_an_option_line_gives_its_quote_and_its_trades(lane):
     src.unsubscribe_option(777)
     src.poll()
     assert sock.sent[-1][1] == ["2", "2", rid]
+
+
+def test_a_refusal_right_behind_a_full_burst_ends_the_wait(lane):
+    """From a stock's flow to an index: its cancels and the late request use the whole burst, and IBKR answers at once."""
+    src, sock = lane
+    for i in range(ibkr.BURST - 2):
+        src.subscribe(f"S{i}")
+    src.subscribe_late("VIX")
+    src.subscribe("AAPL")
+    sock.chunks.append(frame(4, 2, src.ids[("late", "VIX")], 354, "not subscribed", ""))
+    start = sock.now
+    while not any("AAPL" in m for m in sock.messages("1")):
+        src.poll()
+        assert sock.now - start < 1
+
+
+@pytest.mark.parametrize("sent", [False, True])
+def test_a_late_price_nobody_waits_for_any_more_holds_nothing_back(lane, sent):
+    src, sock = lane
+    if sent:
+        src.subscribe_late("SPX")
+        src.poll()
+    else:                                                                  # the panel closes while the request waits its turn
+        for i in range(ibkr.BURST):
+            src.subscribe(f"S{i}")
+        src.subscribe_late("SPX")
+    src.unsubscribe_late("SPX")
+    src.subscribe("AAPL")
+    start = sock.now
+    while not any("AAPL" in m for m in sock.messages("1")):
+        src.poll()
+        assert sock.now - start < 1
+    assert [m[2] for m in sock.messages("59")] == (["3", "1"] if sent else [])      # live again before AAPL, or never left
+    assert len(sock.messages("2")) == (1 if sent else 0)

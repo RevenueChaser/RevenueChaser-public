@@ -19,6 +19,9 @@ a company it bought, not its predecessor's. So a joined pair stays a build issue
 
 Anything less is never joined: it is a build issue that names the ticker and both numbers (:func:`issues`). A row
 in the hand list settles either kind and always wins.
+
+A company whose ticker changed on the same day leaves no pair (VersaBank's VBNK became Versa Bancorp's VRSA, #3383). It is
+named by its 8-K12B when it has no annual figures; the old number is then a person's to find.
 """
 from __future__ import annotations
 
@@ -184,24 +187,38 @@ def to_read(rows: Iterable[dict]) -> dict[str, date]:
     return {m.old: m.day for m in review(rows) if m.day is not None}
 
 
-#: The build issues :func:`issues` finds; ``key`` is ``<old CIK>><new CIK>``.
+#: The build issues :func:`issues` finds; ``key`` is ``<old CIK>><new CIK>``, or ``?><new CIK>`` (#3383).
 ISSUE_KINDS = {
     "cik_joined": ("a ticker's SEC number changed and its older figures were joined by rule, not yet written into "
                    "successor_ciks.csv (key: old>new)"),
     "cik_needs_a_look": ("a ticker's SEC number changed and nothing proves that both are one company, so nothing was "
-                         "joined; settle it with a row in successor_ciks.csv, join or no (key: old>new)"),
+                         "joined; settle it with a row in successor_ciks.csv, join or no (key: old>new; ?>new where the "
+                         "filings do not say the old number)"),
 }
 
 
 def issues(rows: Iterable[dict], without_figures: Iterable[str] = ()) -> list[tuple[str, str, str]]:
     """``(kind, key, detail)`` of the pairs a person has not settled; ``without_figures``: the CIKs that are served
-    no annual figure, which the detail says."""
-    empty, out = set(without_figures), []
-    for m in review(rows):
+    no annual figure, which the detail says. One of them with an 8-K12B and no pair at all is named too (#3383)."""
+    rows = list(rows)
+    empty, out, moves = set(without_figures), [], review(rows)
+    for m in moves:
         if m.status not in (JOINED, LOOK):
             continue
         detail = f"{', '.join(m.tickers)}: {m.old} to {m.new}: {m.why}"
         if m.status == LOOK and m.new in empty:
             detail += "; it has no annual figures now"
         out.append(("cik_joined" if m.status == JOINED else "cik_needs_a_look", f"{m.old}>{m.new}", detail))
+    known = {m.new for m in moves} | set(cik_history.seed().values()) | {new for _, new in cik_history.denied()}
+    con = base.scratch_con()
+    try:
+        for cik in sorted(empty - known, key=int):
+            if forms := _filed(con, cik, (SUCCESSOR_FORM,)):
+                day, _, accession = forms[-1]
+                tickers = ", ".join(sorted(r["ticker"] for r in rows if common.norm_cik(r.get("cik")) == cik))
+                out.append(("cik_needs_a_look", f"?>{cik}",
+                            f"{tickers}: {cik} filed {SUCCESSOR_FORM} {accession} on {day} and has no annual figures; "
+                            "the number the company had before is not known"))
+    finally:
+        con.close()
     return out

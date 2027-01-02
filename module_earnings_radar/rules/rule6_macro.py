@@ -1,17 +1,17 @@
 """Rule 6: Macro warning — 0% composite weight, never a direction vote, never a block.
 
-Says on the card that the name is extremely rate-sensitive, and whether a
+Says on the card that the share moved with the 10-year yield, and whether a
 rate event (FOMC/CPI) falls beside its report. It blocked such a card
 (``NO_TRADE``) until 23 Dec 2026; avo: "Engel kalksın, uyarı kalsın" (#2291).
 The score is audit-only (like R4's vol-edge).
 
 Live input (wired):
 - OLS beta of ticker daily returns vs Δ 10Y yield (FRED DGS10 in decimal,
-  so beta ≈ equity duration). ``|beta| > R6_RATE_HIGH`` is a reason;
-  ``|beta| > R6_RATE_VETO`` is the warning. Both are calibrated to the measured
-  scale of this beta (config, #635): the upper quartile and the top decile
-  of a run's names, not 100% and 82% of them. Fewer than 20 paired
+  so beta ≈ equity duration). ``|beta| > R6_RATE_VETO`` is the warning, the
+  only cut the past was read with (config, #635). Fewer than 20 paired
   observations, or zero yield variance, is unavailable — never a 0 fill.
+- The card says it in words and without the figure: the claimed size did not
+  come true in the past, the direction did. The figure is kept in the metrics.
 
 The FX, regulatory, geopolitical, consensus and real-yield inputs were never
 wired (no caller passed them) and are gone (#2248 xs3-26-I2).
@@ -21,20 +21,23 @@ from typing import Optional
 from revenuechaser.core.config import (
     SCORE_RANGE,
     R6_MIN_OBS as MIN_OBS,
-    R6_RATE_HIGH as RATE_HIGH,
     R6_RATE_VETO as RATE_VETO,
 )
 from revenuechaser.module_earnings_radar.models import RuleResult
+
+#: The warning's two sentences (avo, 31 Dec 2026). "Most of this faded" was measured on names with a t of 2 or more only.
+STRONG = "moved strongly with the 10-year yield in the last 60 sessions; in the past most of this faded in the next 60"
+WEAK = "moved with the 10-year yield in the last 60 sessions, but the link is weak"
 
 
 def pairs(dates: list[str], stock_by_date: dict[str, float], yield_by_date: dict[str, float],
           exclude: frozenset | set = frozenset()) -> tuple[list[float], list[float]]:
     """``(returns, yield changes)`` over consecutive ``dates`` (sorted, common to both): the pairs R6's beta and
-    its t-stat (``pipeline.yield_beta_tstat``) are both formed from. A pair ending on a date in ``exclude`` or with
-    a missing (or zero start) value is left out; the yield change is in decimal (percent / 100)."""
+    its t-stat (``pipeline.yield_beta_tstat``) are both formed from. A pair whose return holds a date in ``exclude``
+    (the date itself has no yield on a bond holiday) or with a missing (or zero start) value is left out; the yield change is in decimal (percent / 100)."""
     r, dy = [], []
     for a, b in zip(dates, dates[1:]):
-        if b in exclude:
+        if any(a < d <= b for d in exclude):
             continue
         p0, p1 = stock_by_date[a], stock_by_date[b]
         y0, y1 = yield_by_date[a], yield_by_date[b]
@@ -92,25 +95,21 @@ def score(
         raw_metrics["rate_sensitivity"] = round(float(rate_sensitivity), 3)
         mag = abs(rate_sensitivity)
         # Warning above RATE_VETO; it names the rate event (FOMC/CPI) when one
-        # overlaps the earnings window ±1 trading day. The two cuts are the
-        # measured p75 / p90 of the beta (#635, config).
+        # overlaps the earnings window ±1 trading day.
         if mag > RATE_VETO:
-            warning = f"extreme rate sensitivity ({rate_sensitivity:.1f}x)"
             raw_metrics["rate_badge"] = True
             # No t statistic = no evidence the beta is real, so the rate event is not named (owner, 10 Nov 2026, #635).
             noisy = beta_tstat is None or abs(beta_tstat) < 2.0
             raw_metrics["noisy_beta"] = noisy
             raw_metrics["beta_tstat"] = round(float(beta_tstat), 2) if beta_tstat is not None else None
+            warning = WEAK if noisy else STRONG
             if rate_event_overlap and not noisy:
                 score_val -= 15
                 # One line, because the drawer shows only a rule's first reason.
                 warning += ", FOMC/CPI day beside the report"
             reasons.append(warning)
-        elif mag > RATE_HIGH:
-            score_val -= 15
-            reasons.append(f"high rate sensitivity ({rate_sensitivity:.1f}x)")
-        if rate_event_overlap and mag <= RATE_HIGH:
-            reasons.append("rate event overlap but duration not extreme")
+        elif rate_event_overlap:
+            reasons.append("FOMC/CPI day beside the report, no strong move with the 10-year yield")
 
     if not live:
         return RuleResult(

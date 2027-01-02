@@ -31,7 +31,8 @@ is asked there instead (:func:`questions.backup_of`, avo 28 Dec 2026); a writer 
 five-unusable stop), a pause and the owner's cap still fail it.
 
 **The raw replies** are kept with the answer (``raw``) and in one raw file per run and question, written before the run
-can stop, so an answer that was paid for is stored even when the run ends on a pause or a provider error. The
+can stop, so an answer that was paid for is stored even when the run ends on a pause or a provider error. A long run also
+stores what it has every ``asker.KEEP_S``, so a power cut costs the answers of those minutes and not the whole pass. The
 Parquet tree is the durable copy of the answers (plan risk R4: it must be in the backup set before the first real
 run).
 
@@ -530,8 +531,16 @@ class Reads:
                 break
             jobs, prior, rows = _plan(q, ctx, tried.get(q.id, set()) if on_backup else None)
             failed: list[str] = []
-            replies, stop, left = asker.ask(ctx, jobs, _share_started(started, ctx.clock(), limit, share), failed)
-            rows += [row_of(ctx, r, prior[_job_key(r.job)]) for r in replies]
+            path = raw_path(f"{ctx.run_id}.{q.id}" + (".backup" if on_backup else ""))
+            no_text = len(rows)
+
+            def keep(got: list[asker.Reply], rows=rows, prior=prior, path=path, no_text=no_text) -> None:
+                # Every row so far, so the raw stays one file per question and a portion that was not written comes with the next.
+                rows += [row_of(ctx, r, prior[_job_key(r.job)]) for r in got[len(rows) - no_text:]]
+                self.to_parquet_all(ctx, [base.write_raw_json(path, {"run_id": ctx.run_id, "rows": rows})])
+
+            replies, stop, left = asker.ask(ctx, jobs, _share_started(started, ctx.clock(), limit, share), failed, keep)
+            rows += [row_of(ctx, r, prior[_job_key(r.job)]) for r in replies[len(rows) - no_text:]]
             if not on_backup:                   # one that a stop cut short was not answered
                 tried[q.id] = {_text_key(_job_key(r.job)) for r in replies if r.stop is None}
             asked += len(jobs)
@@ -540,8 +549,7 @@ class Reads:
                 by_status[r["status"]] = by_status.get(r["status"], 0) + 1
             if rows:
                 # Written and converted before the next question (and before a stop), so nothing paid for is lost.
-                raw = base.write_raw_json(raw_path(f"{ctx.run_id}.{q.id}" + (".backup" if on_backup else "")),
-                                          {"run_id": ctx.run_id, "rows": rows})
+                raw = base.write_raw_json(path, {"run_id": ctx.run_id, "rows": rows})
                 self.to_parquet_all(ctx, [raw])
                 raws.append(raw)
             if (stop is None and failed and left and not on_backup and backup_of(q)[0] is not None

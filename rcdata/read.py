@@ -1810,6 +1810,7 @@ def beneficial_ownership(tickers: Iterable[str], start=None, end=None) -> list[d
 # A table several datasets write maps to None: each row's ``status`` is the newest check of its ``source``.
 DATASET_OF_TABLE.update({"fundamental_company": "fundamentals/tables", "fundamental_fact": None, "earnings_event": None, "estimate_latest": "yfinance/estimates",
                          "recommendation_trend": "finnhub/recommendation",
+                         "analyst_action": "yfinance/upgrades", "earnings_release": None,
                          "filing_item": "sec/filings", "segment_revenue": None, "customer_share": None,
                          "peer_group": "fundamentals/tables", "fundamental_revision": None,
                          "earnings_reported": None, "earnings_report_history": None,
@@ -1817,7 +1818,7 @@ DATASET_OF_TABLE.update({"fundamental_company": "fundamentals/tables", "fundamen
                          "fiscal_calendar": "alphavantage/earnings",
                          "audit_flag": "wrds/audit", "source_difference": None})
 KIND_OF_TABLE.update({t: "fundamentals" for t in ("fundamental_company", "fundamental_fact", "earnings_event", "estimate_latest",
-                                                  "recommendation_trend",
+                                                  "recommendation_trend", "analyst_action", "earnings_release",
                                                   "filing_item", "segment_revenue", "customer_share", "peer_group",
                                                   "fundamental_revision", "earnings_reported",
                                                   "earnings_report_history", "earnings_transcript",
@@ -2039,6 +2040,32 @@ def recommendation_trend(tickers: Iterable[str]) -> list[dict]:
     return _rows("recommendation_trend",
                  f"SELECT * FROM recommendation_trend WHERE ticker IN ({', '.join('?' * len(wanted))}) "
                  "ORDER BY ticker, period", wanted)
+
+
+def analyst_actions(tickers: Iterable[str], start=None, end=None) -> list[dict]:
+    """``analyst_action`` rows of ``tickers`` (upper-cased), by ticker and moment: each analyst's dated change of grade
+    and price target, published in New York from ``start`` to ``end`` (#3449). A company is under its one ticker; one that left and whose
+    ticker is another company's now has none."""
+    wanted = sorted({str(t).strip().upper() for t in tickers if str(t or "").strip()})
+    if not wanted:
+        return []
+    params: list = list(wanted)
+    sql = _bounded(f"SELECT * FROM analyst_action WHERE ticker IN ({', '.join('?' * len(wanted))})", params,
+                   "graded_on", start, end)
+    return _rows("analyst_action", sql + " ORDER BY ticker, graded_at, firm", params)
+
+
+def earnings_releases(ciks: Iterable, start=None, end=None) -> list[dict]:
+    """``earnings_release`` rows of ``ciks`` filed from ``start`` to ``end``, by company and time: when each results 8-K was
+    public on EDGAR, in UTC (``accepted_at``) and in New York (``accepted_ny``). A company that left the market has its
+    rows too, with no ``ticker``; its CIK is on ``delisted_security`` (#3449)."""
+    wanted = sorted({_cik(c) for c in ciks if str(c or "").strip()})
+    if not wanted:
+        return []
+    params: list = list(wanted)
+    sql = _bounded(f"SELECT * FROM earnings_release WHERE cik IN ({', '.join('?' * len(wanted))})", params,
+                   "filing_date", start, end)
+    return _rows("earnings_release", sql + " ORDER BY cik, accepted_at, filing_date, accession", params)
 
 
 def estimates(tickers: Iterable[str]) -> list[dict]:
@@ -2390,19 +2417,24 @@ DATASET_OF_TABLE.update({**{t: "uw/option_list" for t in ("option_eod", "option_
                          "option_expiry_liquidity": "alpaca/option_chain",
                          "option_quote": "alpaca/option_chain",
                          "spx_chain_expiry_strike": "thetadata/spx_chain",
-                         "vix_chain_expiry_strike": "thetadata/vix_chain"})
+                         "vix_chain_expiry_strike": "thetadata/vix_chain",
+                         "option_flow_daily": "thetadata/option_trades",
+                         "report_option_day": "thetadata/report_option_days",
+                         "report_option_cover": "thetadata/report_option_days"})
 KIND_OF_TABLE.update({t: "options" for t in ("option_eod", "option_strike", "option_expiry", "option_daily",
                                              "option_print", "iv_daily", "option_screener_daily", "er_options",
                                              "option_far_print", "earnings_tape", "option_far_contract",
                                              "option_expiry_liquidity", "option_quote", "spx_chain_expiry_strike",
-                                             "vix_chain_expiry_strike")})
+                                             "vix_chain_expiry_strike", "option_flow_daily", "report_option_day",
+                                             "report_option_cover")})
 # Rows a table shares between datasets: the earnings set (``set_name`` earnings) is uw/option_screener's, the IBKR
 # year of ``iv_daily`` (``source`` ibkr) is ibkr/iv_history's, a row the ThetaData chain derived (``source`` thetadata,
 # #2017/#2019) is thetadata/option_chain's. Their ``status`` is that dataset's newest check; the last match wins.
 # The ThetaData entry holds for the derived tables only: ``iv_daily`` also has thetadata/iv_history's thetadata rows.
 _DERIVED = ("option_eod", "option_strike", "option_expiry", "option_daily", "er_options")
 _SHARED_STATUS = (("set_name", "earnings", "uw/option_screener", None), ("source", "ibkr", "ibkr/iv_history", None),
-                  ("source", "thetadata", "thetadata/option_chain", _DERIVED))
+                  ("source", "thetadata", "thetadata/option_chain", _DERIVED),
+                  ("source", "thetadata", "thetadata/option_trades", ("option_print",)))
 
 
 def _ticker_list(tickers: Iterable[str] | str) -> list[str]:
@@ -2554,14 +2586,62 @@ def option_daily(tickers: Iterable[str] | str, start=None, end=None) -> list[dic
 
 def option_prints(ticker: str, session_date, set_name: str | None = None) -> list[dict]:
     """``option_print``: the last 50 prints of one name and session, newest first, with ``side`` (ask, bid, mid or
-    NULL) and ``package``; of either set when ``set_name`` is None."""
+    NULL) and ``package``; of either set when ``set_name`` is None. ``set_name="big"``: the session's 50 largest by
+    premium instead (ThetaData's sessions only)."""
     t = str(ticker).strip().upper()
     sql = "SELECT * FROM option_print WHERE ticker = ? AND session_date = ?"
     params: list = [t, _day(session_date)]
     if set_name is not None:
         sql += " AND set_name = ?"
         params.append(set_name)
+    else:
+        sql += " AND set_name <> 'big'"
     return _option_rows("option_print", sql + " ORDER BY executed_at DESC, print_id", params)
+
+
+def option_flow(tickers: Iterable[str] | str, start=None, end=None) -> list[dict]:
+    """``option_flow_daily`` (options 10, #2018): the day's option volume and premium of each name by side, by ticker
+    and session. A file built before options 10 has no such table: that reads as no rows, not an error."""
+    names = _ticker_list(tickers)
+    if not names:
+        return []
+    sql = f"SELECT * FROM option_flow_daily WHERE ticker IN ({', '.join('?' * len(names))})"
+    params: list = list(names)
+    if start is not None:
+        sql += " AND session_date >= ?"
+        params.append(_day(start))
+    if end is not None:
+        sql += " AND session_date <= ?"
+        params.append(_day(end))
+    return _rows("option_flow_daily", sql + " ORDER BY ticker, session_date", params, missing_table_ok=True)
+
+
+def report_option_days(security_ids: Iterable[str] | str, start=None, end=None) -> list[dict]:
+    """The option days before the past earnings reports of ``security_ids`` whose report day lies in ``start`` to ``end``
+    (options 11, #2963), one row per report and asked session, by security, report day and session. ``read`` false: the
+    session was not read, ``reason`` says why. ``read`` true: ``short_*`` and ``leaps_*`` are the bullish (``up``) and
+    bearish (``down``) dollars of the big trades, with packages and without (``s_``); NULL when none was made. A file
+    built before options 11 has no such table: that reads as no rows, not an error."""
+    ids = [str(i).strip() for i in ([security_ids] if isinstance(security_ids, str) else security_ids)]
+    if not ids:
+        return []
+    of_ids = f"security_id IN ({', '.join('?' * len(ids))})"
+    where, params = of_ids, list(ids)
+    for bound, op in ((start, ">="), (end, "<=")):
+        if bound is not None:
+            where += f" AND report_day {op} ?"
+            params.append(_day(bound))
+    sides = ", ".join(f"{g}.{c} AS {name}_{c}" for g, name in (("s", "short"), ("l", "leaps"))
+                      for c in ("up", "down", "s_up", "s_down"))
+    # Both tables are cut to the asked securities before they meet, and the joins hold equalities only: a bare
+    # ``AND c.read`` in them made DuckDB compare every row of one table with every row of the other (85 s a panel).
+    joins = " ".join(f"LEFT JOIN d {g} ON {g}.grp = '{name}' AND {g}.security_id = c.security_id AND {g}.report_day = "
+                     f"c.report_day AND {g}.session_date = CASE WHEN c.read THEN c.session_date END"
+                     for g, name in (("s", "short"), ("l", "leaps")))
+    sql = (f"WITH c AS MATERIALIZED (SELECT * FROM report_option_cover WHERE {where}), "
+           f"d AS MATERIALIZED (SELECT * FROM report_option_day WHERE {of_ids}) "
+           f"SELECT c.*, {sides} FROM c {joins} ORDER BY c.security_id, c.report_day, c.session_date")
+    return _rows("report_option_cover", sql, params + ids, missing_table_ok=True)
 
 
 def iv_history(tickers: Iterable[str] | str, start=None, end=None, days: int | None = 30,
@@ -2700,6 +2780,8 @@ def far_contract_sessions() -> list[dict]:
                  "count(*) FILTER (WHERE oi_status = 'pending') AS pending, "
                  "count(*) FILTER (WHERE oi_status = 'stale') AS stale, "
                  "count(*) FILTER (WHERE oi_status = 'missing') AS missing, "
+                 # #3063: of the stale and the missing, those whose own day has no open interest: no late read
+                 "count(*) FILTER (WHERE oi_status IN ('stale', 'missing') AND open_interest IS NULL) AS no_own, "
                  # #2910: how many have a value, for ``app/column_fill.py``
                  "count(premium) AS with_premium, count(volume) AS with_volume, count(open_interest) AS with_open_interest, "
                  "count(opened_share) AS with_opened_share, "
