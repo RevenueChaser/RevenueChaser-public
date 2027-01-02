@@ -119,7 +119,9 @@ WITH mine AS (SELECT c.cik, min(c.ticker) AS ticker FROM fundamentals.fundamenta
      y AS (SELECT * FROM f WHERE period_type = 'annual' AND period_end >= current_date - INTERVAL 1200 DAY
            QUALIFY row_number() OVER (PARTITION BY cik, field ORDER BY period_end DESC) = 1)
 SELECT m.ticker, y.field, y.value, sum(q.value), arg_max(q.derived, q.period_end),
-       sum(CASE WHEN q.filed > y.filed AND q.first_filed <= y.filed THEN q.first_value ELSE q.value END)
+       sum(CASE WHEN q.filed > y.filed AND q.first_filed <= y.filed THEN q.first_value ELSE q.value END),
+       string_agg(CASE WHEN q.filed > y.filed AND q.first_filed <= y.filed AND q.first_value <> q.value
+                       THEN strftime(q.period_end, '%-d %b %Y') END, ', ' ORDER BY q.period_end)
 FROM y JOIN mine m USING (cik) JOIN f q ON q.cik = y.cik AND q.field = y.field AND q.period_type = 'quarterly'
      AND q.period_end > y.period_end - INTERVAL 350 DAY AND q.period_end <= y.period_end + INTERVAL 7 DAY
 WHERE coalesce(y.period_end - y.period_start BETWEEN 350 AND 380, true)
@@ -138,12 +140,13 @@ def _year(con):
 
     A quarter that a report after the year's gave anew counts as first reported too, and the sum nearer to the year is the
     one judged: a 10-Q that leaves out a business sold since is no fault of the year, which only the next 10-K renews
-    (#3442)."""
+    (#3442). Where that sum does not fit either, the row names the quarters given anew and the sum with them."""
     rows = []
-    for ticker, field, whole, parts, hollow, stood in con.execute(_YEARS).fetchall():
+    for ticker, field, whole, parts, hollow, stood, anew in con.execute(_YEARS).fetchall():
         if whole:
             near = min(parts, stood, key=lambda total: abs(total / whole - 1))
-            rows.append(Row(f"{ticker} {field.replace('_', ' ')}", _usd(whole), _usd(near), abs(near / whole - 1), hollow))
+            said = _usd(near) + (f" ({_usd(parts)} with {anew} as given anew)" if near != parts else "")
+            rows.append(Row(f"{ticker} {field.replace('_', ' ')}", _usd(whole), said, abs(near / whole - 1), hollow))
     return None, rows
 
 

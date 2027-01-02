@@ -252,9 +252,10 @@ def test_a_quarter_given_anew_after_the_years_report_counts_as_it_stood_then(wor
     finally:
         con.close()
     number_check.main()
+    anew = (YEAR_END - timedelta(days=91)).strftime("%-d %b %Y")
     assert sorted(said(asked()["year"])) == WRONG["year"] + [
         ("ZQCC net income", "$400M", "$350M"),      # the 10-K knew the new quarter
-        ("ZQEE net income", "$500M", "$400M")]      # neither sum is the year
+        ("ZQEE net income", "$500M", f"$400M ($350M with {anew} as given anew)")]       # neither sum is the year
 
 
 def test_a_straddle_over_two_sessions_gives_the_range_of_one(world):
