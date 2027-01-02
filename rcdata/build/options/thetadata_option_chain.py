@@ -101,6 +101,9 @@ GREEKS_NO_DATA_MAX = 10
 #: ``on_own_strikes``: under this share of contracts on an open-interest strike as it is, a root is in doubt (7 to 24 Dec 2026:
 #: a moved root had 0.64 at most).
 SHIFT_DOUBT = 0.7
+#: The amount is taken from this share of the contracts on (#3526). 18 sessions of 7 to 31 Dec 2026: 25 roots fitted to 0.952 or
+#: more, and the next session agreed; four fitted to 0.464 at most; none lay between.
+SHIFT_FIT = 0.95
 RENAMED, RENAMED_ROWS = 0.7, 5    # ``renamed_roots``: one or two equal rows are chance
 SHIFT_CONTRACTS = 20             # fewer contracts fit an amount by chance (the smallest moved root had 70)
 NO_ANSWER = "no data (472)"
@@ -318,12 +321,12 @@ def _key(r: dict[str, str]) -> tuple[str, float, str]:
 def on_own_strikes(contracts, ois: dict) -> dict:
     """``ois`` keyed by the session's own strikes. On the day a cash distribution lowers every strike of a root, D's open
     interest (stamped 06:30) still has the strikes of the evening before (#3211; 15 Dec 2026: EWZ by 0.17), so no contract
-    finds its own, or on a round amount finds a neighbour's (10 Dec: MUU by 0.50). Moved only when one amount gives every
-    contract its row; when an amount only fits better than none, or the contracts are few, nothing is matched: empty, not a
-    guess. The amount is above 0 only: a new grid beside an old one also fits a negative one. Where most strikes agree as they
-    are (a payout as large as the strike step), it moves only when it pairs the two lists one to one. shortcut: a split that
-    moves strikes by a ratio under the same root (3 for 1) is not seen; one that renames the old contracts is
-    ``renamed_roots``'."""
+    finds its own, or on a round amount finds a neighbour's (10 Dec: MUU by 0.50). Moved when one amount gives
+    :data:`SHIFT_FIT` of the contracts their row; the others, such as a strike first listed that day, get none (#3526). When an
+    amount fits fewer but better than none, or the contracts are few, nothing is matched: empty, not a guess. The amount is
+    above 0 only: a new grid beside an old one also fits a negative one. Where most strikes agree as they are (a payout as
+    large as the strike step), it moves only when it pairs the two lists one to one. shortcut: a split that moves strikes by a
+    ratio under the same root (3 for 1) is not seen; one that renames the old contracts is ``renamed_roots``'."""
     def share(by: float) -> float:
         return sum((exp, round(strike + by, 3), right) in ois for exp, strike, right in contracts) / len(contracts)
 
@@ -338,7 +341,7 @@ def on_own_strikes(contracts, ois: dict) -> dict:
     sure = as_is >= SHIFT_DOUBT
     if fit <= as_is or (sure and len(ois) > len(contracts)):         # the day after, the file holds both strike sets
         return ois
-    if fit < 1.0 or len(contracts) < SHIFT_CONTRACTS or (sure and len(ois) != len(contracts)):
+    if len(contracts) < SHIFT_CONTRACTS or fit < (1.0 if sure else SHIFT_FIT) or (sure and len(ois) != len(contracts)):
         return {}
     return {(exp, round(strike - by, 3), right): r for (exp, strike, right), r in ois.items()}
 
@@ -723,14 +726,14 @@ class ThetaDataOptionChain:
             quotes: list[dict] = []
             sums: list[dict] = []
             ivs: list[dict] = []
-            contracts = 0
+            contracts = no_oi = 0
             quoted = set(plan.get("quote_roots") or ())
             ticker_of = far.spine_names({*plan["roots"], *quoted})
 
             renamed = renamed_roots(session)
 
             def typed(root: str, answers: dict[str, list[dict]]) -> None:
-                nonlocal contracts
+                nonlocal contracts, no_oi
                 if root in renamed:
                     answers = {**answers, "oi": []}         # not surely its own: empty, not a guess
                 ticker = ticker_of.get(root)            # None: a root of far_contracts that the plan's list does not hold
@@ -740,6 +743,7 @@ class ThetaDataOptionChain:
                 if not rows:
                     return
                 contracts += len(rows)
+                no_oi += any(r["day_volume"] for r in rows) and all(r["open_interest"] is None for r in rows)
                 out.append(base.upsert_partition(rows, THETADATA_OPTION_CHAIN.schema,
                                                  list(THETADATA_OPTION_CHAIN.key), parquet_path(session, root)))
                 sums.extend(alpaca_chain.expiry_rows(rows))   # Earnings Radar's gate (avo 12 Dec 2026 22:47)
@@ -779,7 +783,7 @@ class ThetaDataOptionChain:
                 out += tables.upsert(SOURCE, tables.OPTION_QUOTE, quotes)
             derived_paths = _derive(session, served)
             out += derived_paths or []
-            base.write_raw_json(typed_path(session), {"typed_at": time.time(), "contracts": contracts,
+            base.write_raw_json(typed_path(session), {"typed_at": time.time(), "contracts": contracts, "no_oi": no_oi,
                                                       "liquidity": len(sums), "iv": len(ivs),
                                                       **({} if derived_paths is None else
                                                          {"derived": _row_count(derived_paths)}),
@@ -857,6 +861,7 @@ def evening_report(session: date) -> str:
     typed = base.read_raw_json(typed_path(session)) if typed_path(session).exists() else {}
     return (f"{session}: roots {len(plan['roots']):,}, answers left {left:,}"
             + (f", contracts {typed['contracts']:,}, option_quote rows {typed['quote_rows']:,}" if typed else "")
+            + (f", traded roots without open interest {typed['no_oi']:,}" if typed.get("no_oi") else "")      # #3211
             + (" (done)" if done_path(session).exists() else ""))
 
 

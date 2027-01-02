@@ -752,11 +752,14 @@ def test_a_round_payout_gives_no_contract_its_neighbours_open_interest():
     assert oc.on_own_strikes(ours, ois) == {(e, k, r): (k, r) for e, k, r in ours}
 
 
-def test_an_amount_that_leaves_one_contract_out_matches_none():
-    ours = _strikes(*GRID)
-    ois = {(e, round(k + 0.17, 3), r): 1 for e, k, r in ours}
-    ois.pop((EXP, 24.0, "C"))
-    assert oc.on_own_strikes(ours, ois) == {}
+def test_one_contract_that_does_not_fit_gets_none_and_the_others_their_own():
+    """#3526: a strike first listed on the payout day left the whole root empty, 25 times in 18 sessions."""
+    ours, new = _strikes(*GRID), (EXP, 40.0, "C")
+    ois = {(e, round(k + 0.17, 3), r): (k, r) for e, k, r in ours}
+    assert oc.on_own_strikes(ours | {new}, ois) == {(e, k, r): (k, r) for e, k, r in ours}      # 24 of 25: 0.96
+    for right in "CP":
+        ois.pop((EXP, 24.0, right))
+    assert oc.on_own_strikes(ours, ois) == {}                            # 22 of 24: 0.92 is too few
 
 
 def test_new_contracts_on_a_round_payout_day_leave_the_root_empty_not_with_a_neighbours_value():
@@ -839,6 +842,19 @@ def test_the_typed_session_leaves_a_renamed_roots_open_interest_empty():
     with _ctx(_handler()[0]) as ctx:
         oc.DATASET.to_parquet_all(ctx, oc.DATASET.fetch(ctx, D))
     assert _liquidity(D)["BBB"][0]["call_open_interest"] is None and _liquidity(D)["BBB"][0]["call_volume"] == 15
+
+
+def test_the_nights_report_counts_the_roots_that_traded_without_open_interest():
+    """#3211: 109 roots that trade never get an open interest from ThetaData, and nothing said so."""
+    old = dict.fromkeys((90.0, 95.0, 100.0, 105.0, 110.0), 77)
+    _oi_file({"AAA": old, "BBB": old, "BBB1": old})                      # BBB: not surely its own, so left empty
+    with _ctx(_handler()[0]) as ctx:
+        oc.DATASET.to_parquet_all(ctx, oc.DATASET.fetch(ctx, D))
+    with duckdb.connect() as con:
+        bare = con.execute(f"SELECT root FROM read_parquet('{oc.parquet_path(D, 'x').parent}/*.parquet', union_by_name = true) "
+                           "GROUP BY root HAVING sum(day_volume) > 0 AND count(open_interest) = 0").fetchall()
+    assert ("BBB",) in bare and f", traded roots without open interest {len(bare)}" in oc.evening_report(D)
+
 
 
 def test_an_open_interest_row_that_stands_twice_counts_once():
