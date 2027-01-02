@@ -147,7 +147,9 @@ the newest month of the analyst rating counts (`recommendation_trend`, #1856; no
 last 12 months (`insider_transactions`, Form 4, #3259; one row per insider, day and kind of trade; the whole
 company's, by the issuer's CIK, whichever share class the store named), and the short interest (#3262: FINRA's newest
 settlement, IBKR's borrow fee and shares available, the SEC's newest fails to deliver), each figure with its own day and
-left out once it is older than its need in `rcdata/needs/catalog.py` allows. It
+left out once it is older than its need in `rcdata/needs/catalog.py` allows, and the option figures (#3255,
+`app/option_figures.py`: 30-day volatility, its rank where about a year of it is stored, the realized volatility beside it, the
+move to the next expiry, put/call volume and the stored walls and flip), each with its session. It
 is a pure read: no job, no provider call, no file. A card's `state` is `data`, `absent` (the board has data, not of this
 company), `no_file` (the board has written nothing yet) or `unread` (it could not be read now; `words` says why). The last
 eight answers are kept while no store or board file changes; `?refresh=1` reads again.

@@ -52,7 +52,7 @@ it('one company on one page: who it is, its price, the valuation and a card per 
   expect([...document.querySelectorAll('[data-rc="ticker-returns"] .rc-tile-label')].map((e) => e.textContent)).toEqual(['1W', '1M', '3M', '6M', 'YTD', '1Y', '3Y', '5Y']);
   // the menu's order, News among the boards that the page's own read brings
   expect([...document.querySelectorAll('[data-rc="ticker-cards"] > .rc-tk-card')].map((e) => e.getAttribute('data-board'))).toEqual([
-    'short', 'module_news', 'module_fundamentals', 'module_swing_potential', 'module_asymmetric_growth', 'module_leaps', 'module_earnings_radar',
+    'options', 'short', 'module_news', 'module_fundamentals', 'module_swing_potential', 'module_asymmetric_growth', 'module_leaps', 'module_earnings_radar',
     'module_sec_13f', 'module_value_chain', 'module_relatedness', 'module_comovement', 'analysts', 'module_watchlists',
   ]);
   expect(part('ticker-absent')).toBeNull();
@@ -85,6 +85,7 @@ it('a company on no board: no empty cards, one line that says why for each', asy
   expect(document.body.textContent).toContain('No daily bars stored for LONE.');
   expect(document.body.textContent).toContain('No analyst rating counts stored.');
   expect(document.body.textContent).toContain('No insider trade stored for the last 12 months.');
+  expect(document.body.textContent).toContain('No option figures stored.');
   expect(document.body.textContent).toContain('No short interest stored.');
   expect(card('insiders')).toBeNull();
   expect(part('ticker-chart')).toBeNull();
@@ -101,6 +102,7 @@ it('each board that could not be read says why on its own card, and the others s
   expect(card('analysts')?.textContent).toContain('Could not be read');
   expect(card('insiders')?.textContent).toContain('Could not be read');
   expect(card('short')?.textContent).toContain('Could not be read');
+  expect(card('options')?.textContent).toContain('Could not be read');
 });
 
 it('the insider trades: buys and sales first, the others and the older ones a press away, and marks on the closes', async () => {
@@ -129,6 +131,16 @@ it('the short interest: every figure with the day it is of', async () => {
   expect(rows[4]).toEqual(['Borrow fee, a year', '0.25%', '22 Dec']);
   expect(rows[6]).toEqual(['Fails to deliver', '48,310', '27 Nov']);
   expect(card('short')?.textContent).not.toMatch(/\b(buy|sell|bullish|bearish)\b/i);
+});
+
+it('the option figures: the move first, every figure with its session, and no word on what to do', async () => {
+  open();
+  await settled();
+  const rows = [...(card('options')?.querySelectorAll('tbody tr') ?? [])].map((r) => [...r.children].map((c) => c.textContent));
+  expect(rows[0]).toEqual(['Expected move', '±3.3% by 24 Dec', '22 Dec']);
+  expect(rows.map((r) => r[2])).toEqual(Array.from({ length: 8 }, () => '22 Dec'));
+  expect(card('options')?.textContent).toContain('Walls and flip are not tested as price levels.');
+  expect(card('options')?.textContent).not.toMatch(/\b(buy|sell|bullish|bearish)\b/i);
 });
 
 it('a company whose insiders only got shares has no buy or sale to show, and says so', async () => {

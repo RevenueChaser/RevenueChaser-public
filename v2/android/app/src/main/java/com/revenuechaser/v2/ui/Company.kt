@@ -193,6 +193,23 @@ class CompanyShort(o: JsonObject) : CompanyFacts(o) {
     )
 }
 
+/** What the stored option chains say, the web's `optionsOf`, and what has to be said of its levels. */
+class CompanyOptions(o: JsonObject) : CompanyFacts(o) {
+    private val walls = listOf("put_wall" to "Put wall", "gamma_flip" to "Gamma flip", "call_wall" to "Call wall")
+    private val held = walls.mapNotNull { (key, _) -> of(key)?.takeIf { it.num("value") != null } }
+    val notes = listOfNotNull(
+        "Walls and flip are not tested as price levels.".takeIf { held.isNotEmpty() },
+        "* Part of the open interest has no gamma, so this can be off.".takeIf { held.any { it.truthy("partial") } },
+    )
+    fun figures(nowMs: Long): List<CompanyFigure> = listOf(
+        figure(of("move"), "Expected move", nowMs, lead = true) { "±${fixed(it, 1)}%${of("move")?.str("expiry")?.let { day -> " by ${asofText(day, nowMs)}" } ?: ""}" },
+        figure(of("iv30"), "IV30", nowMs) { "${fixed(it, 1)}%" },
+        figure(of("iv_rank"), "IV rank", nowMs) { fixed(it, 0) },
+        figure(of("iv_rv"), "IV30 less realized", nowMs) { "${if (it > 0) "+" else ""}${fixed(it, 1)} pts" },
+        figure(of("put_call"), "Put/call volume", nowMs) { fixed(it, 2) },
+    ) + walls.map { (key, name) -> figure(of(key), if (of(key)?.let { it in held && it.truthy("partial") } == true) "$name *" else name, nowMs) { priceText(it, "$", null) } }
+}
+
 /** What the page draws or links itself, and what is no board; every other board without a card is named at the foot, as on the web. */
 private val OWN = setOf(NEWS_BOARD, FIN_BOARD, OIPD_BOARD, "module_watchlists", "live", ALERTS_SCREEN, "module_settings")
 fun companyless(d: CompanyAnswer) = DESTS.flatMap { (it as? Dest.Group)?.boards ?: listOf((it as Dest.Single).board) }
@@ -214,7 +231,8 @@ class CompanyAnswer(o: JsonObject) {
     val noPrice = if (price != null) null else o.obj("price")?.let { (it.str("words") ?: "") to (it.str("state") == "unread") }
     val ratings = o.obj("analysts")?.let(::CompanyRatings)
     val insiders = o.obj("insiders")?.let(::CompanyInsiders)
-    /** Null too in an answer kept from an older server. */
+    /** These two are null too in an answer kept from an older server. */
+    val options = o.obj("options")?.let(::CompanyOptions)
     val short = o.obj("short")?.let(::CompanyShort)
     val cards = o.objects("cards").map(::CompanyCard)
     val shown = cards.filter { it.state != "absent" }

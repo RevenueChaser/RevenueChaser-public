@@ -15,7 +15,7 @@ import logging
 from datetime import date, timedelta
 from pathlib import Path
 
-from revenuechaser.app import runners
+from revenuechaser.app import option_figures, runners
 from revenuechaser.core import calendar, index_registry, ownership, rawstore, universe, v2_envelope, v2_parts
 from revenuechaser.module_asymmetric_growth import v2_split as ag_split
 from revenuechaser.module_comovement import report as comovement_report
@@ -371,6 +371,22 @@ def _short(ticker: str) -> dict:
             "source": "FINRA, IBKR, SEC"}
 
 
+def _options(ticker: str) -> dict:
+    """What the stored option chains say of the company (#3255), each figure with the session it is of. The walls and the flip
+    are stored for the names of the option watch list and those near a report only."""
+    today = calendar.today_ny()
+    iv, chain, levels = (read_(ticker, today) for read_ in (option_figures.volatility, option_figures.chain_day, option_figures.levels))
+    if not iv and not chain and not levels:
+        return {"state": "absent", "words": "No option figures stored."}
+    expiry, partial = chain.get("expiry"), levels.get("partial", False)
+    return {"state": "data", "words": None, "as_of": max(p["session"] for p in (iv, chain, levels) if p).isoformat(), "figures": {
+        **{k: _figure(iv.get(k), iv.get("session")) for k in ("iv30", "iv_rank", "iv_rv")},
+        "move": _figure(chain.get("move"), chain.get("session"), expiry=expiry and expiry.isoformat()),
+        "put_call": _figure(chain.get("put_call"), chain.get("session")),
+        **{k: _figure(levels.get(k), levels.get("session"), partial=partial) for k in ("put_wall", "gamma_flip", "call_wall")}},
+        "source": "Option chains, daily bars"}
+
+
 def _safely(what: str, ticker: str, make, failed: dict) -> dict:
     try:
         return make(ticker)
@@ -386,7 +402,7 @@ def answer(ticker: str, earnings) -> tuple[dict, bool]:
     with rawstore.brief_wait():
         who = _safely("name", ticker, _who, {"known": None, "name": ticker, "etf": False})
         body = {"ok": True, "ticker": ticker, **who, "identity": None, "price": None, "analysts": None, "insiders": None,
-                "short": None, "cards": []}
+                "short": None, "options": None, "cards": []}
         if who["known"] is False:
             return body, True
         body["identity"] = _safely("identity", ticker, _identity, {"state": "unread"})
@@ -394,10 +410,11 @@ def answer(ticker: str, earnings) -> tuple[dict, bool]:
         body["analysts"] = _safely("analyst counts", ticker, _analysts, {"state": "unread"})
         body["insiders"] = _safely("insider trades", ticker, _insiders, {"state": "unread"})
         body["short"] = _safely("short interest", ticker, _short, {"state": "unread"})
+        body["options"] = _safely("option figures", ticker, _options, {"state": "unread"})
         cards = [_card(board, ticker, earnings) for board in BOARDS]
     body["cards"] = [card for card, _ in cards]
     again = who["known"] is None or any(
-        body[part]["state"] == "unread" for part in ("identity", "price", "analysts", "insiders", "short"))
+        body[part]["state"] == "unread" for part in ("identity", "price", "analysts", "insiders", "short", "options"))
     return body, not again and not any(moment for _, moment in cards)
 
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Answer as Financials } from '../financials/data';
 import financials from '../financials/financials.sample.json';
-import { boardHref, chartOf, drawnOf, insidersOf, priced, rangeFrom, ratingsOf, reportsOn, shortOf, tickerFrom, valuationOf, type Analysts, type Answer, type Drawn, type Insiders, type InsiderTrade, type Price, type Short } from './data';
+import { boardHref, chartOf, drawnOf, insidersOf, optionsOf, priced, rangeFrom, ratingsOf, reportsOn, shortOf, tickerFrom, valuationOf, type Analysts, type Answer, type Drawn, type Insiders, type InsiderTrade, type Options, type Price, type Short } from './data';
 import wanted from './ticker.drawn.json';
 import text from './ticker.sample.json';
 
@@ -146,7 +146,7 @@ it('the valuation is the Financials board’s own figures', () => {
  * (`CompanyTest.kt`), so the two cannot say different figures. A changed text is changed there by hand. */
 it('each card of the sample is drawn as the phone draws it', () => {
   const line = (l: Drawn['lines'][number]) => [l.label, l.value, l.tone ?? '', l.ticker ?? ''];
-  const { valuation, analysts, insiders: trades, short, ...cards } = wanted as unknown as Record<string, unknown>;
+  const { valuation, analysts, insiders: trades, short, options, ...cards } = wanted as unknown as Record<string, unknown>;
   const found = Object.entries(sample).map(([key, a]) => [
     key,
     Object.fromEntries(a.cards.filter((c) => c.state === 'data').map((c) => {
@@ -162,6 +162,28 @@ it('each card of the sample is drawn as the phone draws it', () => {
   const list = insidersOf(insiders, NOW);
   expect({ scope: list.scope, rows: list.rows.map((r) => [r.side ?? '', r.day, r.who, r.role, r.trade, r.notes, r.shares, r.price, r.value]) }).toEqual(trades);
   expect(shortOf(sample.full.short as Short, NOW).map((r) => [r.label, r.value, r.day])).toEqual(short);
+  const chain = optionsOf(sample.full.options as Options, NOW);
+  expect({ rows: chain.rows.map((r) => [r.label, r.value, r.day]), notes: chain.notes }).toEqual(options);
+});
+
+describe('the option figures', () => {
+  const said = (change: (f: Options['figures']) => void) => {
+    const d = structuredClone(sample.full.options) as Options;
+    change(d.figures);
+    return optionsOf(d, NOW);
+  };
+  it('a name without a history keeps its volatility and a dash for the rest', () => {
+    const { rows, notes } = said((f) => {
+      for (const key of Object.keys(f) as Array<keyof Options['figures']>) if (key !== 'iv30') Object.assign(f[key], { value: null, as_of: null });
+    });
+    expect(rows.map((r) => r.value)).toEqual(['—', '42.0%', '—', '—', '—', '—', '—', '—']);
+    expect(notes).toEqual([]);
+  });
+  it('a level with part of the chain behind it is marked and said so', () => {
+    const { rows, notes } = said((f) => { f.put_wall.partial = true; });
+    expect(rows[5]).toMatchObject({ label: 'Put wall *', value: '$380.00' });
+    expect(notes).toHaveLength(2);
+  });
 });
 
 describe('the short interest', () => {

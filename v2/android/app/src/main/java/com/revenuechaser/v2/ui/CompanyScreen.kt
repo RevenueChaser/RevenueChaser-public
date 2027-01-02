@@ -136,6 +136,7 @@ fun CompanyScreen(
             }
             item { Models(page, nowMs) { asks.board(FIN_BOARD) } }
             d.insiders?.takeIf { it.state != "absent" }?.let { item { Insiders(it, trades, nowMs) } }
+            d.options?.takeIf { it.state != "absent" }?.let { item { Facts("Options", it, it.figures(nowMs), "Option chains, daily bars", nowMs, it.notes) } }
             d.short?.takeIf { it.state != "absent" }?.let { item { Facts("Short interest", it, it.figures(nowMs), "FINRA, IBKR, SEC", nowMs) } }
             val cards = d.shown.associateBy { it.board }
             // The cards stand in the menu's order; News and Watch lists are read beside the page's own answer.
@@ -257,7 +258,7 @@ private fun BoardCard(card: CompanyCard, drawn: CompanyDrawn?, nowMs: Long, asks
 
 /** A card of figures that each have a day of their own: the name, the value, and its day on the right. */
 @Composable
-private fun Facts(name: String, d: CompanyFacts, figures: List<CompanyFigure>, source: String, nowMs: Long) {
+private fun Facts(name: String, d: CompanyFacts, figures: List<CompanyFigure>, source: String, nowMs: Long, notes: List<String> = emptyList()) {
     val c = LocalRc.current
     Card(name, null, null, { Foot(d.source.ifEmpty { source }, d.asof, null, nowMs) }) {
         if (d.state != "data") return@Card CoQuiet(d.words, c.neg)
@@ -272,6 +273,7 @@ private fun Facts(name: String, d: CompanyFacts, figures: List<CompanyFigure>, s
                 }
             }
         }
+        notes.forEach { CoQuiet(it) }
     }
 }
 
@@ -358,6 +360,7 @@ private fun Headlines(page: CompanyPage, nowMs: Long, onOpen: () -> Unit) {
 private fun Rest(d: CompanyAnswer, asks: CompanyAsks) = Column(Modifier.fillMaxWidth().padding(4.dp, 0.dp, 4.dp, 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
     if (d.absent.isNotEmpty()) CoQuiet("Not on: ${d.absent.joinToString("; ") { "${it.name} (${it.words})" }}")
     d.ratings?.takeIf { it.state == "absent" }?.let { CoQuiet(it.words) }
+    d.options?.takeIf { it.state == "absent" }?.let { CoQuiet(it.words) }
     d.short?.takeIf { it.state == "absent" }?.let { CoQuiet(it.words) }
     d.insiders?.takeIf { it.state == "absent" }?.let { CoQuiet(it.words) }
     CoQuiet("Implied Probability is fitted from the stored option chain when it opens.")

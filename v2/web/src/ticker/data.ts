@@ -61,6 +61,12 @@ export type Short = {
     available: Figure & { capped: boolean };
   };
 };
+/** What the stored option chains say (`app/company.py` `_options`): percent, points and dollars, each with its session. */
+export type Level = Figure & { /** Part of the open interest behind it has no gamma. */ partial: boolean };
+export type Options = {
+  state: State; words: string | null; as_of: string; source: string;
+  figures: Record<'iv30' | 'iv_rank' | 'iv_rv' | 'put_call', Figure> & Record<'put_wall' | 'gamma_flip' | 'call_wall', Level> & { move: Figure & { expiry: string | null } };
+};
 export type Missing = { state: 'absent' | 'unread'; words: string };
 export type Answer = {
   ok: boolean; ticker: string; name: string; etf: boolean;
@@ -69,7 +75,7 @@ export type Answer = {
   identity: Identity | null; price: Price | { state: 'absent' | 'unread'; words: string } | null;
   analysts: Analysts | { state: 'absent' | 'unread'; words: string } | null;
   insiders: Insiders | { state: 'absent' | 'unread'; words: string } | null;
-  short: Short | Missing | null; cards: Board[];
+  short: Short | Missing | null; options: Options | Missing | null; cards: Board[];
 };
 export const priced = (p: Answer['price']): p is Price => p !== null && p.state === 'data';
 
@@ -342,6 +348,28 @@ export function shortOf({ figures: f }: Short, nowMs: number): FigureRow[] {
     figureRow('Shares to borrow', f.available, nowMs, (v) => `${f.available.capped ? 'over ' : ''}${compact(v)}`),
     figureRow('Fails to deliver', f.fails, nowMs, (v) => num(v)),
   ];
+}
+
+/** The options card, and what has to be said of its levels. */
+export function optionsOf({ figures: f }: Options, nowMs: number): { rows: FigureRow[]; notes: string[] } {
+  const level = (label: string, d: Level) => figureRow(`${label}${d.partial && d.value !== null ? ' *' : ''}`, d, nowMs, (v) => money(v, '$'));
+  const walls = [f.put_wall, f.gamma_flip, f.call_wall].filter((d) => d.value !== null);
+  return {
+    rows: [
+      figureRow('Expected move', f.move, nowMs, (v) => `±${num(v, 1)}%${f.move.expiry === null ? '' : ` by ${asofText(f.move.expiry, nowMs)}`}`, true),
+      figureRow('IV30', f.iv30, nowMs, (v) => `${num(v, 1)}%`),
+      figureRow('IV rank', f.iv_rank, nowMs, (v) => num(v)),
+      figureRow('IV30 less realized', f.iv_rv, nowMs, (v) => `${v > 0 ? '+' : ''}${num(v, 1)} pts`),
+      figureRow('Put/call volume', f.put_call, nowMs, (v) => num(v, 2)),
+      level('Put wall', f.put_wall),
+      level('Gamma flip', f.gamma_flip),
+      level('Call wall', f.call_wall),
+    ],
+    notes: [
+      ...(walls.length > 0 ? ['Walls and flip are not tested as price levels.'] : []),
+      ...(walls.some((d) => d.partial) ? ['* Part of the open interest has no gamma, so this can be off.'] : []),
+    ],
+  };
 }
 
 /** The day a company reports, from its Earnings Radar card. */

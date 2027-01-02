@@ -235,6 +235,19 @@
   ["Shares to borrow", "over 10.0M", "22 Dec"],
   ["Fails to deliver", "48,310", "27 Nov"]
  ],
+ "options": {
+  "rows": [
+   ["Expected move", "±3.3% by 24 Dec", "22 Dec"],
+   ["IV30", "42.0%", "22 Dec"],
+   ["IV rank", "60", "22 Dec"],
+   ["IV30 less realized", "+35.9 pts", "22 Dec"],
+   ["Put/call volume", "0.87", "22 Dec"],
+   ["Put wall", "$380.00", "22 Dec"],
+   ["Gamma flip", "$388.40", "22 Dec"],
+   ["Call wall", "$420.00", "22 Dec"]
+  ],
+  "notes": ["Walls and flip are not tested as price levels."]
+ },
  "valuation": [
   ["DCF · WACC", "9.1%", "", ""],
   ["DCF · Per Share (Gordon)", "$64.48", "", ""],
