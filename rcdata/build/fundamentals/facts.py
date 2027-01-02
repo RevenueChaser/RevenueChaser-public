@@ -124,6 +124,13 @@ FALLBACK_DEBT_LINES = (FALLBACK_WHOLE_DEBT + FALLBACK_LONG_TERM_DEBT + FALLBACK_
 COMBINED_DEBT = "debt_combined_total"
 PROOF_LINES = ("notes_and_loans_payable", "unsecured_debt", "debt_current")
 PART_OF_DEBT = 1.1
+WHOLE_DEBT_TIMES = 1.5        # #3371: a whole debt this far above the total is not its face value (``_with_the_large_line``)
+CURRENT_LINES = {"debt_current", "lt_debt_current", "convertible_debt_current"}
+MATURITIES = tuple("LongTermDebtMaturitiesRepaymentsOfPrincipal" + t for t in (
+    "InNextTwelveMonths", "InYearTwo", "InYearThree", "InYearFour", "InYearFive", "AfterYearFive"))
+DEBT_DISCOUNTS = ("DebtInstrumentUnamortizedDiscount", "DebtInstrumentUnamortizedDiscountPremiumNet",
+                  "DebtInstrumentUnamortizedDiscountPremiumAndDebtIssuanceCostsNet", "UnamortizedDebtIssuanceExpense",
+                  "DebtInstrumentUnamortizedDiscountNoncurrent", "DebtIssuanceCostsNet", "DeferredFinanceCostsNet")
 # #2857: a quarter's fallback total beside the last yearly balance sheet that names its debt in full (``_year_end_debt``).
 YEAR_DEBT_DAYS, YEAR_DEBT_TIMES = 400, 2
 # #3318: the tags of debt that became shares: it left the balance sheet without a repayment.
@@ -133,6 +140,19 @@ CONVERTED_DEBT = ("DebtConversionConvertedInstrumentAmount1", "DebtConversionOri
 # name (``_with_parts_left_out``).
 IFRS_DEBT_PARTS = ("CurrentPortionOfLongtermBorrowings", "NoncurrentPortionOfNoncurrentBondsIssued",
                    "CurrentBondsIssuedAndCurrentPortionOfNoncurrentBondsIssued")
+# #3371: what a bank owes besides its deposits: the lines that are borrowed money, and those that are not
+# (``_bank_borrowings``). Tags of one amount may stand side by side: only a sum that closes the balance sheet counts.
+BANK_BORROWINGS = (
+    "LongTermDebt", "LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations", "DebtAndCapitalLeaseObligations",
+    "DebtLongtermAndShorttermCombinedAmount", "OtherLongTermDebt", "OtherBorrowings", "ShortTermBorrowings",
+    "OtherShortTermBorrowings", COMMERCIAL_PAPER, "FederalFundsPurchased", "SecuritiesSoldUnderAgreementsToRepurchase",
+    "FederalFundsPurchasedAndSecuritiesSoldUnderAgreementsToRepurchase", "AdvancesFromFederalHomeLoanBanks",
+    "FederalHomeLoanBankAdvancesLongTerm", "SubordinatedDebt", "SubordinatedLongTermDebt", "JuniorSubordinatedNotes",
+    "JuniorSubordinatedDebentureOwedToUnconsolidatedSubsidiaryTrust", "SeniorNotes", "NotesPayable", "SecuredDebt",
+    "UnsecuredDebt", "LineOfCredit")
+BANK_OTHER = ("OtherLiabilities", "AccruedLiabilitiesAndOtherLiabilities", "InterestPayableAndOtherLiabilities",
+              "AccountsPayableAndAccruedLiabilitiesCurrentAndNoncurrent", "InterestPayableCurrentAndNoncurrent",
+              "OperatingLeaseLiability", "FinanceLeaseLiability")
 # #2902: the tags whose older-day balance is checked for a wrong date (``_drop_misdated_debt``).
 DEBT_TAGS = tuple(sorted({c for f in DEBT_LINES + FALLBACK_DEBT_LINES + PROOF_LINES + (COMBINED_DEBT,)
                           for c in sec_edgar.CONCEPTS[f][0]} | {COMMERCIAL_PAPER, WHOLE_LONG_TERM_DEBT}
@@ -1805,15 +1825,44 @@ def _debt_lines(out: dict[str, dict], index: _Index, balance_end: str | None, if
     carry no total, and 104 of them carry one of these balances. The rule that a current line alone is not the
     whole is **kept** in both passes, so a year whose only fallback line is a current one still has no total.
     """
+    if not ifrs and (bank := _bank_borrowings(index, balance_end)):
+        return bank
     first = _lines_on_one_sheet(out, index, balance_end, DEBT_LINES, fallback=False, ifrs=ifrs)
     if first:
-        first = _not_a_part(first, out, index)
+        first = _not_a_part(first if ifrs else _with_the_large_line(first, out, index), out, index)
         return _with_parts_left_out(first, index) if ifrs else _without_overlap(first, out)
     second = _lines_on_one_sheet(out, index, balance_end, DEBT_LINES + FALLBACK_DEBT_LINES, fallback=True,
                                  ifrs=ifrs)
     # A second-pass total of 0 would say "debt-free", which these tags cannot support: no line of the first pass
     # was tagged, so a zero here is the absence of a reading, not a filer's own zero. The total stays unknown.
     return _not_a_part(second, out, index) if sum(r["value"] for r in second) > 0 else []
+
+
+def _bank_borrowings(index: _Index, end: str | None) -> list[dict]:
+    """The borrowings of a bank on ``end``, all but its deposits, when its own balance sheet proves them (#3371).
+
+    A bank has no line for its whole debt: overnight funds, advances, notes and subordinated debt stand beside each
+    other, some of them twice (a detail and its sum). So a sum of ``BANK_BORROWINGS`` counts only where it is, to the
+    thousand, all liabilities less the deposits less lines of ``BANK_OTHER``, and no other sum is. Else nothing: the
+    rules for every other filer answer, as before. That deposits are left out and overnight money is not is our choice."""
+    def lines(tags) -> dict[float, dict]:
+        """One line per amount, in thousands."""
+        found = [row for tag in tags if (row := _tagged(index, tag, end)) and row["value"] > 0]
+        return {round(row["value"] / 1e3): row for row in reversed(found)}
+
+    deposits, owed = _tagged(index, "Deposits", end), _tagged(index, "Liabilities", end)
+    if not (deposits and owed and 0 < deposits["value"] < owed["value"]):
+        return []
+    rest, borrowed, other = round((owed["value"] - deposits["value"]) / 1e3), lines(BANK_BORROWINGS), lines(BANK_OTHER)
+    others = {sum(some) for n in range(1, len(other) + 1) for some in itertools.combinations(other, n)}
+    proven = {sum(some): some for n in range(len(borrowed), 0, -1) for some in itertools.combinations(borrowed, n)
+              if rest - sum(some) in others}
+    return [borrowed[amount] for amount in next(iter(proven.values()))] if len(proven) == 1 else []
+
+
+def _near(a: float, b: float) -> bool:
+    """Whether ``b``, an amount above 0, and the filer's figure ``a`` are one."""
+    return b > 0 and abs(abs(a) - b) <= NEARLY * b
 
 
 def _closes(a: float, b: float) -> bool:
@@ -1993,7 +2042,10 @@ def _not_a_part(terms: list[dict], out: dict[str, dict], index: _Index) -> list[
         if line is None or line["period_end"] != end:
             return False
         return line["value"] > max(total, first if line["filed"] < filed else 0, 0) * PART_OF_DEBT
-    if above(COMBINED_DEBT):
+    deposits = _tagged(index, "Deposits", end.isoformat())
+    # #3371: a bank's combined line can hold what its customers deposited (Medallion 2025: 2,404 m, 2,084 m of it).
+    if above(COMBINED_DEBT) and not (deposits and deposits["value"] > 0 and abs(
+            out[COMBINED_DEBT]["value"] - total - deposits["value"]) <= NEARLY * out[COMBINED_DEBT]["value"]):
         return _not_a_part([out[COMBINED_DEBT]], out, index)
     now, portion = out.get("debt_current"), out.get("lt_debt_current")
     if (len(terms) == 1 and terms[0]["field"] == "lt_debt_total" and total > 0 and above("debt_current")
@@ -2003,6 +2055,85 @@ def _not_a_part(terms: list[dict], out: dict[str, dict], index: _Index) -> list[
     # A zero line is the same in every currency.
     bases = {index.basis.get((r["accn"], r["period_end"], r["value"])) for r in terms if r["value"]}
     return [] if total < 0 or bases >= {"converted", "restated"} or any(above(f) for f in PROOF_LINES) else terms
+
+
+def _with_the_large_line(terms: list[dict], out: dict[str, dict], index: _Index) -> list[dict]:
+    """``terms``, unless a small line answers for the whole debt while the large one is tagged beside it (#3371).
+
+    The whole ``LongTermDebt`` stands in where the debt line it has more than ``terms`` is on the sheet too, or where it
+    is more than ``WHOLE_DEBT_TIMES`` as large. In between it is as often the same debt at its face value. It never
+    stands in where the difference is the discount the filer names (Wheels Up), or where it is the sum of a table of
+    payments with the interest in it (Willis Towers Watson).
+    Beside a noncurrent line a larger long-term credit line is added; near it, it can be the same loan (Winmark), and
+    beside a whole line it must be ``WHOLE_DEBT_TIMES`` as large (Simpson's whole has it). Neither may bring the debt
+    above all the filer owes, nor a credit line above what it owes beyond the year. Measured on
+    4,914 filers, 1 Jan 2027: the numbers stand in the issue."""
+    total, end = sum(r["value"] for r in terms), max(r["period_end"] for r in terms)
+    if total < 0 or _tagged(index, "Deposits", end.isoformat()):
+        return terms                       # a bank: ``_bank_borrowings`` and ``_not_a_part``
+
+    def tagged(tag: str) -> dict | None:
+        return _tagged(index, tag, end.isoformat())
+
+    def line(field: str) -> dict | None:
+        """The line on this day; a quarter's record lacks one that stands in the 10-K's note alone."""
+        if field in out and out[field]["period_end"] == end:
+            return out[field]
+        found = next((row for tag in sec_edgar.CONCEPTS[field][0] if (row := tagged(tag))), None)
+        return found and {**found, "field": field}
+
+    def amount(tag: str) -> float:
+        return (tagged(tag) or {"value": 0})["value"]
+
+    most = index.owed.get(end.isoformat(), float("inf")) * (1 + CLOSES)
+    whole, credit, fields = line("lt_debt_total"), line("line_of_credit_noncurrent"), {r["field"] for r in terms}
+    # A later report may repeat the balance sheet and not its note: the older whole counts while the line is unchanged.
+    # Where the newest report's whole is the total, another report's is of another day (Columbus McKinnon 2021).
+    if (whole and terms[0]["field"] != "lt_debt_total" and whole["value"] > PART_OF_DEBT * total
+            and not _near(amount("LongTermDebt"), total)
+            and (whole["accn"] == terms[0]["accn"] or terms[0].get("first_value") == terms[0]["value"])):
+        gap, held, now = whole["value"] - total, {r["value"] for r in terms}, line("lt_debt_current")
+        # ``DebtCurrent`` holds the other current lines (Westport 2020).
+        inside = ("lt_debt_current", "short_term_borrowings", "convertible_debt_current") if "debt_current" in fields else ()
+        others = (line(f) for f in DEBT_LINES + FALLBACK_DEBT_LINES if f != "lt_debt_total" and f not in inside)
+        named = any(_near(r["value"], gap) for r in others if r and r["value"] not in held)
+        short = [r for r in terms if r["field"] in ("short_term_borrowings", COMMERCIAL_PAPER)]
+        # A whole that is the filer's combined line has the short-term one (Snail 2022).
+        lines = [whole, *([] if _near(amount("DebtLongtermAndShorttermCombinedAmount"), whole["value"]) else _others(short, whole))]
+        if ((named or whole["value"] > WHOLE_DEBT_TIMES * total) and sum(r["value"] for r in lines) <= most
+                and not _is_discount(gap, total, None if fields & CURRENT_LINES else now, named, amount)
+                and not _payments_with_interest(whole["value"], now, amount)):
+            terms, total = lines, sum(r["value"] for r in lines)
+    times, later = WHOLE_DEBT_TIMES if terms[0]["field"] == "lt_debt_total" else PART_OF_DEBT, amount("LiabilitiesNoncurrent")
+    # A long-term line above all that is owed beyond the year is the limit, not the loan (Applied Materials 2010: 1 bn). A
+    # later report may have moved the loan to the current ones: the smaller figure counts (Optical Cable 2023). A first
+    # figure of 0 says nothing: the loan stood under another tag (Balchem 2017).
+    soon = (row := tagged("LiabilitiesCurrent")) and min(row["value"], row.get("first_value") or row["value"])
+    room = max(later, most - soon if soon else 0) or most
+    # It has to fit in there beside what the total has beyond the year, or it holds that loan too (Simpson 2022).
+    due = max(amount(tag) for f in CURRENT_LINES for tag in sec_edgar.CONCEPTS[f][0]) if times == WHOLE_DEBT_TIMES else 0
+    beyond = max(terms[0]["value"] - due, 0)
+    if credit and min(credit["value"], credit.get("first_value") or credit["value"]) > times * total and (
+            total + credit["value"] <= most and beyond + credit["value"] <= room * (1 + CLOSES)):
+        return [*terms, {**credit, "field": "LongTermLineOfCredit"}]       # not a fallback total (``_year_end_debt``)
+    return terms
+
+
+def _is_discount(gap: float, total: float, now: dict | None, named: bool, amount) -> bool:
+    """Whether ``gap``, what the whole line has more than ``total``, is a discount by the filer's own figures (#3371).
+
+    It is all of it (Wheels Up), or all but the current portion ``now`` that ``total`` lacks (Dragonfly 2025). Or it leads
+    from the total to the face value, no other line is the gap, and the whole has a fee on top (Spruce 2026)."""
+    discounts, face = [abs(amount(tag)) for tag in DEBT_DISCOUNTS], amount("DebtInstrumentCarryingAmount")
+    return any(d and (_near(d, gap) or (now and _near(d, gap - now["value"]))
+                      or (face and not named and _closes(total + d, face))) for d in discounts)
+
+
+def _payments_with_interest(whole: float, now: dict | None, amount) -> bool:
+    """Whether ``whole`` is the sum of a table of payments with the interest in it (Willis Towers Watson; #3371)."""
+    later = amount("LiabilitiesNoncurrent")
+    return bool(now and later and amount(MATURITIES[0]) > PART_OF_DEBT * now["value"] and whole > later + now["value"]
+                and _closes(whole, sum(amount(tag) for tag in MATURITIES)))
 
 
 def _best_of(lines: dict[str, dict], fields: tuple[str, ...]) -> dict | None:
