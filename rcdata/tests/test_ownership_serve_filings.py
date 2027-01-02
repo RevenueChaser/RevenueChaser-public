@@ -767,13 +767,16 @@ def test_a_value_of_more_shares_than_all_the_others_hold_is_wrong_2959(monkeypat
     """#2959, live Power Alpha's CERY 2026 Q3: 1.23m shares at 19 times the price, $941m, and no quarter before it to judge
     by. At the price that were more shares than all the other holders have. 7 writes 100 MSFT at the value of 900, the
     others hold 600 together: read at the price. 8's are the value of 500, which one holder can have, and 9 held 900 in
-    June, so its VALUE is right and its count is not."""
+    June, so its VALUE is right and its count is not. 8's second AAPL line is more than the others have too, but theirs is
+    $207,000, under the floor here: one filer can have that much, so it stays."""
     monkeypatch.setattr(serve, "AGREE_HOLDERS", 6)
+    monkeypatch.setattr(serve, "OTHERS_USD", 220_000)
     monkeypatch.setattr(sec, "_shared_pace", lambda: True)
     monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
     held = dict.fromkeys(range(1, 7), (40_000, 100))
     assert _msft_lines(http_mock, {**held, 9: (360_000, 900)},
-                       {**held, 7: (360_000, 100), 8: (200_000, 100), 9: (360_000, 100)}) == (
+                       {**held, 7: (360_000, 100), 8: (200_000, 100), 9: (360_000, 100)},
+                       also={8: _h("ISSUER 037833100", "037833100", 300_000, 100)}) == (
         (700.0 + 100 + 900, 7 * 40_000.0 + 200_000 + 360_000),
         {("value_row_replaced", "2000007"), ("share_row_replaced", "2000009")})
 
@@ -869,16 +872,16 @@ def test_what_a_13f_line_says_it_is_2959():
                                   [title]).fetchone() == (kind,), title
 
 
-def _msft_lines(http_mock, june: dict, sept: dict, second: dict | None = None):
+def _msft_lines(http_mock, june: dict, sept: dict, second: dict | None = None, also: dict | None = None):
     """Serve two quarters in which filer ``i`` writes the MSFT line ``(value, shares)`` of ``june`` and of ``sept``, beside
-    five other names, and in September that of ``second`` too; then September's ``(shares, value)`` of MSFT and the lines
-    that were corrected."""
+    five other names, and in September that of ``second`` and the holding of ``also`` too; then September's
+    ``(shares, value)`` of MSFT and the lines that were corrected."""
     ox.make_spine()
     e = ox.Edgar()
     for n, (day, period, lines) in enumerate([("2026-08-10", "06-30-2026", june), ("2026-10-27", "09-30-2026", sept)]):
         e.add_day(day, [_f(f"00020000{i:02d}-26-{20 * n + i:06d}", 2000000 + i, day,
                            [*(_h("ISSUER 594918104", "594918104", *x) for x in (line, (n and second or {}).get(i)) if x),
-                            *_book()[1:]], period=period)
+                            *_book()[1:], *(h for h in [(n and also or {}).get(i)] if h)], period=period)
                         for i, line in lines.items()])
     e.install(http_mock)
     for day in ("2026-08-10", "2026-10-27"):

@@ -102,7 +102,8 @@
 
   - *More than all the others* (#2959: Power Alpha's CERY, 2026 Q3, 1.23m shares at $941m for $48m), where no such
     quarter is held: a VALUE that at the price is more shares than all ``AGREE_HOLDERS`` holders or more whose lines agree
-    with it hold together is wrong, and the line is read at its price.
+    with it hold together is wrong, and the line is read at its price. Not where those hold less than ``OTHERS_USD``: one
+    filer can have more of a small fund than all the others.
   - *Another line of the same issuer* (#2959: Franklin wrote 8 million shares of Bank of America's common stock under the
     CUSIP of its $1,200 preferred, 2025 Q3): VALUE over shares is, within 1 % (``SWAP_ROOM``), the price of the issuer's
     most widely held CUSIP (its first six characters), one of ``AGREE_HOLDERS`` holders or more. Both columns are right
@@ -319,6 +320,7 @@ UNIT_ROOM = 0.05
 DOUBT_USD = 1e9
 AGREE_BAND = 3.0                         # a line this near its consensus price agrees with it
 AGREE_HOLDERS = 25                       # measured: 202 or more for the real cases, 0 to 2 where the price was wrong
+OTHERS_USD = 1e8                         # #2959: what the others hold proves no value wrong below this (CERY: about $800m)
 REPEATED = 0.5                           # an amendment with more of a report's lines or names restates it (#2957, #3327)
 ASIDE = 0.05                             # options and principal a report given again may lack or change, of its value
 NEAR = 10.0                              # a count this near the filer's next quarter is the same position
@@ -1703,7 +1705,7 @@ class OwnershipServe:
                                    AND {_near("m.ratio", "1.0", SAME)} AND {_near("b.cover", "b.value", SWAP_WIDE)}
                                    AND m.shares * m.px > greatest(b.cover, b.value) THEN 'near shares'
                               WHEN s.cik IS NULL AND m.off > 1 AND sure.holders >= {AGREE_HOLDERS}
-                                   AND m.value / m.px > sure.held THEN 'near value'
+                                   AND sure.held * m.px >= {OTHERS_USD!r} AND m.value / m.px > sure.held THEN 'near value'
                               END AS how
                        FROM m JOIN sure USING (cusip) LEFT JOIN seen s ON s.cik = m.cik AND s.cusip = m.cusip
                        LEFT JOIN book b ON b.cik = m.cik LEFT JOIN other o ON o.rid = m.rid)

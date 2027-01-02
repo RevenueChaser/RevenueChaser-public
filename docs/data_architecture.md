@@ -2088,7 +2088,7 @@ or 100 (#934; only where more than half of the filer's lines lie at that step, #
 `cik|period`, with the median ratio and the names it rests on),
 `value_row_replaced` (the 50 holdings, keyed `cik|period|cusip`, whose value lay 300 times or more from the 13F's own
 price, or 3 times where the filer's own quarters beside it have its share count or the value would be more shares than all
-other holders have (#2959), or it is a warrant at its issuer's share price (#2959), and was read at that price,
+other holders have, $100m or more of it (#2959), or it is a warrant at its issuer's share price (#2959), and was read at that price,
 #780; never above 3,000 times its filing's cover total, #932), `share_row_replaced`
 (the 50 holdings, same key, whose share count and not the value was wrong by 300 times or more (3 where the filer's own
 quarters or its report's total show it, #2959): read as value over price, or with the two columns swapped back,
