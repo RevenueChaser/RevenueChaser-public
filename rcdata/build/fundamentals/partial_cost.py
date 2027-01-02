@@ -97,10 +97,15 @@ def unnamed_share(revenue: dict, cost: dict | None, index) -> float | None:
     if not overhead and abs(cost["value"] + without) <= CLOSES * abs(min(totals)) < abs(without):
         return 0.0
     credit_losses = largest(CREDIT_LOSSES)
+    worn = max(largest(DEPRECIATION), (tag("Depreciation") or 0.0) + (tag("AmortizationOfIntangibleAssets") or 0.0))
     named = (cost["value"] + overhead + largest(RESEARCH) + interest
              + (credit_losses if credit_losses >= LARGE_CREDIT_LOSS * revenue["value"] else 0.0)
-             + max(largest(DEPRECIATION), (tag("Depreciation") or 0.0) + (tag("AmortizationOfIntangibleAssets") or 0.0))
-             + one_off + max(-(tag(CRYPTO_GAIN) or 0.0), 0.0))
+             + worn + one_off + max(-(tag(CRYPTO_GAIN) or 0.0), 0.0))
+    # Overhead with the selling line in its name, and a selling line beside it: two lines where all names then make up the
+    # total, with the depreciation (Trump Media) or with it inside the other lines (ClearPoint Neuro 2019).
+    both = named - overhead + (tag(OVERHEAD) or 0.0) + largest(SELLING)
+    if both > named and any(abs(b - min(totals)) <= CLOSES * abs(min(totals)) for b in (both, both - worn)):
+        return 0.0
     return (min(totals) - named) / revenue["value"]
 
 
@@ -124,15 +129,22 @@ def drop_partial_cost(rows: list[dict], index) -> list[dict]:
 
 
 def _judge(years: dict[object, dict[str, dict]], field: str, other: str, index):
-    """Whether the cost line ``field`` is a part, as a function of a period's end. Asked per year; a year whose gross
-    profit the filer reported itself is never a part. A quarter, and a year that cannot be asked, follow the year they
-    lie in, else the nearest year before, else the first one after."""
+    """Whether the cost line ``field`` is a part, as a function of a period's end. Asked per year. Where the filer reported
+    the gross profit itself, what is missing between it and revenue less the line is a second measure and the smaller one
+    counts, so a line that leaves that gross profit is never a part. One that does not is (Dolphin Entertainment 2024: a cost
+    of 6 % beside a gross profit of 6 %). A quarter, and a year that cannot be asked, follow the year they lie in, else the
+    nearest year before, else the first one after."""
     shares: list[tuple] = []
     for end, year in sorted(years.items()):
         cost, gross = year.get(field) or year.get(other), year.get("gross_profit")
         if "revenue" not in year or (cost is None and gross is None):
             continue
-        share = 0.0 if gross is not None and not gross["derived"] else unnamed_share(year["revenue"], cost, index)
+        revenue, share = year["revenue"], None
+        if cost is not None:
+            share = unnamed_share(revenue, cost, index)
+            if gross is not None and not gross["derived"] and revenue["value"]:
+                beyond = (revenue["value"] - gross["value"] - cost["value"]) / revenue["value"]
+                share = beyond if share is None else min(share, beyond)
         if share is not None:
             shares.append((end, share > UNNAMED_MAX))
     ends = [end for end, _ in shares]

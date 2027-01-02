@@ -207,3 +207,36 @@ def test_a_quarter_keeps_its_cost_beside_its_own_gross_profit_and_loses_a_derive
     # A gross profit of the half year alone gives none for the second quarter: revenue less the cost is not reported.
     half = [flow(95, "2025-01-01", "2025-06-30", "Q2", "Q2")]
     assert _served(UNH, more={**more, "GrossProfit": half}) == {}
+
+
+# ── Two points of the outside read of 2 January 2027 ─────────────────────────────────────────────────────────
+DOLPHIN = {REVENUE: (51.685, 56.699), COST: (3.266, 2.270), "GrossProfit": (3.0, 3.0), EBIT: (-10.485, -0.039),
+           SGA: (7.796, 7.813), "SellingExpense": (7.290, 7.371), DA: (2.382, 2.355)}
+# The years 2018 and 2019. The depreciation is inside the other lines.
+CLEARPOINT = {REVENUE: (7.353, 11.217), COST: (2.433, 3.942), EBIT: (-5.248, -4.594), SGA: (4.326, 4.303),
+              "SellingAndMarketingExpense": (3.532, 4.756), RND: (2.310, 2.810), DA: (0.109, 0.144)}
+
+
+def test_a_reported_gross_profit_that_is_not_what_the_line_leaves_clears_no_other_period():
+    # Revenue less the line is 48.4 and the reported gross profit 3.0. Both of the year stay, and its quarters lose the line.
+    quarters = {REVENUE: {2025: 12.170, 2026: 13.000}, COST: {2025: 0.500, 2026: 0.600}}
+    of_the_years = {(f, "annual", f"{y}-12-31") for f in ("gross_profit", "cost_of_revenue") for y in (2024, 2025)}
+    assert set(_served(DOLPHIN, quarters=quarters)) == of_the_years
+    # One that is what the line leaves clears it, also where the year's other costs are not all named.
+    leaves = {**DOLPHIN, "GrossProfit": (48.4, 54.4)}
+    assert _served(leaves, quarters=quarters)[("gross_profit", "quarterly", "2026-03-31")] == pytest.approx(12.4)
+
+
+def test_a_reported_gross_profit_without_a_cost_line_clears_no_other_year():
+    lines = {t: (*v, v[1]) for t, v in UNH.items()} | {COST: (*UNH[COST], None), "GrossProfit": (None, None, 90_000)}
+    assert _served(lines) == {("gross_profit", "annual", "2026-12-31"): 90_000}
+
+
+@pytest.mark.parametrize("depreciation", ["inside", "beside"])
+def test_overhead_and_selling_that_only_together_make_up_the_total_are_two_costs(depreciation):
+    lines = CLEARPOINT
+    if depreciation == "beside":                    # as Trump Media lists it
+        lines = {**lines, EBIT: tuple(e - d for e, d in zip(lines[EBIT], lines[DA]))}
+    assert _served(lines)[("gross_profit", "annual", "2025-12-31")] == pytest.approx(7.275)
+    # A cost under no name beside them: the selling line may be inside the overhead.
+    assert _served({**lines, EBIT: (-5.6, -5.0)}) == {}
