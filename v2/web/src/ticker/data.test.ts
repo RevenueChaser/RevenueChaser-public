@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Answer as Financials } from '../financials/data';
 import financials from '../financials/financials.sample.json';
-import { boardHref, chartOf, drawnOf, insidersOf, priced, rangeFrom, ratingsOf, reportsOn, tickerFrom, valuationOf, type Analysts, type Answer, type Drawn, type Insiders, type InsiderTrade, type Price } from './data';
+import { boardHref, chartOf, drawnOf, insidersOf, priced, rangeFrom, ratingsOf, reportsOn, shortOf, tickerFrom, valuationOf, type Analysts, type Answer, type Drawn, type Insiders, type InsiderTrade, type Price, type Short } from './data';
 import wanted from './ticker.drawn.json';
 import text from './ticker.sample.json';
 
@@ -146,7 +146,7 @@ it('the valuation is the Financials board’s own figures', () => {
  * (`CompanyTest.kt`), so the two cannot say different figures. A changed text is changed there by hand. */
 it('each card of the sample is drawn as the phone draws it', () => {
   const line = (l: Drawn['lines'][number]) => [l.label, l.value, l.tone ?? '', l.ticker ?? ''];
-  const { valuation, analysts, insiders: trades, ...cards } = wanted as unknown as Record<string, unknown>;
+  const { valuation, analysts, insiders: trades, short, ...cards } = wanted as unknown as Record<string, unknown>;
   const found = Object.entries(sample).map(([key, a]) => [
     key,
     Object.fromEntries(a.cards.filter((c) => c.state === 'data').map((c) => {
@@ -161,6 +161,26 @@ it('each card of the sample is drawn as the phone draws it', () => {
   expect({ ...said, lines: said.lines.map(line) }).toEqual(analysts);
   const list = insidersOf(insiders, NOW);
   expect({ scope: list.scope, rows: list.rows.map((r) => [r.side ?? '', r.day, r.who, r.role, r.trade, r.notes, r.shares, r.price, r.value]) }).toEqual(trades);
+  expect(shortOf(sample.full.short as Short, NOW).map((r) => [r.label, r.value, r.day])).toEqual(short);
+});
+
+describe('the short interest', () => {
+  const said = (change: (f: Short['figures']) => void) => {
+    const d = structuredClone(sample.full.short) as Short;
+    change(d.figures);
+    return shortOf(d, NOW);
+  };
+  it('keeps the row of a figure that is not stored, with a dash and no day', () => {
+    const rows = said((f) => { f.change = { value: null, as_of: null }; });
+    expect(rows).toHaveLength(7);
+    expect(rows[2]).toEqual({ label: 'Change on the settlement before', value: '—', day: '' });
+  });
+  it('says what the percent is of, and that a capped count is a floor', () => {
+    const rows = said((f) => { f.percent.of = 'outstanding'; f.available.capped = false; });
+    expect(rows[0]).toEqual({ label: 'Short % of shares outstanding', value: '4.2%', day: '15 Dec', lead: true });
+    expect(rows[5].value).toBe('10.0M');
+    expect(said(() => undefined)[5].value).toBe('over 10.0M');
+  });
 });
 
 it('a price that could not be read is no price', () => {

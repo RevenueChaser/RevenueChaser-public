@@ -1138,6 +1138,12 @@ class ScreenShotsTest {
         capture()
     }
 
+    @Test fun companyShortInterest() {
+        companyShot("full")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Short % of float"))
+        capture()
+    }
+
     @Test fun companyInsidersAll() {
         companyShot("full")
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Insider trades"))

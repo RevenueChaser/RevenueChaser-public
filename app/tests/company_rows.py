@@ -134,6 +134,30 @@ def insiders(ticker, start=None, end=None) -> list[dict]:
     return out if ticker == TICKER else []
 
 
+def short_interest(tickers, start=None, end=None) -> list[dict]:
+    """NWND's two newest FINRA settlements; nobody else has any."""
+    return [{"ticker": TICKER, "symbol": TICKER, "settlement_date": day, "current_short": short, "change_pct": change, "days_to_cover": cover,
+             "split_flag": None} for day, short, change, cover in ((date(2026, 11, 30), 12100000, -3.2, 2.6),
+                                                                   (date(2026, 12, 15), 12840000, 6.1, 2.9))] if TICKER in tickers else []
+
+
+def shares(security_ids) -> list[dict]:
+    """NWND's float, as TradingView gives it."""
+    return [{"security_id": SECURITY, "measure": "float", "source": "tradingview/float", "as_of": date(2026, 12, 1), "value": 306e6}]
+
+
+def shortable(tickers, session=None) -> list[dict]:
+    """IBKR's snapshot of NWND, its count at the file's cap."""
+    return [{"ticker": TICKER, "session_date": date(2026, 12, 22), "fee_rate": 0.25, "rebate_rate": 3.4, "available": 10_000_000,
+             "available_capped": True}] if TICKER in tickers else []
+
+
+def fails(tickers, start=None, end=None) -> list[dict]:
+    """NWND's fails to deliver; the newest day stands twice in the SEC's file."""
+    return [{"ticker": TICKER, "settlement_date": day, "quantity": n} for day, n in (
+        (date(2026, 11, 20), 91200), (date(2026, 11, 27), 48310), (date(2026, 11, 27), 48310))] if TICKER in tickers else []
+
+
 def install(folder: Path, monkeypatch) -> None:
     """Every board's run in ``folder``, the two companies on the spine, and NWND's bars."""
     for name in (*LATEST.values(), "EARNINGS_LATEST"):
@@ -155,6 +179,11 @@ def install(folder: Path, monkeypatch) -> None:
     monkeypatch.setattr(read, "market_cap", caps)
     monkeypatch.setattr(read, "recommendation", ratings)
     monkeypatch.setattr(read, "company_insider_transactions", insiders)
+    monkeypatch.setattr(read, "finra_short_interest", short_interest)
+    monkeypatch.setattr(read, "security_ids", lambda tickers: {TICKER: SECURITY} if TICKER in tickers else {})
+    monkeypatch.setattr(read, "shares", shares)
+    monkeypatch.setattr(read, "shortable", shortable)
+    monkeypatch.setattr(read, "fails_to_deliver", fails)
     monkeypatch.setattr(ownership, "_day_closes", lambda tickers, start, end: {
         TICKER: [(d.date(), c) for d, c in zip(*(bars(tickers)[k] for k in ("session_date", "close")))]})
     monkeypatch.setattr(ops, "latest_good_check", lambda dataset: {"checked_on": "2026-12-23"})
@@ -185,6 +214,7 @@ def web_sample(folder: Path, monkeypatch) -> dict[str, dict]:
     monkeypatch.setattr(read, "ticker_bars", broken)
     monkeypatch.setattr(read, "recommendation", broken)
     monkeypatch.setattr(read, "company_insider_transactions", broken)
+    monkeypatch.setattr(read, "finra_short_interest", broken)
     return {**out, "broken": get(TICKER)}
 
 

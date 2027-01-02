@@ -167,6 +167,32 @@ fun insiderScope(trades: List<InsiderTrade>): String {
     return "Last 12 months: ${count("buy", "buy")} and ${count("sale", "sale")} on the open market, ${count("", "other trade")}"
 }
 
+/** One figure of a card whose figures each have a day of their own; [lead] is the one to read first. */
+data class CompanyFigure(val label: String, val value: String, val day: String, val lead: Boolean = false)
+private fun figure(o: JsonObject?, label: String, nowMs: Long, lead: Boolean = false, say: (Double) -> String) =
+    CompanyFigure(label, o?.num("value")?.let(say) ?: DASH, o?.str("as_of")?.let { asofText(it, nowMs) } ?: "", lead)
+
+/** A part of the page that is one card of such figures. */
+open class CompanyFacts(private val o: JsonObject) {
+    val state = o.str("state") ?: "unread"
+    val words = o.str("words") ?: ""
+    val asof = o.str("as_of")
+    val source = o.str("source") ?: ""
+    protected fun of(key: String) = o.obj("figures")?.obj(key)
+}
+/** What is sold short, the web's `shortOf`: FINRA's settlement, IBKR's loan desk, the SEC's fails. */
+class CompanyShort(o: JsonObject) : CompanyFacts(o) {
+    fun figures(nowMs: Long): List<CompanyFigure> = listOf(
+        figure(of("percent"), if (of("percent")?.str("of") == "outstanding") "Short % of shares outstanding" else "Short % of float", nowMs, lead = true) { "${fixed(it, 1)}%" },
+        figure(of("shares"), "Shares short", nowMs) { fmtCompact(it) },
+        figure(of("change"), "Change on the settlement before", nowMs) { "${if (it > 0) "+" else ""}${fixed(it, 1)}%" },
+        figure(of("days_to_cover"), "Days to cover", nowMs) { fixed(it, 1) },
+        figure(of("borrow_fee"), "Borrow fee, a year", nowMs) { "${fixed(it, 2)}%" },
+        figure(of("available"), "Shares to borrow", nowMs) { (if (of("available")?.truthy("capped") == true) "over " else "") + fmtCompact(it) },
+        figure(of("fails"), "Fails to deliver", nowMs) { fixed(it, 0, grouped = true) },
+    )
+}
+
 /** What the page draws or links itself, and what is no board; every other board without a card is named at the foot, as on the web. */
 private val OWN = setOf(NEWS_BOARD, FIN_BOARD, OIPD_BOARD, "module_watchlists", "live", ALERTS_SCREEN, "module_settings")
 fun companyless(d: CompanyAnswer) = DESTS.flatMap { (it as? Dest.Group)?.boards ?: listOf((it as Dest.Single).board) }
@@ -188,6 +214,8 @@ class CompanyAnswer(o: JsonObject) {
     val noPrice = if (price != null) null else o.obj("price")?.let { (it.str("words") ?: "") to (it.str("state") == "unread") }
     val ratings = o.obj("analysts")?.let(::CompanyRatings)
     val insiders = o.obj("insiders")?.let(::CompanyInsiders)
+    /** Null too in an answer kept from an older server. */
+    val short = o.obj("short")?.let(::CompanyShort)
     val cards = o.objects("cards").map(::CompanyCard)
     val shown = cards.filter { it.state != "absent" }
     val absent = cards.filter { it.state == "absent" }

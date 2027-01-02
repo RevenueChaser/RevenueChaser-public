@@ -7,7 +7,7 @@ import { moversText, plural, rText, type Head as CoHead } from '../comovement/da
 import type { Name as EarningsName, Page as EarningsPage } from '../earnings/data';
 import { plainPage } from '../earnings/words';
 import type { Answer as Financials } from '../financials/data';
-import { asofText, compact, MISSING, num, price as money } from '../format/format';
+import { asofText, compact, MISSING, num, pct, price as money } from '../format/format';
 import { hasPremium, namesOf, textOf, type Summed } from '../leaps/data';
 import { columnsOf as peerColumns, figureText, peersIn } from '../relatedness/data';
 import { AG_DATA, agText, drawn, score, signalLines, SIGNALS, tierName, unpackCards } from '../screener/ag';
@@ -49,13 +49,27 @@ export type InsiderTrade = {
   side: 'buy' | 'sale' | null; shares: number; price: number | null; value: number | null; notes: string[];
 };
 export type Insiders = { state: State; words: string | null; as_of: string | null; source: string; rows: InsiderTrade[] };
+/** One figure and the day it is of; both null when it is not stored. */
+export type Figure = { value: number | null; as_of: string | null };
+/** What is sold short (`app/company.py` `_short`): every figure with its own day, because three sources bring them. */
+export type Short = {
+  state: State; words: string | null; as_of: string; source: string;
+  figures: Record<'shares' | 'change' | 'days_to_cover' | 'borrow_fee' | 'fails', Figure> & {
+    /** Of the float, or of all shares where no float is stored. */
+    percent: Figure & { of: 'float' | 'outstanding' | null };
+    /** `capped`: the source counts no further. */
+    available: Figure & { capped: boolean };
+  };
+};
+export type Missing = { state: 'absent' | 'unread'; words: string };
 export type Answer = {
   ok: boolean; ticker: string; name: string; etf: boolean;
   /** False: nobody by this ticker. Null: the ticker list itself is missing, `words` says so. */
   known: boolean | null; words: string | null;
   identity: Identity | null; price: Price | { state: 'absent' | 'unread'; words: string } | null;
   analysts: Analysts | { state: 'absent' | 'unread'; words: string } | null;
-  insiders: Insiders | { state: 'absent' | 'unread'; words: string } | null; cards: Board[];
+  insiders: Insiders | { state: 'absent' | 'unread'; words: string } | null;
+  short: Short | Missing | null; cards: Board[];
 };
 export const priced = (p: Answer['price']): p is Price => p !== null && p.state === 'data';
 
@@ -306,6 +320,28 @@ export function insidersOf(d: Insiders, nowMs: number): { scope: string; rows: T
       value: compact(r.value, '$'),
     })),
   };
+}
+
+/* ── the figures that each have a day of their own ─────────────────────── */
+/** `lead`: the one figure of the card to read first. A figure that is not there keeps its row, with a dash and no day. */
+export type FigureRow = { label: string; value: string; day: string; lead?: boolean };
+const figureRow = (label: string, f: Figure, nowMs: number, say: (v: number) => string, lead = false): FigureRow => ({
+  label,
+  value: f.value === null ? MISSING : say(f.value),
+  day: f.as_of === null ? '' : asofText(f.as_of, nowMs),
+  ...(lead ? { lead } : {}),
+});
+/** The short interest card: FINRA's settlement, IBKR's loan desk, the SEC's fails. */
+export function shortOf({ figures: f }: Short, nowMs: number): FigureRow[] {
+  return [
+    figureRow(f.percent.of === 'outstanding' ? 'Short % of shares outstanding' : 'Short % of float', f.percent, nowMs, (v) => `${num(v, 1)}%`, true),
+    figureRow('Shares short', f.shares, nowMs, (v) => compact(v)),
+    figureRow('Change on the settlement before', f.change, nowMs, (v) => pct(v, 1)),
+    figureRow('Days to cover', f.days_to_cover, nowMs, (v) => num(v, 1)),
+    figureRow('Borrow fee, a year', f.borrow_fee, nowMs, (v) => `${num(v, 2)}%`),
+    figureRow('Shares to borrow', f.available, nowMs, (v) => `${f.available.capped ? 'over ' : ''}${compact(v)}`),
+    figureRow('Fails to deliver', f.fails, nowMs, (v) => num(v)),
+  ];
 }
 
 /** The day a company reports, from its Earnings Radar card. */

@@ -4,9 +4,11 @@ import com.revenuechaser.v2.repo.Door
 import com.revenuechaser.v2.repo.TickerName
 import com.revenuechaser.v2.ui.CompanyAnswer
 import com.revenuechaser.v2.ui.CompanyCard
+import com.revenuechaser.v2.ui.CompanyFigure
 import com.revenuechaser.v2.ui.CompanyLine
 import com.revenuechaser.v2.ui.CompanyPage
 import com.revenuechaser.v2.ui.CompanyRead
+import com.revenuechaser.v2.ui.CompanyShort
 import com.revenuechaser.v2.ui.CompanyState
 import com.revenuechaser.v2.ui.CompanyTrail
 import com.revenuechaser.v2.ui.F13Panel
@@ -76,7 +78,7 @@ class CompanyTest {
     @Test fun everyCardSaysWhatTheWebSaysOfTheSameAnswer() {
         val seen = mutableSetOf<String>()
         for ((key, boards) in DRAWN) {
-            if (key == "valuation" || key == "analysts" || key == "insiders") continue
+            if (key in setOf("valuation", "analysts", "insiders", "short")) continue
             val answer = companyAnswer(key)
             assertEquals(key, boards.jsonObject.keys, answer.cards.filter { it.state == "data" }.map { it.board }.toSet())
             for (card in answer.cards.filter { it.state == "data" }) {
@@ -96,6 +98,17 @@ class CompanyTest {
         val trades = full.insiders!!.trades(companyNow)
         assertEquals(DRAWN.obj("insiders")!!.str("scope"), insiderScope(trades))
         assertEquals(words(DRAWN.obj("insiders")!!["rows"]), trades.map { listOf(it.side, it.date, it.who, it.role, it.trade, it.notes, it.shares, it.price, it.worth) })
+    }
+
+    @Test fun theFiguresOfTheShortInterestSayWhatTheWebSaysEachWithItsDay() {
+        fun said(figures: List<CompanyFigure>) = figures.map { listOf(it.label, it.value, it.day) }
+        val drawn = full.short!!.figures(companyNow)
+        assertEquals(words(DRAWN["short"]), said(drawn))
+        assertEquals("One leads", listOf("Short % of float"), drawn.filter { it.lead }.map { it.label })
+        val bare = CompanyShort(JsonObject(mapOf("state" to JsonPrimitive("data"), "figures" to JsonObject(emptyMap())))).figures(companyNow)
+        assertEquals("Every figure keeps its row", drawn.map { it.label }, bare.map { it.label })
+        assertTrue(bare.all { it.value == "—" && it.day.isEmpty() })
+        assertNull("An answer kept from an older server has none", CompanyAnswer(JsonObject(SAMPLE.obj("full")!! - "short")).short)
     }
 
     @Test fun theChartMarksTheDaysInsidersBoughtOrSold() {
@@ -148,6 +161,7 @@ class CompanyTest {
         assertEquals("Welcome, Lifecycle, Portfolio, Sector Rotation, Credit Report, SPX Gamma, VIX, Backtest", companyless(alone))
         assertEquals("absent" to "No analyst rating counts stored.", alone.ratings!!.let { it.state to it.words })
         assertEquals("absent" to "No insider trade stored for the last 12 months.", alone.insiders!!.let { it.state to it.words })
+        assertEquals("absent" to "No short interest stored.", alone.short!!.let { it.state to it.words })
         assertTrue(companyAnswer("unknown").unknown)
         val broken = companyAnswer("broken")
         assertEquals(true, broken.noPrice?.second)
