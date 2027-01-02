@@ -26,7 +26,7 @@ def test_the_halves_come_out_of_the_store_as_management_words(monkeypatch):
     assert rows["MSFT"]["prepared"] == "We delivered a strong quarter and we are confident."
     assert "How uncertain is the guidance?" not in rows["MSFT"]["qa"] and "It is uncertain" in rows["MSFT"]["qa"]
     assert rows["MSFT"]["quarter"] == "2025Q1" and rows["MSFT"]["turns"] == 5
-    assert rows["MSFT"]["split"] == "analyst" and rows["MSFT"]["boundary"] == 3
+    assert rows["MSFT"]["split"] == "cue" and rows["MSFT"]["boundary"] == 2
     assert note["stored"] is True and "1 of 1 names" in note["label"]
 
 
@@ -67,7 +67,7 @@ def test_the_text_does_not_vote_but_is_kept_in_shadow(monkeypatch, lm_lists):
     assert with_text.score == without.score == 0.0 and with_text.reasons == without.reasons
     shadow = with_text.raw_metrics["text_shadow"]
     assert shadow["tone_delta"] > 0                                # management is the more uncertain in the Q&A
-    assert shadow["quarter"] == "2025Q1" and shadow["split"] == "analyst"
+    assert shadow["quarter"] == "2025Q1" and shadow["split"] == "cue"
 
 
 def test_no_retail_share_leaves_r8_unavailable_even_with_a_call(monkeypatch, lm_lists):
