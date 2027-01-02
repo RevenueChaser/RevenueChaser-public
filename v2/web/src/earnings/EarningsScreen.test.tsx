@@ -160,12 +160,18 @@ it('Scan shows the implied move and the last four reactions, which a header pres
   open();
   await settled();
   const heads = screen.getAllByRole('columnheader').map((h) => h.textContent);
-  expect(heads.slice(-3)).toEqual(['Implied move', 'Last 4 reactions', 'Gamma levels']);
-  const cell = rowOf('ZQAA').querySelectorAll('td')[heads.indexOf('Last 4 reactions')];
+  const at = heads.indexOf('Implied move'); // the folds under the board have tables of their own
+  expect(heads.slice(at, at + 3)).toEqual(['Implied move', 'Last 4 reactions', 'Gamma levels']);
+  const cell = rowOf('ZQAA').querySelectorAll('[role="cell"]')[heads.indexOf('Last 4 reactions')];
   expect(cell?.textContent).toBe('-2%+11%+6%-13%');
-  press('Last 4 reactions');
-  expect(shown()[0]).toBe('ZQAA');
+  const drawn = () => [...document.querySelectorAll('.rc-tr')].flatMap((r) => r.querySelector('.rc-td-figure')?.textContent?.slice(0, 4) ?? []);
+  const before = drawn();
+  press('Sort by Last 4 reactions');
+  const bySize = ['ZQAA', 'ZQDD', 'ZQEE', 'ZQFF', 'ZQCC', 'ZQBB']; // within each section
+  expect(before).not.toEqual(bySize);
+  expect(drawn()).toEqual(bySize);
   press('Full');
+  press('GEX & Liquidity');
   expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toContain('Liquidity');
 });
 

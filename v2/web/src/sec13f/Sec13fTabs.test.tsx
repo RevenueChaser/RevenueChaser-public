@@ -284,7 +284,7 @@ describe('Insiders (#3259)', () => {
     expect(list.textContent).not.toContain('Grant');
     fireEvent.click(within(list).getByRole('button', { name: 'All' }));
     await waitFor(() => expect(list.textContent).toContain('4 other trades'));
-    expect(window.location.search).toContain('insiderTrades=all');
+    await waitFor(() => expect(window.location.search).toContain('insiderTrades=all'));
     type(within(list).getByRole('searchbox'), 'marsh');
     await waitFor(() => expect(cells(list)).toHaveLength(1));
     expect(cells(list)[0]).toContain('Grant');
