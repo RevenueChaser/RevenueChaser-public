@@ -112,6 +112,33 @@ class FinRemarks(o: JsonObject) {
     val tags = o.objects("tags").map { (it.str("text") ?: "") to (it.str("tone") ?: "") }
     val signals = o.objects("signals").map(::FinSignal)
 }
+/** A step from revenue to net income; [from] and [to] are places between 0 and 1. [whole]: a line of the statement, not what lies between two. */
+class FinStep(o: JsonObject) {
+    val label = o.str("label") ?: ""
+    val text = o.str("text") ?: DASH
+    val share = o.str("share") ?: DASH
+    val from = o.num("from")?.toFloat() ?: 0f
+    val to = o.num("to")?.toFloat() ?: 0f
+    val whole = o.truthy("whole")
+}
+/** The stored statements of a company by year or by quarter as charts (#3543), the web's `statementChart` and `StatementCharts`. */
+class FinStatements(o: JsonObject) {
+    val labels = o.texts("labels")
+    val lead = o.str("lead")
+    val notes = o.texts("notes")
+    val bridgeTitle = o.obj("bridge")?.str("title")
+    val bridge = o.obj("bridge")?.objects("rows").orEmpty().map(::FinStep)
+    val charts = o.objects("charts").map { c ->
+        val series = c.objects("series").map { (it.str("name") ?: "") to it.arr("values").map(::numOf) }
+        val dollars = c.str("unit") == "usd"
+        F13Panel(
+            "${c.str("title")}, ${if (dollars) "US dollars" else "% of revenue"}", series.first().first, bars = c.str("mark") == "bars", labels, series.first().second, null, 1, c.str("method") ?: "",
+            more = series.drop(1), unit = if (dollars) F13Unit.Money else F13Unit.Percent, across = F13Across(),
+            // A margin is read against zero, so its axis holds it.
+            top = if (dollars) null else maxOf(0.0, series.flatMap { it.second }.filterNotNull().max() * 1.05),
+        )
+    }
+}
 class FinAnswer(o: JsonObject) {
     val ticker = o.str("ticker") ?: ""
     val company = o.str("company") ?: ticker
@@ -123,6 +150,8 @@ class FinAnswer(o: JsonObject) {
     val warnings = o.texts("warnings")
     val remarks = FinRemarks(o.obj("remarks") ?: JsonObject(emptyMap()))
     val sections = o.objects("sections").map(::FinSection)
+    /** Annual, then quarterly; one without statements is left out, and an answer kept from an older server has neither. */
+    val statements = listOf("Annual" to "annual", "Quarterly" to "quarterly").mapNotNull { (name, key) -> o.obj("history")?.obj(key)?.let { name to FinStatements(it) } }
     val help = o.str("help") ?: ""
     val disclaimer = o.str("disclaimer") ?: ""
 }

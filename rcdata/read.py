@@ -2662,6 +2662,19 @@ def iv_history(tickers: Iterable[str] | str, start=None, end=None, days: int | N
     return _option_rows("iv_daily", sql + " ORDER BY ticker, session_date, source, days", params)
 
 
+def iv_year(start, sessions: int, most: float) -> list[dict]:
+    """``iv_daily`` at 30 days since ``start``, one row per ticker and source: ``session_date`` (its newest session), ``iv`` on
+    it, the ``low`` and ``high`` of its newest ``sessions`` sessions and ``stored``, how many it has since ``start``. A volatility
+    over ``most`` is a fault of the quotes and is not read (#2993). For a list of every name: ``iv_history`` gives each day."""
+    return _option_rows("iv_daily", """
+        WITH day AS (SELECT ticker, source, session_date, volatility,
+                            row_number() OVER (PARTITION BY ticker, source ORDER BY session_date DESC) AS back
+                     FROM iv_daily WHERE days = 30 AND volatility <= ? AND session_date >= ?)
+        SELECT ticker, source, max(session_date) AS session_date, arg_max(volatility, session_date) AS iv,
+               min(volatility) FILTER (WHERE back <= ?) AS low, max(volatility) FILTER (WHERE back <= ?) AS high, count(*) AS stored
+        FROM day GROUP BY ticker, source ORDER BY ticker, source""", [most, _day(start), sessions, sessions])
+
+
 def option_screener(session_date=None, passing_only: bool = False) -> list[dict]:
     """``option_screener_daily``: every name reporting in the 28 days after the session, with its screener row and
     whether it passes the Earnings Radar gates, by ticker; the newest session when ``session_date`` is None."""

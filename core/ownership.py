@@ -1083,11 +1083,14 @@ def _share_lines(rows: list[dict], start: date, today: date) -> list[tuple[date,
     return [line for i, line in enumerate(lines) if i not in gone]
 
 
-def insider_trades_filed(since: date, least: float, today: date | None = None) -> list[dict]:
+def insider_trades_filed(since: date, least: float, today: date | None = None, *, sided: bool = True, checked: bool = True) -> list[dict]:
     """The open-market trades of the names we keep that are worth ``least`` dollars or more and were filed on or after
     ``since`` (#3256): ``insider_trades``' rows, each with its ``ticker``, its company's ``cik`` and all its ``tickers``, and the
     day it was first ``filed``, so a correction of an older filing is not here. Nor is a trade whose price cannot be right, for
-    it has no value, or is not checked yet: it is here once a close is stored. A store error is raised. The stores are read for all names at once: name by name it took 5.5 minutes."""
+    it has no value, or is not checked yet: it is here once a close is stored. A store error is raised. The stores are read for all names at once: name by name it took 5.5 minutes.
+
+    For the list of all names (#3259) ``sided`` False adds the trades off the open market (grants, tax, exercises), and
+    ``checked`` False keeps a trade whose price is not checked or cannot be right: its ``notes`` say so."""
     from datetime import timedelta
 
     from revenuechaser.rcdata import read
@@ -1106,7 +1109,7 @@ def insider_trades_filed(since: date, least: float, today: date | None = None) -
     days: set[date] = set()
     for r in read.insider_transactions_filed(since):
         cik, day = cik_of(r.get("issuer_cik")), read._day(r.get("transaction_date"))
-        if (r.get("code") in ("P", "S") and r.get("tx_table") == "non_derivative" and day and start <= day <= today
+        if ((not sided or r.get("code") in ("P", "S")) and r.get("tx_table") == "non_derivative" and day and start <= day <= today
                 and keep & set(types.get(cik, ()))):
             gross[cik] = gross.get(cik, 0.0) + float(r.get("shares") or 0) * float(r.get("price") or 0)
             oldest[cik] = min(oldest.get(cik, day), day)
@@ -1129,12 +1132,12 @@ def insider_trades_filed(since: date, least: float, today: date | None = None) -
         first: dict[tuple, date] = {}
         lines = _share_lines(mine, start, today)
         for day, r in lines:
-            key = (day.isoformat(), r.get("owner_name") or "Name not given", r.get("code"))
+            key = (day.isoformat(), r.get("owner_name") or "Name not given", INSIDER_TRADES.get(r.get("code"), "Other"))
             first[key] = min(first.get(key, date.max), read._day(r["filed"]))
         of, receipt = classes[cik]
         for row in _trades(lines, {t: closes[t] for t in of if t in closes}, receipt, len(of) > 1):
-            if row["side"] and (row["value"] or 0) >= least and PRICE_UNCHECKED not in row["notes"]:
-                filed = first[(row["day"], row["name"], {"buy": "P", "sale": "S"}[row["side"]])]
+            if (row["side"] or not sided) and (row["value"] or 0) >= least and not (checked and PRICE_UNCHECKED in row["notes"]):
+                filed = first[(row["day"], row["name"], row["trade"])]
                 if filed >= since:
                     out.append({**row, "cik": cik, "ticker": names[cik], "tickers": sorted(types[cik]), "filed": filed.isoformat()})
     return out

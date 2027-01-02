@@ -216,6 +216,33 @@ def test_the_filed_trades_are_the_large_ones_first_filed_in_the_window(monkeypat
     assert ownership.insider_trades_filed(since, 5_000_000, TODAY) == []
 
 
+def test_the_list_of_all_names_has_the_small_trades_and_every_other_kind_when_asked(monkeypatch):
+    """The Insiders tab of SEC 13F (#3259): what the company's own list holds, of every name we keep."""
+    filed = date(2026, 12, 11)
+    lines = [_tx("1", filed=filed, aff10b5one=True, code="S"), _tx("2", filed=filed, price=900.0, accession="b"),
+             _tx("3", filed=filed, code="A", price=None, accession="c"), _tx("4", filed=filed, code="F", accession="d"),
+             _tx("5", filed=filed, ticker="NOC", issuer_cik="222", accession="e"),
+             _tx("6", filed=filed, ticker="NOT", issuer_cik="333", accession="f")]
+    lines = [{"issuer_cik": "111", **r} for r in lines]
+    monkeypatch.setattr(read, "my_universe", lambda: [{"ticker": "AAA"}, {"ticker": "NOC"}])
+    monkeypatch.setattr(read, "insider_transactions_filed", lambda since, ciks=None, days=(): [
+        r for r in lines if ciks is None or r["issuer_cik"] in ciks])
+    monkeypatch.setattr(read, "identity", lambda: [{"ticker": t, "cik": c, "security_type": "common"} for t, c in
+                                                   (("AAA", "111"), ("NOC", "222"), ("NOT", "333"))])
+    monkeypatch.setattr(ownership, "_day_closes", lambda tickers, start, end: {"AAA": [(DAY, 10.0)]})
+
+    def got(**kw):
+        return {(r["ticker"], r["name"][-1]): (r["trade"], r["side"], r["value"], r["notes"], r["filed"])
+                for r in ownership.insider_trades_filed(date(2026, 11, 23), 0, TODAY, **kw)}
+    sided = {("AAA", "1"): ("Sale", "sale", 1000.0, ["10b5-1 plan"], "2026-12-11"),
+             ("AAA", "2"): ("Buy", "buy", None, ["price in the filing cannot be right"], "2026-12-11"),
+             ("NOC", "5"): ("Buy", "buy", 1000.0, [ownership.PRICE_UNCHECKED], "2026-12-11")}
+    assert got(checked=False) == sided
+    assert got(sided=False, checked=False) == {**sided, ("AAA", "3"): ("Grant", None, None, [], "2026-12-11"),
+                                               ("AAA", "4"): ("Shares kept for tax", None, 1000.0, [], "2026-12-11")}
+    assert ("NOC", "5") not in got()                     # an alert waits for the price (#3256)
+
+
 def test_each_share_class_is_told_apart_and_checked_against_its_own_price(trades, monkeypatch):
     """BRK-A and BRK-B: one list for the company, a class A share worth 1,500 of class B, and a sale of both on one day."""
     trades()

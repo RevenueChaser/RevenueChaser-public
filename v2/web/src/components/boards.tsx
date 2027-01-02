@@ -59,6 +59,9 @@ const LIFECYCLE = 'M3 4l6 13h6l6-8M17 9h4v4';
 const CHART_SETUPS = 'M8 3v4M8 15v5M5 7h6v8H5zM17 2v3M17 12v6M14 5h6v7h-6z';
 // Backtest too (#2325): a clock that runs backwards.
 const BACKTEST = 'M4 12a8 8 0 1 0 3-6.2M4 4v5h5M12 8v4l3 2';
+// The two lists of companies (#3544, #3545), v2's own: three sheets on a pile, and a dial.
+const ON_BOARDS = 'M12 3l9 5-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5';
+const VOLATILITY = 'M4 18a9 9 0 1 1 16 0M12 15l4-6M7 18h10';
 
 /** The menu in avo's own groups and order (25 Dec 2026, "Yeni gruplar, telefon ve web"), no longer v1's `TABS`: each group
  * is one question. The phone's bottom bar has the same ones (`v2/android/.../ui/Nav.kt`, `NavTest` compares them), and
@@ -73,12 +76,14 @@ export const V2_BOARDS: readonly (BoardRef & { href: string })[] = [
   { key: 'module_vix', name: 'VIX', group: 'Market', href: '?view=board&board=module_vix', icon: <V1Icon d={VIX} /> },
   { key: 'module_sector_rotation', name: 'Sector Rotation', group: 'Market', href: '?view=board&board=module_sector_rotation', icon: <V1Icon d={SECTOR_ROTATION} /> },
   { key: 'module_credit_report', name: 'Credit Report', group: 'Market', href: '?view=board&board=module_credit_report', icon: <V1Icon d={CREDIT_REPORT} /> },
+  { key: 'module_on_boards', name: 'On several boards', group: 'Screeners', href: '?view=board&board=module_on_boards', icon: <V1Icon d={ON_BOARDS} /> },
   { key: 'module_fundamentals', name: 'Fundamentals', group: 'Screeners', href: '?view=board&board=module_fundamentals', icon: <V1Icon d={FUNDAMENTALS} /> },
   { key: 'module_swing_potential', name: 'Swing Potential', group: 'Screeners', href: '?view=board&board=module_swing_potential', icon: <V1Icon d={SWING} /> },
   { key: 'module_asymmetric_growth', name: 'Asymmetric Growth', group: 'Screeners', href: '?view=board&board=module_asymmetric_growth', icon: <V1Icon d={ASYMMETRIC_GROWTH} /> },
   { key: 'module_lifecycle', name: 'Lifecycle', group: 'Screeners', href: '?view=board&board=module_lifecycle', icon: <V1Icon d={LIFECYCLE} /> },
   { key: 'module_chart_setups', name: 'Chart Setups', group: 'Screeners', href: '?view=board&board=module_chart_setups', icon: <V1Icon d={CHART_SETUPS} /> },
   { key: 'module_leaps', name: 'LEAPS', group: 'Screeners', href: '?view=board&board=module_leaps', icon: <V1Icon d={LEAPS} /> },
+  { key: 'module_volatility', name: 'Volatility', group: 'Screeners', href: '?view=board&board=module_volatility', icon: <V1Icon d={VOLATILITY} /> },
   { key: 'module_financials', name: 'Financials', group: 'Company', href: '?view=board&board=module_financials', icon: <V1Icon d={FINANCIALS} /> },
   { key: 'module_earnings_radar', name: 'Earnings Radar', group: 'Company', href: '?view=board&board=module_earnings_radar', icon: <V1Icon d={EARNINGS_RADAR} /> },
   { key: 'module_oipd', name: 'Implied Probability', group: 'Company', href: '?view=board&board=module_oipd', icon: <V1Icon d={OIPD} /> },
@@ -104,7 +109,7 @@ export function boardFrom(search: string): string {
 
 /** The board an address shows, by `App`'s own routing: Welcome for `view=dashboard`; Watch lists for
  * `view=watchlists`; Alerts for `view=alerts`; Value Chain, Co-movement, Relatedness, SEC 13F, LEAPS, News, Earnings Radar, SPX Gamma, Implied Probability, Financials,
- * Credit Report, Sector Rotation, Portfolio, VIX and Backtest for `view=board` naming them; with no view, or `view=board`, the screener `boardFrom` picks (Fundamentals for the root or a name it
+ * Credit Report, Sector Rotation, Portfolio, VIX, Backtest, On several boards and Volatility for `view=board` naming them; with no view, or `view=board`, the screener `boardFrom` picks (Fundamentals for the root or a name it
  * does not draw); '' for any other view. */
 export function shownBoard(search: string): string {
   const q = new URLSearchParams(search);
@@ -127,6 +132,8 @@ export function shownBoard(search: string): string {
   if (view === 'board' && q.get('board') === 'module_portfolio') return 'module_portfolio';
   if (view === 'board' && q.get('board') === 'module_vix') return 'module_vix';
   if (view === 'board' && q.get('board') === 'module_backtest') return 'module_backtest';
+  if (view === 'board' && q.get('board') === 'module_on_boards') return 'module_on_boards';
+  if (view === 'board' && q.get('board') === 'module_volatility') return 'module_volatility';
   return view === null || view === 'board' ? boardFrom(search) : '';
 }
 

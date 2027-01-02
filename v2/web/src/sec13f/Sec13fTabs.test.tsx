@@ -7,7 +7,7 @@ import Sec13fScreen from './Sec13fScreen';
 import sample from './sec13f.sample.json';
 import tabs from './tabs.sample.json';
 
-/** The Investors, ETFs and Congress tabs against a door that answers from here, with the invented lists of
+/** The Investors, ETFs, Congress and Insiders tabs against a door that answers from here, with the invented lists of
  * `tabs.sample.json`. */
 const RUN = 'testrun00000';
 const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(structuredClone(body)) } as Response);
@@ -24,6 +24,8 @@ const ROUTES: Route[] = [
   [/\/(etfs|v2\/filers)\//, {}, 404],
   [/\/etfs\?q=/, tabs.etfs],
   [/\/congress$/, tabs.congress],
+  [/\/insiders$/, { ...tabs.insiders, rows: tabs.insiders.rows.filter((r) => r.side !== null) }],
+  [/\/insiders\?trades=all$/, tabs.insiders],
   [/\/reported_by\?q=zz$/, { ok: true, total: 0, filers: [] }],
   [/\/reported_by/, tabs.reported_by],
   [/\/reveals$/, tabs.reveals],
@@ -89,7 +91,7 @@ describe('the tabs (OF13)', () => {
     const foot = () => container.querySelector('[data-rc="panel-footer"]')?.textContent ?? '';
     await waitFor(() => expect(foot()).toMatch(/build testrun0/));
     expect(foot()).toContain(sample.data.head.source);
-    for (const tab of ['Investors', 'ETFs', 'Congress']) {
+    for (const tab of ['Investors', 'ETFs', 'Congress', 'Insiders']) {
       press(tab);
       expect(foot()).toMatch(/build testrun0/);
     }
@@ -270,5 +272,29 @@ describe('Congress (OF16)', () => {
     await screen.findByText(/The Congress trades could not be read \(HTTP 503\)/);
     press('Try again');
     await waitFor(() => expect(calls.filter((u) => u === 'congress')).toHaveLength(2));
+  });
+});
+
+describe('Insiders (#3259)', () => {
+  it('opens on the buys and sales; All reads the other trades once, and holds both', async () => {
+    const { calls } = open('&tab=insiders');
+    const list = await card('Trades by insiders');
+    await waitFor(() => expect(cells(list)).toHaveLength(50));
+    expect(list.textContent).toContain('14 buys and 44 sales on the open market.');
+    expect(list.textContent).not.toContain('Grant');
+    fireEvent.click(within(list).getByRole('button', { name: 'All' }));
+    await waitFor(() => expect(list.textContent).toContain('4 other trades'));
+    expect(window.location.search).toContain('insiderTrades=all');
+    type(within(list).getByRole('searchbox'), 'marsh');
+    await waitFor(() => expect(cells(list)).toHaveLength(1));
+    expect(cells(list)[0]).toContain('Grant');
+    fireEvent.click(within(list).getByRole('button', { name: 'Buys and sales' }));
+    await waitFor(() => expect(list.textContent).toContain('No trade matches.'));
+    expect(calls.filter((u) => u.startsWith('insiders'))).toEqual(['insiders', 'insiders?trades=all']);
+  });
+
+  it('a store that cannot be read says so', async () => {
+    open('&tab=insiders', [[/\/insiders$/, { ok: false, error: 'store unreadable' }, 503]]);
+    expect(await screen.findByText(/The insiders' trades could not be read \(HTTP 503\)/)).toBeTruthy();
   });
 });

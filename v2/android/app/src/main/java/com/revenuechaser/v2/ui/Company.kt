@@ -61,8 +61,8 @@ class CompanyPrice(o: JsonObject) {
     val rangeName = if (sessions < FULL_YEAR) "$sessions sessions" else "52 weeks"
     /** The move of the last close on the one before, in percent. */
     val move = if (last == null || prev == null || prev == 0.0) null else (last / prev - 1) * 100
-    private val days = o.obj("closes")?.texts("days").orEmpty()
-    private val closes = o.obj("closes")?.arr("values").orEmpty().map(::numOf)
+    val days = o.obj("closes")?.texts("days").orEmpty()
+    val closes = o.obj("closes")?.arr("values").orEmpty().map(::numOf)
 
     /** The closes of one range: the line starts at the close its return tile is measured from. An insider's buy or sale stands
      * on the close of its day (of the session before it, on a day without one); the legend says what the newest one, or the
@@ -167,6 +167,144 @@ fun insiderScope(trades: List<InsiderTrade>): String {
     return "Last 12 months: ${count("buy", "buy")} and ${count("sale", "sale")} on the open market, ${count("", "other trade")}"
 }
 
+/** One figure of a card whose figures each have a day of their own; [lead] is the one to read first. */
+data class CompanyFigure(val label: String, val value: String, val day: String, val lead: Boolean = false)
+private fun figure(o: JsonObject?, label: String, nowMs: Long, lead: Boolean = false, say: (Double) -> String) =
+    CompanyFigure(label, o?.num("value")?.let(say) ?: DASH, o?.str("as_of")?.let { asofText(it, nowMs) } ?: "", lead)
+
+/** A part of the page that is one card of such figures. */
+open class CompanyFacts(private val o: JsonObject) {
+    val state = o.str("state") ?: "unread"
+    val words = o.str("words") ?: ""
+    val asof = o.str("as_of")
+    val source = o.str("source") ?: ""
+    protected fun of(key: String) = o.obj("figures")?.obj(key)
+}
+/** What is sold short, the web's `shortOf`: FINRA's settlement, IBKR's loan desk, the SEC's fails. */
+class CompanyShort(o: JsonObject) : CompanyFacts(o) {
+    fun figures(nowMs: Long): List<CompanyFigure> = listOf(
+        figure(of("percent"), if (of("percent")?.str("of") == "outstanding") "Short % of shares outstanding" else "Short % of float", nowMs, lead = true) { "${fixed(it, 1)}%" },
+        figure(of("shares"), "Shares short", nowMs) { fmtCompact(it) },
+        figure(of("change"), "Change on the settlement before", nowMs) { "${if (it > 0) "+" else ""}${fixed(it, 1)}%" },
+        figure(of("days_to_cover"), "Days to cover", nowMs) { fixed(it, 1) },
+        figure(of("borrow_fee"), "Borrow fee, a year", nowMs) { "${fixed(it, 2)}%" },
+        figure(of("available"), "Shares to borrow", nowMs) { (if (of("available")?.truthy("capped") == true) "over " else "") + fmtCompact(it) },
+        figure(of("fails"), "Fails to deliver", nowMs) { fixed(it, 0, grouped = true) },
+    )
+}
+
+/** What the stored option chains say, the web's `optionsOf`, and what has to be said of its levels. */
+class CompanyOptions(o: JsonObject) : CompanyFacts(o) {
+    private val walls = listOf("put_wall" to "Put wall", "gamma_flip" to "Gamma flip", "call_wall" to "Call wall")
+    private val held = walls.mapNotNull { (key, _) -> of(key)?.takeIf { it.num("value") != null } }
+    val notes = listOfNotNull(
+        "Walls and flip are not tested as price levels.".takeIf { held.isNotEmpty() },
+        "* Part of the open interest has no gamma, so this can be off.".takeIf { held.any { it.truthy("partial") } },
+    )
+    fun figures(nowMs: Long): List<CompanyFigure> = listOf(
+        figure(of("move"), "Expected move", nowMs, lead = true) { "±${fixed(it, 1)}%${of("move")?.str("expiry")?.let { day -> " by ${asofText(day, nowMs)}" } ?: ""}" },
+        figure(of("iv30"), "IV30", nowMs) { "${fixed(it, 1)}%" },
+        figure(of("iv_rank"), "IV rank", nowMs) { fixed(it, 0) },
+        figure(of("iv_rv"), "IV30 less realized", nowMs) { "${if (it > 0) "+" else ""}${fixed(it, 1)} pts" },
+        figure(of("put_call"), "Put/call volume", nowMs) { fixed(it, 2) },
+    ) + walls.map { (key, name) -> figure(of(key), if (of(key)?.let { it in held && it.truthy("partial") } == true) "$name *" else name, nowMs) { priceText(it, "$", null) } }
+}
+
+/** One analyst action; [tone] is "pos", "neg" or "". */
+data class TargetLine(val day: String, val firm: String, val grade: String, val change: String, val tone: String, val target: String, val prior: String)
+
+/** The analysts' price targets of 12 months, the web's `targetsOf` in `ticker/history.ts` (#3542). */
+class CompanyTargets(o: JsonObject) {
+    val state = o.str("state") ?: "unread"
+    val words = o.str("words") ?: ""
+    val asof = o.str("as_of")
+    val source = o.str("source") ?: ""
+    private val firms = o.num("firms")?.toInt() ?: 0
+    private val sides = listOf("Average target" to o.num("average"), "Highest" to o.num("high"), "Lowest" to o.num("low"))
+    private val split = o.str("split")
+    private val rows = o.objects("rows")
+    private val old = rows.count { it.truthy("old") }
+
+    /** The figures, each a name, a value and what it is of; [last] is the last close. */
+    fun tiles(last: Double?): List<Triple<String, String, String>> = sides.map { (name, v) ->
+        val by = if (v == null || last == null || last == 0.0) null else (v / last - 1) * 100
+        Triple(name, v?.let { priceText(it, "$", null) } ?: DASH, by?.let { "${fixed(kotlin.math.abs(it), 1)}% ${if (it < 0) "below" else "above"} the last close" } ?: "")
+    } + Triple("Firms with a target", "$firms", "the newest of each, 12 months")
+
+    fun lines(nowMs: Long): List<TargetLine> = rows.map { r ->
+        val move = r.str("move")
+        val before = r.str("before")
+        val target = r.num("target")
+        val prior = r.num("prior")
+        TargetLine(
+            asofText(r.str("day") ?: "", nowMs), r.str("firm") ?: "", r.str("grade") ?: DASH,
+            if (move == "new") "new coverage" else if (move == null || before == null) "" else "$move from $before",
+            when (move) { "up" -> "pos"; "down" -> "neg"; else -> "" },
+            target?.let { priceText(it, "$", null) } ?: DASH,
+            if (r.truthy("old")) "before the split" else if (prior == null || prior == target) "" else "from ${priceText(prior, "$", null)}",
+        )
+    }
+    fun notes(nowMs: Long) = listOfNotNull(
+        "A target is the firm's own opinion of the price a year on. It is not tested here as a signal.",
+        split?.takeIf { old > 0 }?.let { "The shares were split on ${asofText(it, nowMs)}: ${coPlural(old, "target")} from before it ${if (old == 1) "is" else "are"} in the list and in no figure." },
+    )
+
+    /** A year of closes, and each target as a dot on the day it was published, with the last close then beside it. */
+    fun chart(p: CompanyPrice): F13Panel {
+        val n = COMPANY_RANGES.getValue("1Y") + 1
+        val days = p.days.takeLast(n)
+        val closes = p.closes.takeLast(n)
+        val dots = rows.filter { it.num("target") != null && !it.truthy("old") && (it.str("day") ?: "") >= days.first() }.reversed()
+            .map { Triple(it.str("day")!!, closes[days.indexOfLast { d -> d <= it.str("day")!! }], it.num("target")) }
+        val all = (days.zip(closes) { d, v -> Triple(d, v, null as Double?) } + dots).sortedBy { it.first }
+        val at = all.mapIndexed { i, x -> LocalDate.parse(x.first).toEpochDay() + (i - all.indexOfFirst { it.first == x.first }) * 0.01 }
+        return F13Panel(
+            "Price targets and the close", "Close", bars = false, all.map { it.first }, all.map { it.second }, null, 2,
+            "The stored daily closes of a year, and each price target on the day it was published.",
+            more = listOf("Price target" to all.map { it.third }), points = setOf("Price target"), across = F13Across(at = at),
+        )
+    }
+}
+
+val COMPANY_MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+/** One month's return; [step] is its tint: 1 to 4 up, -1 to -4 down, 0 without one. */
+data class MonthCell(val text: String, val step: Int)
+class MonthYear(val year: String, val cells: List<MonthCell>, val total: String)
+
+/** The return of each calendar month, the web's `monthsOf` in `ticker/history.ts` (#3547). */
+class CompanyMonths(o: JsonObject) {
+    val state = o.str("state") ?: "unread"
+    val words = o.str("words") ?: ""
+    val asof = o.str("as_of")
+    val source = o.str("source") ?: ""
+    private val running = o.num("running")?.toInt()
+    private val kinds = o.objects("by_month")
+    private fun count(m: JsonObject, key: String) = m.num(key)?.toInt() ?: 0
+    private fun signed(v: Double?) = v?.let { "${if (it > 0) "+" else ""}${fixed(it, 1)}" } ?: DASH
+    private fun step(v: Double?) = if (v == null || v == 0.0) 0 else (1 + listOf(5, 10, 20).count { kotlin.math.abs(v) >= it }) * (if (v > 0) 1 else -1)
+
+    /** A name, and its twelve values. */
+    val summary = listOf(
+        "Average" to kinds.map { signed(it.num("average")) },
+        "Median" to kinds.map { signed(it.num("median")) },
+        "Years up" to kinds.map { if (count(it, "n") == 0) DASH else "${count(it, "up")} of ${count(it, "n")}" },
+    )
+    /** Newest first. */
+    val years = o.objects("years").mapIndexed { i, y ->
+        fun star(text: String, on: Boolean) = if (on) "$text*" else text
+        MonthYear(
+            "${count(y, "year")}",
+            y.arr("months").map(::numOf).mapIndexed { m, v -> MonthCell(star(signed(v), i == 0 && m + 1 == running), step(v)) },
+            star(signed(y.num("total")), i == 0 && running != null),
+        )
+    }
+    val rule = "Percent, prices only, without dividends. Green: the month rose. Red: it fell. The colour grows at 5%, 10% and 20%."
+    val notes = if (years.isEmpty()) emptyList() else listOfNotNull(
+        running?.let { "* ${COMPANY_MONTHS[it - 1]} ${years.first().year} still runs and counts in no average." },
+        "At most ${coPlural(kinds.maxOfOrNull { count(it, "n") } ?: 0, "value")} a month, since ${years.last().year}: too few to expect the same again. Not tested as a signal.",
+    )
+}
+
 /** What the page draws or links itself, and what is no board; every other board without a card is named at the foot, as on the web. */
 private val OWN = setOf(NEWS_BOARD, FIN_BOARD, OIPD_BOARD, "module_watchlists", "live", ALERTS_SCREEN, "module_settings")
 fun companyless(d: CompanyAnswer) = DESTS.flatMap { (it as? Dest.Group)?.boards ?: listOf((it as Dest.Single).board) }
@@ -188,6 +326,11 @@ class CompanyAnswer(o: JsonObject) {
     val noPrice = if (price != null) null else o.obj("price")?.let { (it.str("words") ?: "") to (it.str("state") == "unread") }
     val ratings = o.obj("analysts")?.let(::CompanyRatings)
     val insiders = o.obj("insiders")?.let(::CompanyInsiders)
+    /** These four are null too in an answer kept from an older server. */
+    val targets = o.obj("targets")?.let(::CompanyTargets)
+    val months = o.obj("months")?.let(::CompanyMonths)
+    val options = o.obj("options")?.let(::CompanyOptions)
+    val short = o.obj("short")?.let(::CompanyShort)
     val cards = o.objects("cards").map(::CompanyCard)
     val shown = cards.filter { it.state != "absent" }
     val absent = cards.filter { it.state == "absent" }

@@ -100,6 +100,9 @@ import com.revenuechaser.v2.ui.LeapsPicked
 import com.revenuechaser.v2.ui.LeapsPlace
 import com.revenuechaser.v2.ui.LeapsScreen
 import com.revenuechaser.v2.ui.LeapsUiState
+import com.revenuechaser.v2.ui.ListPlace
+import com.revenuechaser.v2.ui.ListScreen
+import com.revenuechaser.v2.ui.ListUiState
 import com.revenuechaser.v2.ui.LiveScreen
 import com.revenuechaser.v2.ui.NewsNames
 import com.revenuechaser.v2.ui.RotAnswer
@@ -753,6 +756,41 @@ class ScreenShotsTest {
         capture()
     }
 
+    // The two lists of companies, on the web's invented runs.
+    @Composable
+    private fun Companies(answer: String, place: ListPlace = ListPlace()) = ListScreen(
+        Snapshot("{}".toByteArray(), null), companyList(answer), coNow, remember { ListUiState().apply { this.place = place } }, listOf(WatchList("c", "Core", listOf("NWND", "WDGV"))),
+    )
+
+    @Test fun listOnSeveralBoards() {
+        shot { Companies("boards") }
+        capture()
+    }
+
+    /** A board that has not run or cannot be read says so; the others stand. */
+    @Test fun listBoardsMissing() {
+        shot { Companies("broken") }
+        capture()
+    }
+
+    @Test fun listVolatility() {
+        shot { Companies("volatility") }
+        capture()
+    }
+
+    /** Less than a year stored: a dash for the rank, and no bar. */
+    @Test fun listVolatilityWithoutARank() {
+        shot { Companies("volatility", ListPlace(query = "PRSW")) }
+        compose.onNodeWithText("Proseware Medical").assertIsDisplayed()
+        capture()
+    }
+
+    @Test fun listNothingStored() {
+        shot { Companies("empty") }
+        compose.onNodeWithText("No option volatility is stored yet.").assertIsDisplayed()
+        capture()
+    }
+
     // Sector Rotation, on the web's invented week.
     private fun rotationShot(place: RotPlace = RotPlace(), focus: String? = null, at: Int = 0, whole: Boolean = true, answer: RotAnswer = rotAnswer(), heat: RotHeatAnswer = rotHeat()) {
         shot {
@@ -949,6 +987,19 @@ class ScreenShotsTest {
         capture()
     }
 
+    /** The move and the volatility figures over the fan (#3267), then the put minus call table under it (#3260). */
+    @Test fun oipdExpectedMove() {
+        oipdShot()
+        scrollTo("Options price a move of about")
+        capture()
+    }
+
+    @Test fun oipdPutMinusCall() {
+        oipdShot { expiry = "2027-03-20" }
+        scrollTo("Above zero the put is the dearer one")
+        capture()
+    }
+
     @Test fun oipdExpiry() {
         oipdShot { expiry = "2027-03-20" }
         scrollTo("Chance of ending below")
@@ -1046,6 +1097,20 @@ class ScreenShotsTest {
         capture()
     }
 
+    @Test fun finStatements() {
+        finShot()
+        scrollTo("Revenue and net income, US dollars")
+        capture()
+        compose.onNodeWithText("Quarterly").performClick()
+        compose.onNodeWithText("From revenue to net income, Sep 2026").assertExists()
+    }
+
+    @Test fun finStatementsOfALoss() {
+        finShot("loss")
+        scrollTo("Revenue and net income, US dollars")
+        capture()
+    }
+
     @Test fun finDcf() {
         finShot()
         scrollTo("DCF Valuation")
@@ -1126,6 +1191,25 @@ class ScreenShotsTest {
         capture()
     }
 
+    @Test fun companyPriceTargets() {
+        companyShot("full")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Price targets"))
+        capture()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Show all 13"))
+        compose.onNodeWithText("Show all 13").performClick()
+        compose.onNodeWithText("Show the newest 6").assertExists()
+    }
+
+    @Test fun companyReturnByMonth() {
+        companyShot("full")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Return by month"))
+        capture()
+        compose.onNodeWithText("‹ 2025").performClick()
+        compose.onNodeWithText("2025: +66.1%").assertExists()
+        compose.onNodeWithText("2026 ›").performClick()
+        compose.onNodeWithText("2026: +175.2% so far").assertExists()
+    }
+
     @Test fun companyChartAndValuation() {
         companyShot("full")
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Quick remarks"))
@@ -1135,6 +1219,18 @@ class ScreenShotsTest {
     @Test fun companyInsiders() {
         companyShot("full")
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Insider trades"))
+        capture()
+    }
+
+    @Test fun companyOptions() {
+        companyShot("full")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("IV30 less realized"))
+        capture()
+    }
+
+    @Test fun companyShortInterest() {
+        companyShot("full")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Short % of float"))
         capture()
     }
 
@@ -1229,6 +1325,12 @@ class ScreenShotsTest {
     @Test fun spxWeekMap() {
         spxShot()
         scrollTo("Trade structures (21 Aug 2026)")
+        capture()
+    }
+
+    @Test fun spxStrikesByExpiry() {
+        spxShot("chain")
+        scrollTo("Gamma by strike and expiry")
         capture()
     }
 
@@ -1608,7 +1710,7 @@ class ScreenShotsTest {
 
     /** The three tabs beside Tickers, on the web's invented answers. */
     private fun f13Tab(place: F13Place, wait: String) {
-        val answers = mapOf("v2/filers" to "filer", "etfs" to "etf", "congress" to "congress", "reported_by" to "reported_by", "reveals" to "reveals")
+        val answers = mapOf("v2/filers" to "filer", "etfs" to "etf", "congress" to "congress", "insiders" to "insiders", "reported_by" to "reported_by", "reveals" to "reveals")
         val asks = F13Asks(
             lookup = { path -> F13Got.Ready(f13Sample(answers.entries.first { path.startsWith(it.key) }.value)) },
             type = { _, _ -> F13Got.Ready(f13Sample("type")) },
@@ -1650,6 +1752,11 @@ class ScreenShotsTest {
 
     @Test fun sec13fCongress() {
         f13Tab(F13Place("Congress"), "BRIO")
+        capture()
+    }
+
+    @Test fun sec13fInsiders() {
+        f13Tab(F13Place("Insiders", insidersAll = true), "CASK")
         capture()
     }
 

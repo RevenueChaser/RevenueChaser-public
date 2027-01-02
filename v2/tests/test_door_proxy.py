@@ -158,7 +158,8 @@ def test_sec13f_refresh_is_a_write_and_only_its_v2_reads_are_open():
     assert proxy.decide("GET", "/run/module_sec_13f", LOGIN).status == 405
     for path in ("/api/sec_13f/v2/state", "/api/sec_13f/BRK.B/extras", "/api/sec_13f/filers",
                  "/api/sec_13f/v2/filers/1067983", "/api/sec_13f/reported_by", "/api/sec_13f/reveals",
-                 "/api/sec_13f/etfs", "/api/sec_13f/etfs/VTI", "/api/sec_13f/congress"):
+                 "/api/sec_13f/etfs", "/api/sec_13f/etfs/VTI", "/api/sec_13f/congress",
+                 "/api/sec_13f/insiders"):
         d = proxy.decide("GET", path, {})
         assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == path
         assert proxy.decide("POST", path, LOGIN).status == 405
@@ -328,6 +329,15 @@ def test_backtest_is_one_live_read_and_one_press():
     assert d.allowed and d.klass is proxy.RouteClass.WRITE and d.upstream_path == "/run/backtest"
     assert proxy.decide("POST", "/run/backtest", {}).status == 403 and proxy.decide("GET", "/run/backtest", LOGIN).status == 405
     for path in ("/run/module_backtest", "/run/backtest/refresh", "/api/backtest", "/api/backtest/v2/x"):
+        assert proxy.decide("POST", path, LOGIN).status == 404, path
+
+
+def test_the_two_lists_of_companies_are_read_and_start_nothing():
+    for path in ("/api/on-boards/v2", "/api/volatility/v2"):
+        d = proxy.decide("GET", path, {})
+        assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == path
+        assert proxy.decide("POST", path, LOGIN).status == 405
+    for path in ("/run/module_on_boards", "/run/module_volatility"):
         assert proxy.decide("POST", path, LOGIN).status == 404, path
 
 

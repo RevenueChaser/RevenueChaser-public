@@ -4,9 +4,12 @@ import com.revenuechaser.v2.repo.Door
 import com.revenuechaser.v2.repo.TickerName
 import com.revenuechaser.v2.ui.CompanyAnswer
 import com.revenuechaser.v2.ui.CompanyCard
+import com.revenuechaser.v2.ui.CompanyFigure
 import com.revenuechaser.v2.ui.CompanyLine
+import com.revenuechaser.v2.ui.CompanyOptions
 import com.revenuechaser.v2.ui.CompanyPage
 import com.revenuechaser.v2.ui.CompanyRead
+import com.revenuechaser.v2.ui.CompanyShort
 import com.revenuechaser.v2.ui.CompanyState
 import com.revenuechaser.v2.ui.CompanyTrail
 import com.revenuechaser.v2.ui.F13Panel
@@ -76,7 +79,7 @@ class CompanyTest {
     @Test fun everyCardSaysWhatTheWebSaysOfTheSameAnswer() {
         val seen = mutableSetOf<String>()
         for ((key, boards) in DRAWN) {
-            if (key == "valuation" || key == "analysts" || key == "insiders") continue
+            if (key in setOf("valuation", "analysts", "insiders", "short", "options", "targets", "months")) continue
             val answer = companyAnswer(key)
             assertEquals(key, boards.jsonObject.keys, answer.cards.filter { it.state == "data" }.map { it.board }.toSet())
             for (card in answer.cards.filter { it.state == "data" }) {
@@ -96,6 +99,63 @@ class CompanyTest {
         val trades = full.insiders!!.trades(companyNow)
         assertEquals(DRAWN.obj("insiders")!!.str("scope"), insiderScope(trades))
         assertEquals(words(DRAWN.obj("insiders")!!["rows"]), trades.map { listOf(it.side, it.date, it.who, it.role, it.trade, it.notes, it.shares, it.price, it.worth) })
+    }
+
+    @Test fun theFiguresOfTheShortInterestSayWhatTheWebSaysEachWithItsDay() {
+        fun said(figures: List<CompanyFigure>) = figures.map { listOf(it.label, it.value, it.day) }
+        val drawn = full.short!!.figures(companyNow)
+        assertEquals(words(DRAWN["short"]), said(drawn))
+        assertEquals("One leads", listOf("Short % of float"), drawn.filter { it.lead }.map { it.label })
+        val bare = CompanyShort(JsonObject(mapOf("state" to JsonPrimitive("data"), "figures" to JsonObject(emptyMap())))).figures(companyNow)
+        assertEquals("Every figure keeps its row", drawn.map { it.label }, bare.map { it.label })
+        assertTrue(bare.all { it.value == "—" && it.day.isEmpty() })
+        assertNull("An answer kept from an older server has none", CompanyAnswer(JsonObject(SAMPLE.obj("full")!! - "short")).short)
+    }
+
+    @Test fun theOptionFiguresSayWhatTheWebSaysAndALevelOnPartOfTheChainIsMarked() {
+        fun said(figures: List<CompanyFigure>) = figures.map { listOf(it.label, it.value, it.day) }
+        val want = DRAWN.obj("options")!!
+        val drawn = full.options!!
+        assertEquals(words(want["rows"]), said(drawn.figures(companyNow)))
+        assertEquals(want["notes"]!!.jsonArray.map { it.jsonPrimitive.content }, drawn.notes)
+        fun level(value: JsonElement) = JsonObject(mapOf("value" to value, "as_of" to JsonPrimitive("2026-12-22"), "partial" to JsonPrimitive(true)))
+        val partly = CompanyOptions(JsonObject(mapOf("state" to JsonPrimitive("data"), "figures" to JsonObject(mapOf("put_wall" to level(JsonPrimitive(380)), "gamma_flip" to level(JsonNull))))))
+        assertEquals(listOf("Put wall *", "Gamma flip", "Call wall"), partly.figures(companyNow).takeLast(3).map { it.label })
+        assertEquals(listOf("—") + listOf("—", "—", "—", "—") + listOf("$380.00", "—", "—"), partly.figures(companyNow).map { it.value })
+        assertEquals(2, partly.notes.size)
+    }
+
+    @Test fun thePriceTargetsSayWhatTheWebSaysAndStandOnTheirDays() {
+        val want = DRAWN.obj("targets")!!
+        val targets = full.targets!!
+        assertEquals(words(want["tiles"]), targets.tiles(full.price!!.last).map { it.toList() })
+        assertEquals(words(want["rows"]), targets.lines(companyNow).map { listOf(it.day, it.firm, it.grade, it.change, it.tone, it.target, it.prior) })
+        assertEquals(want["notes"]!!.jsonArray.map { it.jsonPrimitive.content }, targets.notes(companyNow))
+        val chart = targets.chart(full.price!!)
+        val dots = chart.series.last().second
+        assertEquals(words(want["points"]), dots.mapIndexedNotNull { i, v -> v?.let { listOf(chart.labels[i], it.toInt().toString()) } })
+        val at = chart.across!!.at!!
+        assertEquals("Each point has its own place, from the left to the right", at.distinct().sorted(), at)
+        assertEquals("The close of the day stands beside a target", 1, chart.labels.indices.filter { chart.labels[it] == "2026-12-16" }.map { chart.values[it] }.distinct().size)
+        assertEquals(listOf("", "", "", "the newest of each, 12 months"), targets.tiles(null).map { it.third })
+    }
+
+    @Test fun theReturnsByMonthSayWhatTheWebSays() {
+        val want = DRAWN.obj("months")!!
+        val months = full.months!!
+        assertEquals(words(want["summary"]), months.summary.map { (name, values) -> listOf(name) + values })
+        assertEquals(words(want["years"]), months.years.map { y -> listOf(y.year) + y.cells.map { it.text } + y.total })
+        assertEquals(words(want["steps"]), months.years.map { y -> y.cells.map { "${it.step}" } })
+        assertEquals(want.str("rule"), months.rule)
+        assertEquals(want["notes"]!!.jsonArray.map { it.jsonPrimitive.content }, months.notes)
+    }
+
+    @Test fun aLookBackThatIsNotThereSaysWhyAndAnOlderAnswerHasNone() {
+        assertEquals(listOf("absent", "absent"), companyAnswer("alone").let { listOf(it.targets!!.state, it.months!!.state) })
+        assertEquals(listOf("unread", "unread"), companyAnswer("broken").let { listOf(it.targets!!.state, it.months!!.state) })
+        assertTrue(companyAnswer("broken").months!!.let { it.notes.isEmpty() && it.years.isEmpty() && it.words.startsWith("Could not be read") })
+        val older = CompanyAnswer(JsonObject(SAMPLE.obj("full")!! - "targets" - "months"))
+        assertEquals(listOf(null, null), listOf(older.targets, older.months))
     }
 
     @Test fun theChartMarksTheDaysInsidersBoughtOrSold() {
@@ -145,9 +205,11 @@ class CompanyTest {
         assertEquals(0, alone.holding)
         assertEquals(alone.cards.size, alone.absent.size)
         assertEquals("No daily bars stored for LONE." to false, alone.noPrice)
-        assertEquals("Welcome, Lifecycle, Portfolio, Sector Rotation, Credit Report, SPX Gamma, VIX, Backtest", companyless(alone))
+        assertEquals("Welcome, Lifecycle, Portfolio, Sector Rotation, On several boards, Volatility, Credit Report, SPX Gamma, VIX, Backtest", companyless(alone))
         assertEquals("absent" to "No analyst rating counts stored.", alone.ratings!!.let { it.state to it.words })
         assertEquals("absent" to "No insider trade stored for the last 12 months.", alone.insiders!!.let { it.state to it.words })
+        assertEquals("absent" to "No option figures stored.", alone.options!!.let { it.state to it.words })
+        assertEquals("absent" to "No short interest stored.", alone.short!!.let { it.state to it.words })
         assertTrue(companyAnswer("unknown").unknown)
         val broken = companyAnswer("broken")
         assertEquals(true, broken.noPrice?.second)

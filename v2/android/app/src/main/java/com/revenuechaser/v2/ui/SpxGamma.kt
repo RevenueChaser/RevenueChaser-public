@@ -51,6 +51,14 @@ class SpxPair(val label: String, val value: SpxText, val more: String)
 class SpxCard(val title: String, val tag: String, val badges: List<Pair<SpxText, String>>, val legs: List<SpxText>, val blocks: List<SpxBlock>)
 class SpxStep(val n: String, val step: String, val reading: String, val state: SpxText, val on: Boolean)
 class SpxTile(val tile: RelTile, val tone: String)
+/** [mark] stands on the expiry that goes next. */
+class SpxExpiry(val name: String, val value: Double, val text: String, val mark: String)
+/** A level of the price ladder; spot is a rung of its own. */
+class SpxRung(val label: String, val value: String, val note: String, val at: Double?, val spot: Boolean = false)
+/** A column of the strikes by expiry; [note] is how many days away it is. */
+class SpxColumn(val name: String, val note: String)
+/** [outside]: what lies past the strikes shown. */
+class SpxStrike(val strike: String, val cells: List<OipdCell>, val outside: Boolean)
 class SpxOdds(val name: SpxText, val share: String, val text: String, val hourly: String) {
     val part = (share.removeSuffix("%").toFloatOrNull() ?: 0f) / 100
 }
@@ -68,6 +76,17 @@ sealed interface SpxBlock {
     class Steps(val rows: List<SpxStep>) : SpxBlock
     /** One value that stands out, between its name and what is said about it. */
     class Big(val label: String, val value: String, val note: String) : SpxBlock
+    /** v1's level tiles with the price each stands at, null for a level the day has not. */
+    class Levels(val spot: Double?, val rows: List<SpxRung>) : SpxBlock
+    /** Net GEX by expiry; [total] is what the bars add up to. */
+    class Expiries(val rows: List<SpxExpiry>, val total: String) : SpxBlock {
+        val low = minOf(0.0, rows.minOfOrNull { it.value } ?: 0.0)
+        val span = (maxOf(0.0, rows.maxOfOrNull { it.value } ?: 0.0) - low).takeIf { it > 0 } ?: 1.0
+        /** Where a value stands between the lowest and the highest bar, 0 to 1. */
+        fun at(v: Double) = ((v - low) / span).toFloat()
+    }
+    /** Net GEX by strike and expiry, the highest strike on top; spot stands before the row [spotAt]. */
+    class Grid(val columns: List<SpxColumn>, val rows: List<SpxStrike>, val totals: List<String>, val spot: String, val spotAt: Int) : SpxBlock
     class Tiles(val tiles: List<SpxTile>) : SpxBlock
     /** A bold line and what follows from it. */
     class Rules(val rows: List<Pair<String, String>>) : SpxBlock
@@ -127,6 +146,13 @@ private fun block(o: JsonObject): SpxBlock? = when (o.txt("kind")) {
     "fold" -> SpxBlock.Fold(o.txt("title"), blocks(o))
     "steps" -> SpxBlock.Steps(o.objects("rows").map { SpxStep(it.txt("n"), it.txt("step"), it.txt("reading"), SpxText(it.txt("state"), it.txt("tone")), it.truthy("on")) })
     "verdict", "hero" -> SpxBlock.Big(o.txt("label"), o.txt("value"), o.txt("note"))
+    "levels" -> SpxBlock.Levels(o.num("spot"), o.objects("rows").map { SpxRung(it.txt("label"), it.txt("value"), it.txt("note"), it.num("at")) })
+    "expiries" -> SpxBlock.Expiries(o.objects("rows").map { SpxExpiry(it.txt("name"), it.real("value"), it.txt("text"), it.txt("mark")) }, o.txt("total"))
+    "grid" -> SpxBlock.Grid(
+        o.objects("columns").map { SpxColumn(it.txt("name"), it.txt("note")) },
+        o.objects("rows").map { r -> SpxStrike(r.txt("strike"), r.objects("cells").map { OipdCell(it.txt("t"), it.num("step")?.toInt() ?: 0, it.truthy("lead")) }, r.truthy("outside")) },
+        o.texts("totals"), o.txt("spot"), o.num("spot_at")?.toInt() ?: 0,
+    )
     "tiles" -> SpxBlock.Tiles(o.objects("tiles").map { SpxTile(RelTile(it.txt("label"), it.txt("value"), listOfNotNull(it.str("note"))), it.txt("tone")) })
     "rules" -> SpxBlock.Rules(o.objects("rows").map { it.txt("k") to it.txt("v") })
     "odds" -> SpxBlock.Odds(o.objects("rows").map { SpxOdds(SpxText(it.txt("name"), it.txt("tone")), it.txt("pct"), it.txt("text"), it.txt("hourly")) })
@@ -191,6 +217,9 @@ fun spxMonths(days: List<SpxDay>): List<Pair<String, List<List<SpxDay?>>>> = day
     name to weeks
 }
 
+/** `2026-12-11`, `1d` is `11 Dec · 1d`: the days beside it say which year. */
+fun spxColumnName(c: SpxColumn): String = if (c.note.isEmpty()) c.name else "${plainDays(c.name).dropLast(5)} · ${c.note}"
+
 // ── a table on a phone: a row under its first cell ──
 
 /** Which columns stand beside each other as figures, how many to a line, and which are said in a line of their own. */
@@ -211,6 +240,15 @@ fun spxLevel(l: SpxLevel) = "${l.label} ${whole(l.value)}"
 /** A strike or a level of [t]: 392.5 stays 392.5 on a stock. */
 fun spxAt(t: SpxBlock.Tornado, v: Double): String = if (t.unit == null) whole(v) else DecimalFormat("#,##0.##", DecimalFormatSymbols(Locale.US)).format(v)
 fun spxSaid(t: SpxBlock.Tornado, levels: List<SpxLevel>) = levels.joinToString(" · ") { "${it.label} ${spxAt(t, it.value)}" }
+
+/** The levels from the highest price down with spot among them (#3265); the ones that print one price are one rung, a level
+ * without a price stands last. */
+fun spxLadder(b: SpxBlock.Levels): List<SpxRung> {
+    val rungs = b.rows.groupBy { if (it.at == null) it.label else it.value }.values.map { same ->
+        SpxRung(same.joinToString(" · ") { it.label }, same[0].value, same.map { it.note }.filter { it.isNotEmpty() }.joinToString(" · "), same[0].at)
+    }
+    return (rungs + listOfNotNull(b.spot?.let { SpxRung("Spot", whole(it), "", it, spot = true) })).sortedByDescending { it.at ?: Double.NEGATIVE_INFINITY }
+}
 
 /** The strikes the tornado opens with; all of them on a press. */
 const val SPX_NEAREST = 15

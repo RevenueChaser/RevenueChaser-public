@@ -80,6 +80,8 @@ const PortfolioScreen = lazy(() => import('./portfolio/PortfolioScreen'));
 const VixScreen = lazy(() => import('./vix/VixScreen'));
 // The Backtest board (#2325): v2 only; its screen arrives with its view.
 const BacktestScreen = lazy(() => import('./backtest/BacktestScreen'));
+// The two lists of companies (#3544, #3545): v2 only, one screen; it arrives with its view.
+const ListScreen = lazy(() => import('./lists/ListScreen'));
 // The Watch lists board (avo 12 Dec 2026) arrives with its view.
 const WatchlistsScreen = lazy(() => import('./watchlists/WatchlistsScreen'));
 // The Alerts screen (#1238 step 17) arrives with its view.
@@ -245,6 +247,14 @@ export function App() {
     return (
       <Suspense fallback={<p className="rc-loading" role="status">Loading the Backtest board…</p>}>
         <BacktestScreen />
+      </Suspense>
+    );
+  }
+  if (view === 'board' && screenFor(search) === 'list') {
+    const list = new URLSearchParams(search).get('board') === 'module_volatility' ? 'module_volatility' : 'module_on_boards';
+    return (
+      <Suspense fallback={<p className="rc-loading" role="status">Loading the list…</p>}>
+        <ListScreen key={list} board={list} />
       </Suspense>
     );
   }

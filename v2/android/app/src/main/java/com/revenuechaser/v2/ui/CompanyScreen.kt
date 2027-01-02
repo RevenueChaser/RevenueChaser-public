@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -134,7 +135,11 @@ fun CompanyScreen(
                 }
             }
             item { Models(page, nowMs) { asks.board(FIN_BOARD) } }
+            d.targets?.takeIf { it.state != "absent" }?.let { item { Targets(it, p, nowMs) } }
             d.insiders?.takeIf { it.state != "absent" }?.let { item { Insiders(it, trades, nowMs) } }
+            d.months?.takeIf { it.state != "absent" }?.let { item { Months(it, nowMs) } }
+            d.options?.takeIf { it.state != "absent" }?.let { item { Facts("Options", it, it.figures(nowMs), "Option chains, daily bars", nowMs, it.notes) } }
+            d.short?.takeIf { it.state != "absent" }?.let { item { Facts("Short interest", it, it.figures(nowMs), "FINRA, IBKR, SEC", nowMs) } }
             val cards = d.shown.associateBy { it.board }
             // The cards stand in the menu's order; News and Watch lists are read beside the page's own answer.
             BAR_BOARDS.forEach { (board) ->
@@ -253,6 +258,103 @@ private fun BoardCard(card: CompanyCard, drawn: CompanyDrawn?, nowMs: Long, asks
         }
     }
 
+/** A card of figures that each have a day of their own: the name, the value, and its day on the right. */
+@Composable
+private fun Facts(name: String, d: CompanyFacts, figures: List<CompanyFigure>, source: String, nowMs: Long, notes: List<String> = emptyList()) {
+    val c = LocalRc.current
+    Card(name, null, null, { Foot(d.source.ifEmpty { source }, d.asof, null, nowMs) }) {
+        if (d.state != "data") return@Card CoQuiet(d.words, c.neg)
+        Column {
+            figures.forEachIndexed { i, f ->
+                if (i > 0) HorizontalDivider(color = c.border)
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val weight = if (f.lead) FontWeight.SemiBold else FontWeight.Normal
+                    Text(f.label, color = if (f.lead) c.bright else c.muted, fontSize = 12.5.sp, fontWeight = weight, modifier = Modifier.weight(1f).padding(end = 8.dp))
+                    Text(f.value, color = c.bright, fontSize = 12.5.sp, fontWeight = weight, style = Tabular, textAlign = TextAlign.End)
+                    Text(f.day, color = c.muted, fontSize = 11.sp, style = Tabular, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.width(72.dp))
+                }
+            }
+        }
+        notes.forEach { CoQuiet(it) }
+    }
+}
+
+private const val TARGETS_FIRST = 6
+
+/** The analysts' price targets: the average first, the year beside them, and the newest actions. */
+@Composable
+private fun Targets(d: CompanyTargets, price: CompanyPrice?, nowMs: Long) {
+    val c = LocalRc.current
+    var whole by rememberSaveable { mutableStateOf(false) }
+    Card("Price targets", "last 12 months", null, { Foot(d.source.ifEmpty { "Yahoo Finance, analyst actions" }, d.asof, null, nowMs) }) {
+        if (d.state != "data") return@Card CoQuiet(d.words, c.neg)
+        val rows = remember(d, nowMs / 60_000) { d.lines(nowMs) }
+        Column {
+            d.tiles(price?.last).forEachIndexed { i, (name, value, note) ->
+                if (i > 0) HorizontalDivider(color = c.border)
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val weight = if (i == 0) FontWeight.SemiBold else FontWeight.Normal
+                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(name, color = if (i == 0) c.bright else c.muted, fontSize = 12.5.sp, fontWeight = weight)
+                        if (note.isNotEmpty()) CoQuiet(note)
+                    }
+                    Text(value, color = c.bright, fontSize = if (i == 0) 16.sp else 12.5.sp, fontWeight = weight, style = Tabular)
+                }
+            }
+        }
+        if (price != null) F13Chart(remember(d, price) { d.chart(price) }, 180.dp)
+        Column {
+            rows.take(if (whole) rows.size else TARGETS_FIRST).forEachIndexed { i, r ->
+                if (i > 0) HorizontalDivider(color = c.border)
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(r.firm, color = c.fg, fontSize = 12.5.sp)
+                        CoQuiet("${r.day} · ${r.grade}")
+                        if (r.change.isNotEmpty()) CoQuiet(r.change, if (r.tone.isEmpty()) c.muted else toneColor(r.tone))
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(r.target, color = c.bright, fontSize = 12.5.sp, style = Tabular)
+                        if (r.prior.isNotEmpty()) CoQuiet(r.prior)
+                    }
+                }
+            }
+        }
+        if (rows.size > TARGETS_FIRST) RcButton(if (whole) "Show the newest $TARGETS_FIRST" else "Show all ${rows.size}", { whole = !whole })
+        d.notes(nowMs).forEach { CoQuiet(it) }
+    }
+}
+
+/** The twelve months one under the other: one year, which the buttons change, beside what the years say together. */
+@Composable
+private fun Months(d: CompanyMonths, nowMs: Long) {
+    val c = LocalRc.current
+    var at by rememberSaveable { mutableStateOf(0) }
+    Card("Return by month", if (d.state == "data") "${d.years.last().year} to ${d.years.first().year}" else null, null, { Foot(d.source.ifEmpty { "Stored daily bars" }, d.asof, null, nowMs) }) {
+        if (d.state != "data") return@Card CoQuiet(d.words, c.neg)
+        val year = d.years[at.coerceIn(d.years.indices)]
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("${year.year}: ${if (year.total == DASH) DASH else "${year.total.removeSuffix("*")}%${if (year.total.endsWith("*")) " so far" else ""}"}", color = c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, style = Tabular, modifier = Modifier.weight(1f))
+            d.years.getOrNull(at + 1)?.let { RcButton("‹ ${it.year}", { at += 1 }) }
+            d.years.getOrNull(at - 1)?.let { RcButton("${it.year} ›", { at -= 1 }) }
+        }
+        Column {
+            Row(Modifier.fillMaxWidth().background(c.card2).padding(vertical = 6.dp)) {
+                Text("Month", color = c.fg, fontSize = 11.sp, modifier = Modifier.weight(1f).padding(start = 8.dp))
+                (listOf(year.year) + d.summary.map { it.first }).forEach { Text(it, color = c.fg, fontSize = 11.sp, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.weight(1.2f).padding(end = 8.dp)) }
+            }
+            COMPANY_MONTHS.forEachIndexed { m, name ->
+                if (m > 0) HorizontalDivider(color = c.border)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(name, color = c.fg, fontSize = 12.5.sp, modifier = Modifier.weight(1f).padding(start = 8.dp))
+                    RcHeatCell(year.cells[m].text, year.cells[m].step, false, Modifier.weight(1.2f))
+                    d.summary.forEach { (_, values) -> Text(values[m], color = c.fg, fontSize = 12.5.sp, style = Tabular, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.weight(1.2f).padding(end = 8.dp)) }
+                }
+            }
+        }
+        (listOf(d.rule) + d.notes).forEach { CoQuiet(it) }
+    }
+}
+
 private const val TRADES_FIRST = 8
 
 /** The insiders' own trades: what and how much on the right, who and when on the left. */
@@ -336,7 +438,11 @@ private fun Headlines(page: CompanyPage, nowMs: Long, onOpen: () -> Unit) {
 private fun Rest(d: CompanyAnswer, asks: CompanyAsks) = Column(Modifier.fillMaxWidth().padding(4.dp, 0.dp, 4.dp, 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
     if (d.absent.isNotEmpty()) CoQuiet("Not on: ${d.absent.joinToString("; ") { "${it.name} (${it.words})" }}")
     d.ratings?.takeIf { it.state == "absent" }?.let { CoQuiet(it.words) }
+    d.options?.takeIf { it.state == "absent" }?.let { CoQuiet(it.words) }
+    d.short?.takeIf { it.state == "absent" }?.let { CoQuiet(it.words) }
     d.insiders?.takeIf { it.state == "absent" }?.let { CoQuiet(it.words) }
+    d.targets?.takeIf { it.state == "absent" }?.let { CoQuiet(it.words) }
+    d.months?.takeIf { it.state == "absent" && d.price != null }?.let { CoQuiet(it.words) }
     CoQuiet("Implied Probability is fitted from the stored option chain when it opens.")
     RcButton("Open Implied Probability", { asks.board(OIPD_BOARD) })
     CoQuiet("No card on this page for ${companyless(d)}.")

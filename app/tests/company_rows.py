@@ -5,13 +5,14 @@ from __future__ import annotations
 import copy
 import gzip
 import json
-from datetime import date
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pandas as pd
 
 from revenuechaser.app import company, runners
 from revenuechaser.core import ownership, reporting_common, v2_envelope, v2_parts
+from revenuechaser.module_earnings_radar import pipeline
 from revenuechaser.module_earnings_radar.tests import radar_rows
 from revenuechaser.module_leaps import board as leaps_board
 from revenuechaser.module_relatedness import report as relatedness_report
@@ -89,8 +90,58 @@ def bars(tickers, start=None, end=None, basis="split") -> pd.DataFrame:
     assert basis == "split"
     days = pd.bdate_range(end=date(2026, 12, 22), periods=300) if TICKER in tickers else []
     return pd.DataFrame({"ticker": TICKER, "security_id": SECURITY, "session_date": days, "close": [100.0 + i for i in range(len(days))],
+                         "open": [99.5 + i for i in range(len(days))],
                          "high": [101.0 + i for i in range(len(days))], "low": [99.0 + i for i in range(len(days))],
                          "volume": [1000.0] * len(days)})
+
+
+#: The return of each calendar month, in percent, of the years before ``bars``, the latest first, over and over.
+MOVES = (4, -7, 2, 11, -3, 6, 1, -12, 5, 9, -1, 3, -4, 8, 2, -6, 17, 1, -2, 24, -9, 5, 3, -5, 7)
+
+
+def long_bars(tickers, start=None, end=None, basis="split") -> pd.DataFrame:
+    """``bars``, and for a read without a start the years since 15 November 2019 before them: each month ends one of ``MOVES``
+    above the last, in one step on its first session."""
+    near = bars(tickers, start, end, basis)
+    if start is not None or near.empty:
+        return near
+    days = pd.bdate_range("2019-11-15", near["session_date"].iloc[0] - pd.Timedelta(days=1))
+    close, month, out = 100.0, 0, []
+    for day, before in zip(days[::-1], days[::-1][1:].append(days[:1])):
+        out.append(close)
+        if day.month != before.month:
+            close, month = close / (1 + MOVES[month % len(MOVES)] / 100), month + 1
+    far = pd.DataFrame({"session_date": days, "close": out[::-1]}).assign(
+        ticker=TICKER, security_id=SECURITY, open=lambda f: f["close"], high=lambda f: f["close"], low=lambda f: f["close"], volume=1000.0)
+    return pd.concat([far, near], ignore_index=True)
+
+
+def analyst_actions(tickers, start=None, end=None) -> list[dict]:
+    """NWND's analyst actions, by moment: a raise, two cuts, a new coverage, a grade without a target, three firms within one
+    hour, a target from before the split of 9 March 2026 and a firm that only spoke then."""
+    lines = [("Alder Research", "2026-01-15T14:02:00", "Buy", "Buy", "main", 1600.0, 1500.0),
+             ("Quill & Partners", "2026-02-03T12:30:00", "Hold", "Buy", "down", 1400.0, 1700.0),
+             ("Birch Securities", "2026-04-21T11:45:10", "Overweight", "Overweight", "reit", 290.0, 290.0),
+             ("Cedar Bank", "2026-05-27T20:41:00", "Buy", "Neutral", "up", 330.0, 240.0),
+             ("Alder Research", "2026-05-27T20:55:00", "Buy", "Buy", "main", 345.0, 300.0),
+             ("Dunlin Capital", "2026-05-27T21:10:00", "Hold", "Hold", "main", 260.0, 225.0),
+             ("Elm Street Research", "2026-08-12T13:00:00", "Buy", "", "init", 410.0, None),
+             ("Birch Securities", "2026-08-26T20:30:00", "Overweight", "Overweight", "main", 400.0, 290.0),
+             ("Fenland Advisers", "2026-09-30T10:15:00", "Sell", "Hold", "down", None, None),
+             ("Cedar Bank", "2026-11-19T21:20:00", "Buy", "Buy", "main", 460.0, 330.0),
+             ("Dunlin Capital", "2026-11-19T21:34:00", "Hold", "Hold", "main", 350.0, 260.0),
+             ("Alder Research", "2026-11-20T01:05:00", "Buy", "Buy", "main", 480.0, 345.0),
+             ("Dunlin Capital", "2026-12-16T12:10:00", "Hold", "Hold", "main", 340.0, 350.0)]
+    return [{"cik": "1", "ticker": TICKER, "graded_at": datetime.fromisoformat(at), "graded_on": date.fromisoformat(at[:10]) - timedelta(days=at[11:13] < "05"),
+             "firm": firm, "to_grade": to, "from_grade": before, "action": action, "target_action": None, "target": target, "prior_target": prior,
+             "source": "yfinance/upgrades", "source_as_of": date(2026, 12, 20)}
+            for firm, at, to, before, action, target, prior in lines] if TICKER in tickers else []
+
+
+def corporate_actions(security_ids, start=None, end=None) -> list[dict]:
+    """NWND's split of 9 March 2026, one that no price was ever adjusted for, and a dividend."""
+    return [{"security_id": SECURITY, "ex_date": day, "action": action, "applied": applied} for day, action, applied in (
+        (date(2026, 3, 9), "split", True), (date(2026, 6, 1), "split", False), (date(2026, 9, 1), "dividend", True))] if SECURITY in security_ids else []
 
 
 def caps(security_ids, start=None, end=None) -> list[dict]:
@@ -134,6 +185,59 @@ def insiders(ticker, start=None, end=None) -> list[dict]:
     return out if ticker == TICKER else []
 
 
+def short_interest(tickers, start=None, end=None) -> list[dict]:
+    """NWND's two newest FINRA settlements; nobody else has any."""
+    return [{"ticker": TICKER, "symbol": TICKER, "settlement_date": day, "current_short": short, "change_pct": change, "days_to_cover": cover,
+             "split_flag": None} for day, short, change, cover in ((date(2026, 11, 30), 12100000, -3.2, 2.6),
+                                                                   (date(2026, 12, 15), 12840000, 6.1, 2.9))] if TICKER in tickers else []
+
+
+def shares(security_ids) -> list[dict]:
+    """NWND's float, as TradingView gives it."""
+    return [{"security_id": SECURITY, "measure": "float", "source": "tradingview/float", "as_of": date(2026, 12, 1), "value": 306e6}]
+
+
+def shortable(tickers, session=None) -> list[dict]:
+    """IBKR's snapshot of NWND, its count at the file's cap."""
+    return [{"ticker": TICKER, "session_date": date(2026, 12, 22), "fee_rate": 0.25, "rebate_rate": 3.4, "available": 10_000_000,
+             "available_capped": True}] if TICKER in tickers else []
+
+
+def fails(tickers, start=None, end=None) -> list[dict]:
+    """NWND's fails to deliver; the newest day stands twice in the SEC's file."""
+    return [{"ticker": TICKER, "settlement_date": day, "quantity": n} for day, n in (
+        (date(2026, 11, 20), 91200), (date(2026, 11, 27), 48310), (date(2026, 11, 27), 48310))] if TICKER in tickers else []
+
+
+def iv(tickers, start=None, end=None, days=30, source=None) -> list[dict]:
+    """A year and a bit of NWND's 30-day volatility, 30 % to 50 % and 42 % on the last session; a younger source beside it."""
+    sessions = [d.date() for d in pd.bdate_range(end=date(2026, 12, 22), periods=260)]
+    return [{"ticker": TICKER, "session_date": day, "days": 30, "source": name, "volatility": v} for name, rows in (
+        ("thetadata", [(d, 0.42 if d == sessions[-1] else 0.30 + 0.20 * (i % 41) / 40) for i, d in enumerate(sessions)]),
+        ("ibkr", [(d, 0.9) for d in sessions[-20:-5]])) for day, v in rows] if TICKER in tickers else []
+
+
+def liquidity(tickers=None) -> list[dict]:
+    """NWND's newest evening by expiry. The first expiry is the session's own day, so it prices no move to come."""
+    return [{"ticker": TICKER, "session_date": date(2026, 12, 22), "expiry": expiry, "spot": 399.0, "atm_strike": 400.0, "atm_call_mid": call,
+             "atm_put_mid": put, "call_volume": calls, "put_volume": puts, "source": "thetadata_option_chain"}
+            for expiry, call, put, calls, puts in ((date(2026, 12, 22), 0.5, 0.6, 9000, 4000), (date(2026, 12, 24), 7.4, 8.1, 21000, 15300),
+                                                   (date(2027, 1, 15), 14.9, 15.2, 30000, 32700))] if TICKER in (tickers or []) else []
+
+
+def option_daily(tickers, start=None, end=None) -> list[dict]:
+    """The levels of NWND, a name of the option watch list: an older row of UW's, and the chain's own."""
+    return [{"ticker": TICKER, "session_date": day, "source": source, "status": "changed", "close": 399.0, "call_wall": call, "put_wall": 380.0,
+             "gamma_flip": 388.4, "call_open_interest": 410000, "put_open_interest": 350000, "expiries": 14, "contracts": 2100}
+            for day, source, call in ((date(2026, 12, 21), "uw", 390.0), (date(2026, 12, 22), "thetadata", 420.0))] if TICKER in tickers else []
+
+
+def contracts(whole: float):
+    """A chain with a gamma behind ``whole`` of its open interest."""
+    return lambda ticker, session_date=None: [{"open_interest": 100 * whole, "gamma": 0.01, "status": "changed"},
+                                              {"open_interest": 100 * (1 - whole), "gamma": None, "status": "changed"}]
+
+
 def install(folder: Path, monkeypatch) -> None:
     """Every board's run in ``folder``, the two companies on the spine, and NWND's bars."""
     for name in (*LATEST.values(), "EARNINGS_LATEST"):
@@ -151,10 +255,23 @@ def install(folder: Path, monkeypatch) -> None:
         {"ticker": "LONE", "name": "Lone Star Works", "exchange": "NYSE", "sector": "Industrials", "industry": "Tools"}])
     universe_store.membership("sp500", [TICKER])
     monkeypatch.setattr(leaps_board, "payload", lambda session_date=None, tickers=None: leaps(tickers))
-    monkeypatch.setattr(read, "ticker_bars", bars)
+    monkeypatch.setattr(read, "ticker_bars", long_bars)
+    monkeypatch.setattr(read, "analyst_actions", analyst_actions)
+    monkeypatch.setattr(read, "actions", corporate_actions)
     monkeypatch.setattr(read, "market_cap", caps)
     monkeypatch.setattr(read, "recommendation", ratings)
     monkeypatch.setattr(read, "company_insider_transactions", insiders)
+    monkeypatch.setattr(read, "finra_short_interest", short_interest)
+    monkeypatch.setattr(read, "security_ids", lambda tickers: {TICKER: SECURITY} if TICKER in tickers else {})
+    monkeypatch.setattr(read, "shares", shares)
+    monkeypatch.setattr(read, "shortable", shortable)
+    monkeypatch.setattr(read, "fails_to_deliver", fails)
+    monkeypatch.setattr(read, "iv_history", iv)
+    monkeypatch.setattr(read, "expiry_liquidity", liquidity)
+    monkeypatch.setattr(read, "option_daily", option_daily)
+    monkeypatch.setattr(read, "option_chain", contracts(0.97))
+    monkeypatch.setattr(read, "option_strikes", lambda ticker, session_date, set_name="list": [])
+    monkeypatch.setattr(read, "earnings_options", lambda start=None, end=None, tickers=None: [])
     monkeypatch.setattr(ownership, "_day_closes", lambda tickers, start, end: {
         TICKER: [(d.date(), c) for d, c in zip(*(bars(tickers)[k] for k in ("session_date", "close")))]})
     monkeypatch.setattr(ops, "latest_good_check", lambda dataset: {"checked_on": "2026-12-23"})
@@ -168,7 +285,8 @@ def web_sample(folder: Path, monkeypatch) -> dict[str, dict]:
     install(folder, monkeypatch)
     universe_store.put([{"ticker": "INTC", "name": "Turnaround Chips", "exchange": "Nasdaq", "sector": "Technology", "industry": "Semiconductors"}])
     monkeypatch.setattr(themes, "themes_for_ticker", lambda t: ["AI chips"] if t == TICKER else [])
-    monkeypatch.setattr(company.calendar, "today_ny", lambda: date(2026, 12, 23))
+    for clock in (company.calendar, pipeline):
+        monkeypatch.setattr(clock, "today_ny", lambda: date(2026, 12, 23))
 
     def get(ticker: str) -> dict:
         return dashboard.app.test_client().get(f"/api/company/v2?ticker={ticker}&refresh=1").get_json()
@@ -184,7 +302,10 @@ def web_sample(folder: Path, monkeypatch) -> dict[str, dict]:
         raise RuntimeError("the prices file is being replaced")
     monkeypatch.setattr(read, "ticker_bars", broken)
     monkeypatch.setattr(read, "recommendation", broken)
+    monkeypatch.setattr(read, "analyst_actions", broken)
     monkeypatch.setattr(read, "company_insider_transactions", broken)
+    monkeypatch.setattr(read, "finra_short_interest", broken)
+    monkeypatch.setattr(read, "iv_history", broken)
     return {**out, "broken": get(TICKER)}
 
 

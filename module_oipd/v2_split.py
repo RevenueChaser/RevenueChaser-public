@@ -33,7 +33,7 @@ def answer(ticker: str | None = None) -> dict:
         "sub": report.sub(payload), "sync": report._friendly(payload.get("asof")),
         "share_price": report._share_price(payload.get("spot")),
         "boxes": [{"value": value, "label": label, "line": line} for value, label, line in report.banner(payload)],
-        "map": words,
+        "map": words, "skew": payload.get("skew", []),
         "disclaimer": f"{plain(report.DISCLAIMER)} {CHECKED}", "help": plain(report.help_body(payload, REFRESH_WORDS)),
         # None: the option list could not be read, which ``error`` says.
         "universe": None if names is None else report._filter_universe(names, thin or ()),

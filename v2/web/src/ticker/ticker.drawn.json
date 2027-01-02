@@ -226,6 +226,93 @@
    ["buy", "9 Jan", "Ortiz-Lindqvist Lane", "President and Chief Operating Officer, Director", "Buy", "", "3,000", "$151.20", "$454K"]
   ]
  },
+ "short": [
+  ["Short % of float", "4.2%", "15 Dec"],
+  ["Shares short", "12.8M", "15 Dec"],
+  ["Change on the settlement before", "+6.1%", "15 Dec"],
+  ["Days to cover", "2.9", "15 Dec"],
+  ["Borrow fee, a year", "0.25%", "22 Dec"],
+  ["Shares to borrow", "over 10.0M", "22 Dec"],
+  ["Fails to deliver", "48,310", "27 Nov"]
+ ],
+ "options": {
+  "rows": [
+   ["Expected move", "±3.3% by 24 Dec", "22 Dec"],
+   ["IV30", "42.0%", "22 Dec"],
+   ["IV rank", "60", "22 Dec"],
+   ["IV30 less realized", "+35.9 pts", "22 Dec"],
+   ["Put/call volume", "0.87", "22 Dec"],
+   ["Put wall", "$380.00", "22 Dec"],
+   ["Gamma flip", "$388.40", "22 Dec"],
+   ["Call wall", "$420.00", "22 Dec"]
+  ],
+  "notes": ["Walls and flip are not tested as price levels."]
+ },
+ "targets": {
+  "tiles": [
+   ["Average target", "$418.00", "4.8% above the last close"],
+   ["Highest", "$480.00", "20.3% above the last close"],
+   ["Lowest", "$340.00", "14.8% below the last close"],
+   ["Firms with a target", "5", "the newest of each, 12 months"]
+  ],
+  "rows": [
+   ["16 Dec", "Dunlin Capital", "Hold", "", "", "$340.00", "from $350.00"],
+   ["19 Nov", "Alder Research", "Buy", "", "", "$480.00", "from $345.00"],
+   ["19 Nov", "Dunlin Capital", "Hold", "", "", "$350.00", "from $260.00"],
+   ["19 Nov", "Cedar Bank", "Buy", "", "", "$460.00", "from $330.00"],
+   ["30 Sep", "Fenland Advisers", "Sell", "down from Hold", "neg", "—", ""],
+   ["26 Aug", "Birch Securities", "Overweight", "", "", "$400.00", "from $290.00"],
+   ["12 Aug", "Elm Street Research", "Buy", "new coverage", "", "$410.00", ""],
+   ["27 May", "Dunlin Capital", "Hold", "", "", "$260.00", "from $225.00"],
+   ["27 May", "Alder Research", "Buy", "", "", "$345.00", "from $300.00"],
+   ["27 May", "Cedar Bank", "Buy", "up from Neutral", "pos", "$330.00", "from $240.00"],
+   ["21 Apr", "Birch Securities", "Overweight", "", "", "$290.00", ""],
+   ["3 Feb", "Quill & Partners", "Hold", "down from Buy", "neg", "$1,400.00", "before the split"],
+   ["15 Jan", "Alder Research", "Buy", "", "", "$1,600.00", "before the split"]
+  ],
+  "notes": ["A target is the firm's own opinion of the price a year on. It is not tested here as a signal.", "The shares were split on 9 Mar: 2 targets from before it are in the list and in no figure."],
+  "points": [
+   ["2026-04-21", "290"],
+   ["2026-05-27", "330"],
+   ["2026-05-27", "345"],
+   ["2026-05-27", "260"],
+   ["2026-08-12", "410"],
+   ["2026-08-26", "400"],
+   ["2026-11-19", "460"],
+   ["2026-11-19", "350"],
+   ["2026-11-19", "480"],
+   ["2026-12-16", "340"]
+  ]
+ },
+ "months": {
+  "summary": [
+   ["Average", "+5.3", "+2.7", "+4.3", "+4.4", "+5.0", "+4.5", "+2.6", "+1.7", "+2.6", "+1.8", "+4.9", "+4.4"],
+   ["Median", "+5.0", "+1.0", "+1.0", "+1.0", "+6.0", "+2.0", "+2.0", "+2.0", "+4.0", "+3.0", "+3.0", "+5.0"],
+   ["Years up", "5 of 7", "4 of 7", "5 of 7", "5 of 7", "5 of 7", "5 of 7", "5 of 7", "5 of 7", "5 of 7", "4 of 7", "5 of 7", "5 of 7"]
+  ],
+  "years": [
+   ["2026", "+15.2", "+12.0", "+11.8", "+10.5", "+9.1", "+8.7", "+8.4", "+7.1", "+6.9", "+6.5", "+5.8", "+4.2*", "+175.2*"],
+   ["2025", "+9.0", "+5.0", "-12.0", "+1.0", "+6.0", "-3.0", "+11.0", "+2.0", "-7.0", "+6.1", "+19.6", "+18.9", "+66.1"],
+   ["2024", "+5.0", "-9.0", "+24.0", "-2.0", "+1.0", "+17.0", "-6.0", "+2.0", "+8.0", "-4.0", "+3.0", "-1.0", "+39.1"],
+   ["2023", "+5.0", "-12.0", "+1.0", "+6.0", "-3.0", "+11.0", "+2.0", "-7.0", "+4.0", "+7.0", "-5.0", "+3.0", "+10.0"],
+   ["2022", "-9.0", "+24.0", "-2.0", "+1.0", "+17.0", "-6.0", "+2.0", "+8.0", "-4.0", "+3.0", "-1.0", "+9.0", "+44.4"],
+   ["2021", "-12.0", "+1.0", "+6.0", "-3.0", "+11.0", "+2.0", "-7.0", "+4.0", "+7.0", "-5.0", "+3.0", "+5.0", "+10.0"],
+   ["2020", "+24.0", "-2.0", "+1.0", "+17.0", "-6.0", "+2.0", "+8.0", "-4.0", "+3.0", "-1.0", "+9.0", "+5.0", "+66.6"],
+   ["2019", "—", "—", "—", "—", "—", "—", "—", "—", "—", "—", "—", "-9.0", "—"]
+  ],
+  "steps": [
+   ["3", "3", "3", "3", "2", "2", "2", "2", "2", "2", "2", "1"],
+   ["2", "2", "-3", "1", "2", "-1", "3", "1", "-2", "2", "3", "3"],
+   ["2", "-2", "4", "-1", "1", "3", "-2", "1", "2", "-1", "1", "-1"],
+   ["2", "-3", "1", "2", "-1", "3", "1", "-2", "1", "2", "-2", "1"],
+   ["-2", "4", "-1", "1", "3", "-2", "1", "2", "-1", "1", "-1", "2"],
+   ["-3", "1", "2", "-1", "3", "1", "-2", "1", "2", "-2", "1", "2"],
+   ["4", "-1", "1", "3", "-2", "1", "2", "-1", "1", "-1", "2", "2"],
+   ["0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "-2"]
+  ],
+  "rule": "Percent, prices only, without dividends. Green: the month rose. Red: it fell. The colour grows at 5%, 10% and 20%.",
+  "notes": ["* Dec 2026 still runs and counts in no average.", "At most 7 values a month, since 2019: too few to expect the same again. Not tested as a signal."]
+ },
  "valuation": [
   ["DCF · WACC", "9.1%", "", ""],
   ["DCF · Per Share (Gordon)", "$64.48", "", ""],

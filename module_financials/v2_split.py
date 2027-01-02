@@ -11,6 +11,8 @@ An answer's ``sections`` are v1's five, in its order, each a list of ``blocks``:
 * ``grid``: ``{wacc, growth, cells: [[{text, step}]], base, rule}``; ``step`` is the tint, 1 to 4 above the base and -1 to -4 below
 * ``text``: ``{text}``
 
+``history`` holds the stored statements as charts (#3543, ``statement_history``), beside v1's sections and not in them.
+
 A section with a ``note`` has none: the model does not describe a bank, or could not run.
 """
 from __future__ import annotations
@@ -22,6 +24,7 @@ import re
 from revenuechaser.core.html_safe import plain
 
 from . import run as model
+from . import statement_history
 from .config import RISK_FREE_MAX_AGE_DAYS
 from .engines.sensitivity_engine import GROWTH_DELTAS, WACC_DELTAS
 from .peers import LEVEL_LABEL, OWN_LEVEL
@@ -290,6 +293,7 @@ def answer(ticker: str) -> dict:
         "source": f["source"], "priced": f.get("current_price") is not None, "as_of": _fmt_day(session) if session else None,
         "filed": (f.get("statements_meta") or {}).get("newest_filed"),
         "warnings": warnings, "remarks": _remarks(results["quick_remarks"]), "sections": [s for s in sections if s is not None],
+        "history": statement_history.history(results["ticker"]),
         "help": plain(HELP), "disclaimer": DISCLAIMER,
     })
 

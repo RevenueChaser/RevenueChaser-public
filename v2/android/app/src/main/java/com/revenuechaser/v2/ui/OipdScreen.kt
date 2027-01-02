@@ -212,7 +212,11 @@ fun OipdScreen(
         }
         d.error?.let { item { RcNotice(it) } }
         if (d.error != null && measure == null) item { CoQuiet("Nothing to show yet.") }
-        if (d.error == null) items(d.boxes.chunked(2)) { Tiles(it) }
+        if (d.error == null && expiry != null) {
+            oipdExpects(d, expiry)?.let { item { Text(it, color = c.bright, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, style = Tabular) } }
+            items(oipdTiles(d, expiry).chunked(2)) { Tiles(it) }
+            d.options?.words?.let { item { RcNotice(it) } }
+        }
         if (onMap) expiryMap(d, measure!!, ui)
         else if (d.error == null && expiry != null) probability(d, expiry, ui)
         item { RelAbout(d.help, aboutOpen) { aboutOpen = !aboutOpen } }
@@ -284,6 +288,18 @@ private fun LazyListScope.probability(d: OipdAnswer, e: OipdExpiry, ui: OipdUiSt
                 ChartTitle("Probability fan")
                 CoQuiet("Every fitted expiry is flagged, so no fan is drawn.")
             }
+            oipdFitLine(d)?.let { CoQuiet(it) }
+        }
+    }
+    val skew = oipdSkewRows(d)
+    if (skew.isNotEmpty()) item {
+        CoPanel {
+            SheetTitle("Put minus call volatility")
+            Column {
+                SkewLine(listOf("Expiry", "Put", "Call", "Gap, pts"), head = true)
+                skew.forEach { (date, cells) -> SkewLine(cells, picked = date == e.date) }
+            }
+            CoQuiet("The put and the call nearest 25 delta, close of ${d.asof?.let(::plainDays) ?: DASH}. Above zero the put is the dearer one.")
         }
     }
     item {
@@ -318,6 +334,22 @@ private fun LazyListScope.probability(d: OipdAnswer, e: OipdExpiry, ui: OipdUiSt
         }
     }
     item { CoQuiet(d.disclaimer) }
+}
+
+/** A line of the put minus call table: the expiry, then three numbers under each other; the picked expiry is marked. */
+@Composable
+private fun SkewLine(cells: List<String>, head: Boolean = false, picked: Boolean = false) {
+    val c = LocalRc.current
+    Row(Modifier.fillMaxWidth().heightIn(min = 28.dp).background(if (picked) c.accentSoft else Color.Transparent).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
+        cells.forEachIndexed { i, text ->
+            Text(
+                text, color = if (head) c.muted else if (i == 0 && picked) c.accent else if (i == 3) c.bright else c.fg, fontSize = if (head) 11.sp else 12.5.sp,
+                fontWeight = if (i == 3 && !head) FontWeight.SemiBold else FontWeight.Normal, style = Tabular,
+                textAlign = if (i == 0) TextAlign.Start else TextAlign.End, modifier = Modifier.weight(if (i == 0) 1.5f else 1f).padding(horizontal = 6.dp),
+            )
+        }
+    }
+    HorizontalDivider(color = c.border)
 }
 
 /** v1's map holds an expiry in each column; a phone holds one at a time, and its strikes go down the screen. */
@@ -356,14 +388,14 @@ private fun LazyListScope.expiryMap(d: OipdAnswer, m: OipdMeasure, ui: OipdUiSta
 }
 
 @Composable
-private fun SpotRow(text: String) {
+internal fun SpotRow(text: String) {
     val c = LocalRc.current
     Text(text, color = c.accent, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, style = Tabular, modifier = Modifier.fillMaxWidth().background(c.accentSoft).padding(horizontal = 8.dp, vertical = 5.dp))
 }
 
 /** A strike and its exposure in this expiry: the tint grows with it, and the largest has a star. */
 @Composable
-private fun MapRow(name: String, value: String, tone: Color, cell: OipdCell? = null) {
+internal fun MapRow(name: String, value: String, tone: Color, cell: OipdCell? = null) {
     val c = LocalRc.current
     val step = cell?.step ?: 0
     val soft = if (step == 0) Color.Transparent else (if (step > 0) c.pos else c.neg).copy(alpha = 0.1f * kotlin.math.abs(step))

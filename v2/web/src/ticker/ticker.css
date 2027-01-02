@@ -59,11 +59,43 @@
 .rc-tk-trades :is(th, td):nth-child(4) { width: 12%; }
 .rc-tk-trades :is(th, td):nth-child(n + 5) { width: 11%; }
 
+.rc-tk-figures { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.rc-tk-figures :is(th, td) { padding: var(--sp-1) 0; border-bottom: 1px solid var(--grid); font-weight: 400; text-align: right; white-space: nowrap; }
+.rc-tk-figures thead th { color: var(--muted); font-size: var(--fs-xs); font-weight: 500; }
+.rc-tk-figures :is(th, td):first-child { color: var(--muted); text-align: left; white-space: normal; }
+.rc-tk-figures td { color: var(--bright); }
+.rc-tk-figures td:last-child { width: 64px; color: var(--muted); font-size: var(--fs-xs); }
+.rc-tk-figures [data-lead] > :is(th, td:nth-child(2)) { color: var(--bright); font-weight: 600; }
+
+/* Price targets: the chart and the list side by side. */
+.rc-tk-four { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-2); }
+.rc-tk-four .rc-tile { padding: var(--sp-2) var(--sp-3); }
+.rc-tk-four .rc-tile-value { font-size: var(--fs-md); font-variant-numeric: tabular-nums; }
+.rc-tk-four .rc-tile:first-child .rc-tile-value { font-size: var(--fs-lg); }
+.rc-tk-targets { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-4); }
+.rc-tk-targets > :only-child { grid-column: 1 / -1; }
+.rc-tk-targets > div { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.rc-tk-actions { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.rc-tk-actions :is(th, td) { padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--grid); font-weight: 400; text-align: center; vertical-align: top; overflow-wrap: anywhere; }
+.rc-tk-actions thead th { background: var(--card-2); color: var(--fg); font-size: var(--fs-xs); font-weight: 500; }
+.rc-tk-actions :is(th, td):first-child { width: 18%; text-align: left; white-space: nowrap; }
+.rc-tk-actions :is(th, td):last-child { width: 24%; text-align: right; }
+.rc-tk-actions small { display: block; color: var(--muted); font-size: var(--fs-xs); }
+
+.rc-tk-months { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.rc-tk-months :is(th, td) { height: 28px; padding: 0 var(--sp-1); border-bottom: 1px solid var(--grid); font-weight: 400; text-align: center; white-space: nowrap; }
+.rc-tk-months thead th { background: var(--card-2); color: var(--fg); font-size: var(--fs-xs); font-weight: 500; }
+.rc-tk-months :is(th, td):first-child { width: 8%; padding-left: var(--sp-2); text-align: left; }
+.rc-tk-months :is(th, td):last-child { width: 9%; padding-right: var(--sp-2); text-align: right; }
+.rc-tk-months [data-sum] > * { color: var(--bright); font-weight: 600; }
+.rc-tk-months [data-sum]:nth-child(3) > * { border-bottom: 2px solid var(--border); }
+
 .rc-tk-foot { display: flex; flex-direction: column; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
 .rc-tk-foot b { font-weight: 400; }
 .rc-tk-foot span:not(:last-child)::after { content: ' · '; }
 
 @media (max-width: 900px) {
   .rc-tk-returns { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .rc-tk-top, .rc-tk-cards { grid-template-columns: minmax(0, 1fr); }
+  .rc-tk-four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rc-tk-top, .rc-tk-cards, .rc-tk-targets { grid-template-columns: minmax(0, 1fr); }
 }

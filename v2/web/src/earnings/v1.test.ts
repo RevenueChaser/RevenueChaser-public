@@ -111,7 +111,7 @@ describe('a header press', () => {
   // One section with every row, so an order can show.
   const all = [v1File.sections.flat() as Array<Record<string, string>>];
   const one = itemsOf(page).map((i) => ({ ...i, row: { ...i.row, group: 's0' } }));
-  const keys = (page.columns ?? []).filter((c) => c.sort !== '');
+  const keys = (page.columns ?? []).filter((c) => c.sort !== '' && c.id !== 'reactions'); // v2's own column, not on v1's page
   const KEYS = keys.map((c) => [c.label, c] as const);
   it.each(KEYS)("%s: down, up, and back to the page's order as v1 (ER6y)", (_, c) => {
     const was = v1(all);

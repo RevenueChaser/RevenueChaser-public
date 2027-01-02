@@ -89,7 +89,7 @@ And avo's price and board alerts (#1238 step 17): `/api/settings/alerts`, armed 
 And the SEC 13F board's: `/api/sec_13f/v2/state` (whether its rows are the live ones), `/api/sec_13f/{ticker}/extras`
 (what an opened row shows beside its own numbers), and what its other tabs list: `/api/sec_13f/filers` ·
 `/api/sec_13f/v2/filers/{cik}` · `/api/sec_13f/reported_by` · `/api/sec_13f/reveals` · `/api/sec_13f/etfs` ·
-`/api/sec_13f/etfs/{etf}` · `/api/sec_13f/congress`. All read the store; the board's v1 chart routes are not in the table.
+`/api/sec_13f/etfs/{etf}` · `/api/sec_13f/congress` · `/api/sec_13f/insiders`. All read the store; the board's v1 chart routes are not in the table.
 And the LEAPS board's: `/api/leaps/v2` (`?session=` picks a stored session). It is a live read of the store, as v1's page is;
 the board has no job, so it has no press either (`/run/module_leaps` is 404 here).
 And the Credit Report board's: `/api/credit-report/v2` (`?week=yyyy-mm-dd` picks a read report) and
@@ -97,8 +97,12 @@ And the Credit Report board's: `/api/credit-report/v2` (`?week=yyyy-mm-dd` picks
 PDFs read (`/run/credit_report`) is 404 here.
 And the Backtest board's: `/api/backtest/v2` (what a rule may be and every rule tried; `?run=<key>` one rule's result). It
 reads the board's file and starts nothing.
+And the two lists of companies, v2's own: `/api/on-boards/v2` (the companies that at least two screener boards list in their last run, from the
+boards' own files, #3544) and `/api/volatility/v2` (implied volatility against its own year and against what the stock moved, #3545). Both
+are live reads that answer every column, pick and word (`app/live_list.py`); neither has a job or a press.
 And Implied Probability's: `/api/oipd/v2` (`?ticker=`, `?refresh=1` to fit it anew): the stored chain of one name, fitted when it is asked for as on
-v1's page. It starts no job and writes no file; `/run/module_oipd` is 404 here. Its "Fed & CPI" view is class Private, below.
+v1's page, with the expected move of each fitted expiry and the 30-day volatility figures beside it (`app/option_figures.py`, #3267). It starts no job and writes no
+file; `/run/module_oipd` is 404 here. Its "Fed & CPI" view is class Private, below.
 And the News board's: `/api/news/v2` (v1's page as data), `/api/news/v2/picker`, `/api/news/headlines` (`?since=`, the
 two-second poll; its window form `?from=&to=` too, stored rows only), `/api/news/ticker/{ticker}` and `/api/news/call/{ticker}`. Its one press is class Write:
 `/run/news_ticker`, which asks IBKR for one stock's headlines. `/run/news_reading` and `/run/news_sentiment` (a language
@@ -108,9 +112,9 @@ And Sector Rotation's: `/api/rotation/v2` (the newest stored snapshot, as v1's R
 (its slow parts: flows, holders, the early-turn record), `/api/rotation/v2/heatmap`,
 `/api/rotation/v2/holdings` (`?ticker=`) and `/api/rotation/v2/trail`. All read the stores and write nothing; the board's
 Fetch (`/run/rotation`) writes the snapshot, belongs to its nightly timer and is 404 here.
-And Financials': `/api/financials/v2` (`?ticker=`: the models of one company, computed from the stores) and
+And Financials': `/api/financials/v2` (`?ticker=`: the models of one company, and its stored statements by year and by quarter, computed from the stores) and
 `/api/financials/v2/names`. Its Fetch (`/run/quick`) writes v1's one report file and is 404 here.
-And SPX Gamma's: `/api/spxgamma/v2` (`?day=`, the newest without it: v1's page of a stored day as data; `?rebuild=1` builds it
+And SPX Gamma's: `/api/spxgamma/v2` (`?day=`, the newest without it: v1's page of a stored day as data, and net GEX by strike and expiry of its stored chain; `?rebuild=1` builds it
 again in memory), `/api/spxgamma/v2/days` (its calendar) and `/api/spxgamma/v2/stock` (`?ticker=`: the stored gamma levels of one
 option watch name; the names alone without it). Its history pull (`/run/spxgamma_history`) is 404 here.
 And Earnings Radar's: `/api/earnings/v2` (the page v1's last Fetch wrote, as data; `?refresh=1` reads it again),

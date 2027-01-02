@@ -26,7 +26,7 @@ async function open(page: Page, theme: 'light' | 'dark', query = '', rows = quer
   await page.context().route(/\/api\/v1\/proxy\/api\/sec_13f\/v2\/state$/, (r) => r.fulfill(json({ ok: true, stamp: sample.data.head.stamp, drawing: false })));
   await page.context().route(/\/api\/v1\/proxy\/api\/sec_13f\/CASK\/extras$/, (r) => r.fulfill(json(sample.extras)));
   for (const [path, body] of [
-    [/\/sec_13f\/v2\/filers\//, tabs.filer], [/\/sec_13f\/etfs\//, tabs.etf], [/\/sec_13f\/congress$/, tabs.congress],
+    [/\/sec_13f\/v2\/filers\//, tabs.filer], [/\/sec_13f\/etfs\//, tabs.etf], [/\/sec_13f\/congress$/, tabs.congress], [/\/sec_13f\/insiders/, tabs.insiders],
     [/\/sec_13f\/reported_by/, tabs.reported_by], [/\/sec_13f\/reveals$/, tabs.reveals],
   ] as Array<[RegExp, object]>) await page.context().route(path, (r) => r.fulfill(json(body)));
   await page.context().route(/\/api\/v1\/proxy\/api\/watchlists$/, (r) => r.fulfill(json({ ok: true, lists: [] })));
@@ -107,9 +107,10 @@ const TABS = [
   ['group', 'Net ($)', '&tab=investors&mode=group', 11],
   ['etfs', 'Holdings, 2026q3', '&tab=etfs', 0],
   ['congress', 'Trades by members of Congress', '&tab=congress', 0],
+  ['insiders', 'Trades by insiders', '&tab=insiders&insiderTrades=all', 0],
 ] as const;
 for (const theme of ['light', 'dark'] as const) {
-  test(`the Investors, ETFs and Congress tabs fit 1187 px, ${theme}: nothing cut, no sideways scroll, no CSP refusal`, async ({ page }) => {
+  test(`the Investors, ETFs, Congress and Insiders tabs fit 1187 px, ${theme}: nothing cut, no sideways scroll, no CSP refusal`, async ({ page }) => {
     mkdirSync(SHOTS, { recursive: true });
     for (const [name, card, query, charts] of TABS) {
       await open(page, theme, query, 0);

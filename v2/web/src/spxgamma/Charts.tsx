@@ -4,7 +4,7 @@ import { useRef } from 'react';
 
 import { Legend } from '../components';
 import { useWidth } from '../components/width';
-import { spread, type Mark, type MapChart, type WeekChart } from './data';
+import { byPrice, spread, type LevelLine, type Mark, type MapChart, type WeekChart } from './data';
 import { plainDays } from '../format/format';
 
 const TOKEN: Record<Mark, string> = { '': '--muted', pos: '--pos', neg: '--neg', amber: '--amber', spot: '--data-1', flip: '--data-2' };
@@ -45,6 +45,51 @@ function Rule({ x, from, to, label, row, left = false, tone }: { x: number; from
       <line x1={x} x2={x} y1={from} y2={to} stroke={ink(tone)} strokeWidth={2} strokeDasharray={left ? '4 3' : undefined} />
       <text x={x + (left ? -4 : 4)} y={row} textAnchor={left ? 'end' : 'start'} style={{ fill: ink(tone) }}>{label}</text>
     </>
+  );
+}
+
+/** The letters of 11 px text, a little over. */
+const LETTER = 6.2;
+/** The levels on one line in price order with spot on it (#3265), red below the flip and green above it as Earnings Radar draws
+ * them; names that would meet stand apart, each tied to its place on the line. */
+export function PriceLine({ c }: { c: LevelLine }) {
+  const box = useRef<HTMLDivElement>(null);
+  const width = useWidth(box, 1000);
+  const levels = byPrice(c.rows);
+  const missing = c.rows.filter((r) => r.at === null);
+  const spots = c.spot === null ? [] : [c.spot];
+  const all = [...levels.map((l) => l.at), ...spots];
+  const wide = LETTER * Math.max(0, ...levels.map((l) => Math.max(l.name.length, l.note.length))) + 12;
+  const [lo, hi] = [Math.min(...all), Math.max(...all)];
+  const [x0, x1] = [wide / 2, width - wide / 2];
+  const x = (v: number) => (hi === lo ? width / 2 : x0 + ((v - lo) / (hi - lo)) * (x1 - x0));
+  const names = spread(levels.map((l) => x(l.at)), wide, x0, x1);
+  const flip = c.flip === null ? null : x(c.flip);
+  return (
+    <div ref={box} data-rc="spxgamma-line">
+      {levels.length > 0 && (
+        <svg width={width} height={98} role="img" aria-label={`From the lowest price up: ${[...levels.map((l) => ({ v: l.at, t: `${l.name} ${l.value}` })), ...spots.map((v) => ({ v, t: `spot ${say(v)}` }))].sort((a, b) => a.v - b.v).map((l) => l.t).join(', ')}`}>
+          <rect x={0} width={width} y={28} height={6} rx={3} fill="var(--grid)" />
+          {flip !== null && <rect x={0} width={flip} y={28} height={6} rx={3} fill={ink('neg')} opacity={0.3} />}
+          {flip !== null && <rect x={flip} width={Math.max(0, width - flip)} y={28} height={6} rx={3} fill={ink('pos')} opacity={0.3} />}
+          {levels.map((l, i) => (
+            <g key={l.name} data-at={l.at}>
+              <path d={`M${x(l.at)} 24V38L${names[i]} 48`} fill="none" stroke="var(--muted)" strokeWidth={1.5} />
+              <text x={names[i]} y={60} textAnchor="middle">{l.name}</text>
+              <text className="rc-spx-at" x={names[i]} y={78} textAnchor="middle">{l.value}</text>
+              <text x={names[i]} y={93} textAnchor="middle">{l.note}</text>
+            </g>
+          ))}
+          {spots.map((v) => (
+            <g key="spot">
+              <circle cx={x(v)} cy={31} r={6} fill={ink('spot')} stroke="var(--card)" strokeWidth={2} />
+              <text x={Math.min(Math.max(x(v), 34), width - 34)} y={14} textAnchor="middle" style={{ fill: ink('spot') }}>{`spot ${say(v)}`}</text>
+            </g>
+          ))}
+        </svg>
+      )}
+      {missing.length > 0 && <p className="rc-spx-quiet">{missing.map((r) => `${r.label} ${r.value}`).join(' · ')}</p>}
+    </div>
   );
 }
 

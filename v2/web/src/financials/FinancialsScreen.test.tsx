@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { forgetTickerNames } from '../components/tickers';
 import { defaults } from '../screener/filters';
 import { SHARED_KEY } from '../screener/filterState';
-import { plain, type Answer, type Block, type Names } from './data';
+import { plain, statementChart, type Answer, type Block, type Names } from './data';
 import file from './financials.sample.json';
 import FinancialsScreen from './FinancialsScreen';
 
@@ -124,7 +124,7 @@ it("the DCF, the three statements and the credit lines hold the server's words, 
   open('&ticker=NORD');
   await settled('NORD');
   for (const section of ['dcf', 'three_statement', 'credit']) holds(sample.nord, section);
-  expect([...document.querySelectorAll('.rc-fin-panel > h2, .rc-fin-panel > header > h2')].map((h) => h.textContent)).toEqual(['Quick Remarks', ...sample.nord.sections.map((s) => s.title)]);
+  expect([...document.querySelectorAll('.rc-fin-panel > h2, .rc-fin-panel > header > h2')].map((h) => h.textContent)).toEqual(['Quick Remarks', 'Statements', ...sample.nord.sections.map((s) => s.title)]);
   expect(part('financials-dcf')?.textContent).toContain('default 5.0%');
   expect(part('financials-dcf')?.querySelectorAll('[data-strong]')).toHaveLength(3);
   expect(part('financials-three_statement')?.querySelector('[data-rc="badge"]')?.outerHTML).toMatch(/data-tone="pos".*>Balanced</);
@@ -368,4 +368,56 @@ it('keeps the company and the filters in a saved view', async () => {
   await waitFor(() => expect(calls.some((c) => c.url.endsWith('/save'))).toBe(true));
   const { view } = JSON.parse(String(calls.find((c) => c.url.endsWith('/save'))?.body)) as { view: { screen: Record<string, unknown> } };
   expect(view.screen).toEqual({ filters: defaults(), query: '', focal: 'NORD' });
+});
+
+it('the stored statements stand over the models as four charts and a bridge, by year and by quarter, with every figure in a table (#3543)', async () => {
+  open('&ticker=NORD');
+  await settled('NORD');
+  const card = () => part('financials-history') as HTMLElement;
+  const year = sample.nord.history!.annual!;
+  const quarter = sample.nord.history!.quarterly!;
+  expect(card().compareDocumentPosition(part('financials-dcf') as Element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(card().querySelector('.rc-fin-lead')?.textContent).toBe('FY2025: revenue $4.05B, up 11.0% on the year before; net income $523.00M.');
+  expect([...card().querySelectorAll('h3')].map((h) => h.textContent)).toEqual([
+    'Revenue and net income US dollars', 'Margins % of revenue', 'Cash made US dollars', 'Cash spent US dollars', 'From revenue to net income, FY2025',
+  ]);
+  const [bridge, table] = [...card().querySelectorAll('table')];
+  expect(lines(bridge).slice(1).map(([name, , ...rest]) => [name, ...rest])).toEqual(year.bridge!.rows.map((r) => [r.label, r.text, r.share]));
+  expect(lines(table)[1]).toEqual(['FY2025', '4,049', '523', '62.0%', '17.9%', '12.9%', '810', '607', '202', '324']);
+  expect(table.querySelectorAll('tbody tr')).toHaveLength(5);
+  press('Quarterly');
+  expect(card().querySelector('.rc-fin-lead')?.textContent).toBe(quarter.lead);
+  expect(card().textContent).toContain('Sep 2026: from the earnings release, ahead of the 10-Q.');
+  const rows = lines(card().querySelectorAll('table')[1]);
+  expect(rows[1].slice(0, 5)).toEqual(['Sep 2026', '1,340', '189', '—', '—']);
+  expect(rows.map((r) => r[0])).not.toContain('Jun 2025');
+});
+
+it('a company with one kind of statement has no switch, one without any has no card, and neither has an older answer', async () => {
+  open('&ticker=THNQ');
+  await settled('THNQ');
+  const card = part('financials-history') as HTMLElement;
+  expect([...card.querySelectorAll('.rc-segment')].map((b) => b.textContent)).toEqual(['Annual']);
+  expect(card.textContent).toContain('Not in the stored filings: gross margin');
+  cleanup();
+  open('&ticker=NOSC');
+  await settled('NOSC');
+  expect(part('financials-history')).toBeNull();
+  cleanup();
+  const { history: _, ...older } = raw.nord;
+  open('&ticker=NORD', [read('NORD', older)]);
+  await settled('NORD');
+  expect(part('financials-history')).toBeNull();
+  expect(part('financials-dcf')).not.toBeNull();
+});
+
+it('a statement chart draws dollars as bars from zero and margins as lines on an axis that holds zero; a gap stays a gap', () => {
+  const [annual, loss] = [sample.nord.history!.quarterly!, sample.loss.history!.annual!];
+  const [income, margins] = annual.charts.map((c) => statementChart(annual, c));
+  expect([income.mark, income.compactTicks, margins.mark]).toEqual(['bars', true, undefined]);
+  expect(income.categories?.slice(0, 2)).toEqual(["Mar '23", "Jun '23"]);
+  expect((income.series[0] as { c: unknown[] }).c[annual.labels.indexOf('—')]).toBeNull();
+  const low = statementChart(loss, loss.charts[1]).fixedRange!;
+  expect(low[1]).toBe(0);
+  expect(low[0]).toBeLessThan(-57.8);
 });

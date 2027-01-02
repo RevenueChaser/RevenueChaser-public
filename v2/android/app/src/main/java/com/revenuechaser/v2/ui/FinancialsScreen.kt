@@ -154,6 +154,7 @@ fun FinancialsScreen(
         item { CoQuiet("Source: ${d.source}") }
         if (d.warnings.isNotEmpty()) item { Column { d.warnings.forEach { RcBanner(it, c.amber, c.amberSoft) } } }
         item { Remarks(d.remarks) }
+        if (d.statements.isNotEmpty()) item { Statements(d) }
         items(d.sections) { Model(it, ui, onList, { sorting = true }) { ticker -> watchFor = ticker } }
         item { RelAbout(d.help, aboutOpen) { aboutOpen = !aboutOpen } }
         item { CoQuiet(d.disclaimer) }
@@ -234,6 +235,41 @@ private fun Remarks(r: FinRemarks) = CoPanel {
             }
         }
     }
+}
+
+/** The stored statements as charts, by year or by quarter: four charts, and the newest period from its revenue down to its net income. */
+@Composable
+private fun Statements(d: FinAnswer) = CoPanel {
+    val c = LocalRc.current
+    var view by rememberSaveable(d.ticker) { mutableStateOf(d.statements.first().first) }
+    val s = d.statements.firstOrNull { it.first == view }?.second ?: d.statements.first().second
+    RcTitle("Statements")
+    if (d.statements.size > 1) RcSegmented(d.statements.map { it.first to it.first }, view, Modifier) { view = it }
+    s.lead?.let { Text(it, color = c.bright, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+    s.charts.forEach { p ->
+        F13Chart(p, 150.dp)
+    }
+    s.bridgeTitle?.let { title ->
+        Column {
+            SheetTitle(title)
+            s.bridge.forEach { r ->
+                Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    val weight = if (r.whole) FontWeight.SemiBold else FontWeight.Normal
+                    Row(Modifier.fillMaxWidth()) {
+                        Text(r.label, color = if (r.whole) c.bright else c.muted, fontSize = 12.5.sp, fontWeight = weight, modifier = Modifier.weight(1f))
+                        Text("${r.text} · ${r.share}", color = if (r.whole) c.bright else c.muted, fontSize = 12.5.sp, fontWeight = weight, style = Tabular)
+                    }
+                    val (left, right) = minOf(r.from, r.to) to maxOf(r.from, r.to)
+                    Row(Modifier.fillMaxWidth().height(8.dp)) {
+                        Spacer(Modifier.weight(maxOf(left, 0.0001f)))
+                        Box(Modifier.weight(maxOf(right - left, 0.004f)).height(8.dp).clip(RoundedCornerShape(2.dp)).background(if (r.whole) c.data1 else (if (r.to < r.from) c.neg else c.pos).copy(alpha = 0.55f)))
+                        Spacer(Modifier.weight(maxOf(1f - right, 0.0001f)))
+                    }
+                }
+            }
+        }
+    }
+    s.notes.forEach { CoQuiet(it) }
 }
 
 @Composable

@@ -74,8 +74,9 @@ def _rows(answer: dict) -> list[dict]:
 def test_every_cell_of_v1s_table_is_the_answers_cell_tooltips_included(page):
     v1, seen, wrong = _cells_of_v1(page), set(), []
     for row in _rows(v2_split.read_page(page)):
-        assert len(row["cells"]) == 25
-        for column, cell in row["cells"].items():
+        cells = {column: cell for column, cell in row["cells"].items() if column != "reactions"}        # v2's own, not on v1's page
+        assert len(cells) == 25
+        for column, cell in cells.items():
             markup = v1[row["ticker"], column]
             seen.add((row["ticker"], column))
             v2_says = _tight(_words(cell)), _tips(cell)
@@ -84,6 +85,26 @@ def test_every_cell_of_v1s_table_is_the_answers_cell_tooltips_included(page):
                 wrong.append((row["ticker"], column, v2_says, v1_says))
     assert wrong == []
     assert seen == set(v1) and len(v1) == 6 * 25
+
+
+def test_scan_shows_the_expected_move_and_the_last_four_reactions_and_full_keeps_what_it_gave_up(page):
+    answer = v2_split.read_page(page)
+    views = {v["key"]: v["columns"] for v in answer["views"]}
+    assert views["scan"][-3:] == ["expMove", "reactions", "gex"]
+    assert not {"liquidity", "rotation"} & set(views["scan"]) and {"liquidity", "rotation", "expMove"} <= set(views["full"])
+    column = next(c for c in answer["columns"] if c["id"] == "reactions")
+    assert (column["label"], column["sort"]) == ("Last 4 reactions", "reaction")
+    rows_ = {r["ticker"]: r for r in _rows(answer)}
+    cell, quarters = rows_["ZQAA"]["cells"]["reactions"], rows_["ZQAA"]["card"]["quarters"]
+    assert [q["actual"] for q in quarters[-4:]] == [-2.35, 11.05, 6.0, -12.5], "the drawer's own moves, the oldest left"
+    assert [(b["t"], b["tone"], b["h"]) for b in cell["bars"]] == [("-2%", "neg", 4.0), ("+11%", "pos", 18.0), ("+6%", "pos", 10.0), ("-13%", "neg", 20.0)]
+    assert cell["bars"][-1]["tip"] == "Report of 2026-11-12: -12.5%, options implied ±8.3%"
+    assert rows_["ZQAA"]["sort"]["reaction"] == 7.975, "the average size of the four, without the sign"
+    flat = rows_["ZQDD"]["cells"]["reactions"]["bars"][1]
+    assert (flat["t"], flat["tone"]) == ("0%", "muted")
+    assert [b["t"] for b in rows_["ZQFF"]["cells"]["reactions"]["bars"]] == ["+4%"], "one report is one bar, none is made up"
+    assert "(two-day), options implied not stored" in rows_["ZQBB"]["cells"]["reactions"]["bars"][0]["tip"]
+    assert rows_["ZQCC"]["cells"]["reactions"]["t"] == "—" and rows_["ZQCC"]["sort"]["reaction"] is None
 
 
 def test_the_sections_the_gates_and_the_folds_say_what_v1s_say(page):

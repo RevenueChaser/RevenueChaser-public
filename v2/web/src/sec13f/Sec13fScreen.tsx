@@ -1,6 +1,6 @@
 /** The SEC 13F board in v2 (claude-coordinator `repos/revenuechaser/board_sec_13f/plans/2026-12-23_2240_claude-a_v2-sec-
  * 13f-board-plan.md`). v1 (`module_sec_13f/report.py`) is the input: what every 13F filer holds of each company, quarter
- * by quarter, and a row's detail; beside that Tickers tab, one filer or type of filer, one ETF, and Congress.
+ * by quarter, and a row's detail; beside that Tickers tab, one filer or type of filer, one ETF, Congress, and the insiders.
  *
  * The board holds about 25,000 rows. The envelope has the first of them in v1's own order; the next page of that order
  * reads the next part. A sort, a filter, a search or the rows with no shares need every row, so they read all parts
@@ -29,6 +29,7 @@ import {
 } from './data';
 import { Breaks, BREAKS_NOTE, NotReady, TickerRail } from './Detail';
 import { Congress } from './Congress';
+import { Insiders } from './Insiders';
 import { Etfs } from './Etfs';
 import { Investors } from './Investors';
 import { useBoard, useDetail, useLive, useLookup, useRows } from './load';
@@ -70,6 +71,11 @@ export default function Sec13fScreen() {
   const [congressSeen, setCongressSeen] = useState(tab === 'Congress');
   if (tab === 'Congress' && !congressSeen) setCongressSeen(true);
   const congress = useLookup(congressSeen ? 'congress' : null);
+  // The open-market trades first; once all are asked for, that answer holds both.
+  const [insidersSeen, setInsidersSeen] = useState<'none' | 'sided' | 'all'>('none');
+  const asks = tab === 'Insiders' ? place.insiderTrades : 'none';
+  if (asks !== 'none' && insidersSeen !== 'all' && insidersSeen !== asks) setInsidersSeen(asks);
+  const insiders = useLookup(insidersSeen === 'none' ? null : insidersSeen === 'all' ? 'insiders?trades=all' : 'insiders');
   const searchBox = useRef<HTMLInputElement>(null);
 
   /** The names whose tree the Sector filter shows: every one, or none yet. */
@@ -427,6 +433,7 @@ export default function Sec13fScreen() {
         {tab === 'Investors' && <Investors env={env} part={part} again={again} noBoard={noBoard} watch={tiles} place={place} go={go} />}
         {tab === 'ETFs' && <Etfs defaults={head?.defaults} watch={tiles} place={place} go={go} />}
         {tab === 'Congress' && <Congress answer={congress} now={now} watch={tiles} place={place} go={go} />}
+        {tab === 'Insiders' && <Insiders answer={insiders} now={now} watch={tiles} place={place} go={go} />}
         {breaksOf !== null && (
           <Dialog
             title={`${breaksOf}: where the filer flow breaks`}

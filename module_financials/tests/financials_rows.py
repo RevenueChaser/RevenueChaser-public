@@ -43,6 +43,41 @@ STATEMENTS = {
                    total_debt=120, interest_expense=7),
     "THNQ": [_year(2024, revenue=36, net_income=2), _year(2025, revenue=41, net_income=3)],
 }
+
+
+def _share(rec: dict, **parts) -> dict:
+    """``rec`` with more lines, each a part of its revenue."""
+    return {**rec, **{f: round(rec["revenue"] * part) for f, part in parts.items()}}
+
+
+def _stored(ticker: str) -> tuple[list[dict], list[dict]]:
+    """The layer's longer history: the years of ``STATEMENTS`` and the quarters of the last ones, in the layer's shape. NORD has
+    no quarter of June 2025 and a newest one from its earnings release; BNKX tags its top line as a bank; LOSS files no gross
+    profit and bought nothing back; THNQ has two years and no quarter."""
+    years = [{**r, "fiscal_year": str(r["fiscal_year"]), "period_ends": {"revenue": r["period_end"]}} for r in STATEMENTS.get(ticker, [])]
+    if ticker == "THNQ":
+        return years, []
+    if ticker == "BNKX":
+        years = [{**{k: v for k, v in r.items() if k != "revenue"}, "revenue_net_of_interest_expense": r["revenue"]} for r in years]
+    elif ticker == "NORD":
+        years = [_share(r, gross_profit=0.58 + 0.01 * i, operating_cash_flow=0.2, share_repurchases=0.02 * i) for i, r in enumerate(years)]
+    elif ticker == "LOSS":
+        years = [_share(r, operating_cash_flow=-0.4) for r in years]
+    quarters = []
+    for i, day in enumerate(f"{y}-{md}" for y in range(2023, 2027) for md in ("03-31", "06-30", "09-30", "12-31")):
+        if years and day <= "2026-09-30":
+            year = years[min(int(day[:4]) - 2021, 4)]
+            quarters.append({"period": day, **{f: round(v * (0.22 + 0.006 * i)) for f, v in year.items() if isinstance(v, float | int) and f != "fiscal_year"}})
+    if ticker == "NORD":                # a strong last quarter of each year, and costs that grow slower than sales
+        for i, q in enumerate(quarters):
+            season = (0.96, 0.99, 1.01, 1.08)[i % 4]
+            quarters[i] = {**q, "revenue": round(q["revenue"] * season), "ebit": round(q["ebit"] * (season - 0.1 + 0.02 * i)),
+                           "net_income": round(q["net_income"] * (season - 0.12 + 0.02 * i)), "gross_profit": round(q["gross_profit"] * (season + 0.004 * i))}
+        quarters = [q for q in quarters if q["period"] != "2025-06-30"]
+        quarters[-1] = {"period": "2026-09-30", "revenue": 1_340 * M, "net_income": 189 * M, "preliminary": ["net_income", "revenue"]}
+    return years, quarters
+
+
 SECTORS = {"NORD": "Technology", "BNKX": "Financial Services", "LOSS": "Healthcare", "THNQ": "Industrials"}
 COMPANIES = {"NORD": "Nordlicht Systems Inc", "BNKX": "Banxham Trust Corp", "LOSS": "Lossing Biologics Inc", "THNQ": "Thinquist Works Ltd"}
 MARKET = {
@@ -121,9 +156,10 @@ def _statements(ticker):
 
 def install(monkeypatch) -> None:
     """Every store read of ``run.run`` answered from the rows above."""
-    from revenuechaser.core import ticker_store, universe
+    from revenuechaser.core import fundamentals_layer, ticker_store, universe
     monkeypatch.setattr(universe, "spine_gics", lambda ts, *a, **k: {t: GicsPath(SECTORS[t], "") for t in ts if t in SECTORS})
     monkeypatch.setattr(run, "_sec_statements", _statements)
+    monkeypatch.setattr(fundamentals_layer, "records", lambda t: (*_stored(t), {}))
     monkeypatch.setattr(run, "_company_name", lambda t, meta: COMPANIES.get(t, t))
     monkeypatch.setattr(run, "_stored_risk_free", lambda: {"value": 0.0412, "as_of": "2026-09-25"})
     monkeypatch.setattr(run, "_stored_country_risk", lambda t: COUNTRY if t == "NORD" else {"country": None, "value": 0.0, "as_of": None, "reason": "no country"})

@@ -10,6 +10,7 @@ import com.revenuechaser.v2.ui.F13Etf
 import com.revenuechaser.v2.ui.F13Filer
 import com.revenuechaser.v2.ui.F13Got
 import com.revenuechaser.v2.ui.F13Group
+import com.revenuechaser.v2.ui.F13Insiders
 import com.revenuechaser.v2.ui.F13Kept
 import com.revenuechaser.v2.ui.F13Place
 import com.revenuechaser.v2.ui.F13Reported
@@ -61,7 +62,7 @@ private class Memory(vararg start: Pair<String, String>) : F13Kept {
     override fun set(key: String, value: String) { held[key] = value }
 }
 
-/** The Investors, ETFs and Congress tabs on the phone: what `tabs.test.ts` holds the web to. */
+/** The Investors, ETFs, Congress and Insiders tabs on the phone: what `tabs.test.ts` holds the web to. */
 class Sec13fTabsTest {
     private val now = LocalDate.parse("2026-12-23")
     private val filer = F13Filer(f13Sample("filer"))
@@ -73,7 +74,7 @@ class Sec13fTabsTest {
     // ── where the reader is ──
 
     @Test fun aPlaceGoesIntoASavedViewWithThePicksOnTheScreenAndComesBack() {
-        val place = F13Place("Investors", true, "901", "all", "esg", "VTI", "2026q2", "hale")
+        val place = F13Place("Investors", true, "901", "all", "esg", "VTI", "2026q2", "hale", "brio", true)
         assertEquals(place, f13Place(JsonObject(place.toView(F13Defaults()))))
         val home = F13Place().toView(F13Defaults("7", "DUNE", "esg"))
         assertEquals(listOf("tickers", "filer", "7", "20", "esg", "DUNE", ""), listOf("tab", "mode", "filer", "window", "type", "etf", "congressQuery").map { home.getValue(it).content })
@@ -194,16 +195,57 @@ class Sec13fTabsTest {
         assertEquals("Imani Ortega · House · TX-05 · spouse", rows[1].foot)
     }
 
+    @Test fun thePriceSinceTheTradeStandsOverSpysAndOnlyABoughtShareHasATone() {
+        val since = congress.rows.map { r -> r.figures.single { it.label == "Price since" }.let { Triple(it.text, it.tone, it.under) } }
+        assertEquals(Triple("+12.4%", "pos", "SPY +2.6%"), since[0])
+        assertEquals(Triple("-22.8%", "neg", "SPY +3.4%"), since[8])
+        assertEquals("an option", Triple("-6.3%", "zero", "SPY +2.7%"), since[1])
+        assertEquals("a sale: the price rose, no gain to who sold", Triple("+15.7%", "zero", "SPY +3.1%"), since[5])
+        assertEquals("zero", since[4].second)
+        assertEquals("it left the exchange", "SPY +3.2% · to Dec 4", since[6].third)
+        assertEquals("not listed", Triple("—", "zero", null), since[7])
+        assertEquals("HALO.B", f13Ranked(congress.rows, Sort("since", false)).first().title)
+        assertNull(f13Ranked(congress.rows, Sort("since", false)).last().value("since"))
+        assertTrue(F13Congress(JsonObject(f13Sample("congress") + ("priced_to" to JsonNull)), now).caption(60, "").endsWith("The prices could not be read, so Price since is empty."))
+    }
+
     @Test fun searchesTickerCompanyAndMemberAndCountsWhatIsShownAndWhatIsNot() {
         assertEquals(20, congress.matching(" hale ").size)
         assertEquals(5, congress.matching("brio holdings").size)
         assertEquals(
-            "60 trades reported in the last 365 days, newest report first (Dec 18). Not listed: 1 whose asset we could not match to a US ticker (such as municipal and Treasury bonds). 1 repeated on a later report, shown once.",
+            "60 trades reported in the last 365 days, newest report first (Dec 18). Not listed: 1 whose asset we could not match to a US ticker (such as municipal and Treasury bonds). 1 repeated on a later report, shown once. " +
+                "Price since: the share's move from the close of the trade day to Dec 22, without dividends, and SPY's over the same days.",
             congress.caption(60, ""),
         )
         assertTrue(congress.caption(20, "hale").startsWith("20 of 60 trades reported"))
         assertEquals("No trade matches.", congress.caption(0, "zz"))
         assertEquals("No trade to list.", F13Congress(JsonObject(f13Sample("congress") + ("rows" to JsonArray(emptyList()))), now).caption(0, ""))
+    }
+
+    // ── Insiders ──
+
+    @Test fun aTradeSaysWhatItWasAndOnlyTheOpenMarketHasATone() {
+        val insiders = F13Insiders(f13Sample("insiders"), now)
+        fun of(who: String, trade: String) = insiders.rows.first { (it.value("insider") as String).startsWith(who) && it.said("Trade").first == trade }
+        val buy = of("Ortega Imani", "Buy")
+        assertEquals(listOf("Buy" to "pos", "$206K" to "zero", "5,000 at $41.17" to "zero", "Dec 21" to "zero"), buy.figures.map { it.text to it.tone })
+        assertEquals("Ortega Imani · Director" to "filed Dec 22", buy.foot to buy.link!!.first)
+        assertEquals("neg" to " · 10b5-1 plan", of("Hale Rowan", "Sale").let { it.said("Trade").second to it.after })
+        assertEquals("zero", of("Verne Sol", "Shares kept for tax").said("Trade").second)
+        assertEquals("a grant has no price", "3,400" to "—", of("Marsh Dana", "Grant").let { it.said("Shares").first to it.said("Value").first })
+        assertEquals("Harbor Lane Capital LP and 2 more", of("Harbor Lane", "Buy").value("insider"))
+    }
+
+    @Test fun theOpenMarketComesFirstAndTheCaptionCountsWhatIsShown() {
+        val insiders = F13Insiders(f13Sample("insiders"), now)
+        val sided = insiders.matching("", false)
+        assertEquals(62 to 58, insiders.rows.size to sided.size)
+        assertEquals(listOf("Buy", "Shares kept for tax"), insiders.matching(" brio foods ", true, mapOf("BRIO" to "Brio Foods Holding")).map { it.said("Trade").first })
+        assertEquals("Filed in the last 30 days, newest first (Dec 22): 14 buys and 44 sales on the open market.", insiders.caption(sided, ""))
+        assertTrue(insiders.caption(insiders.rows, "").endsWith("on the open market, 4 other trades."))
+        assertEquals("No trade matches.", insiders.caption(emptyList(), "zz"))
+        assertEquals("No trade filed in the last 30 days.", insiders.caption(emptyList(), ""))
+        assertEquals("ALDR", f13Ranked(sided, Sort("value", true)).first().title)
     }
 
     // ── the cards and the pickers ──

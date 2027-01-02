@@ -109,6 +109,8 @@ route's own `/refresh` address.
 | Lifecycle (v2 only, #65) | `/run/module_lifecycle` (one scan of the stored prices, statements and universe; no provider; the list is frozen once a session; `RC-Fetch-Lifecycle` runs it after the prices build) | — | the same job; v1's tab address serves a signpost to v2 |
 | Chart Setups (v2 only, #68) | `/run/module_chart_setups` (one scan of the stored daily bars and universe; no provider; the lists are recorded once a session; `RC-Fetch-ChartSetups` runs it after the prices build) | — | the same job; v1's tab address serves a signpost to v2 |
 | LEAPS | *(the scan is switched off, #730: `/run/module_leaps` answers `409` and the job is not registered; the tab reads the stored sessions on each load, and a "no data yet" page before the first)* | — | model-only; v2 reads the same payload live at `/api/leaps/v2` |
+| On several boards (v2 only, #3544) | *(none: a live read of the last run of Fundamentals, Asymmetric Growth, Lifecycle, Swing Potential and Chart Setups, `/api/on-boards/v2`)* | — | the same read |
+| Volatility (v2 only, #3545) | *(none: a live read of `iv_daily` (`read.iv_year`) and the daily bars, `/api/volatility/v2`; a figure more than five sessions old is left out and counted)* | — | the same read |
 | Watch lists | *(none, #786: a watch list is typed, not downloaded; the board has no Fetch and no job)* | — | store — avo's lists from `boards/watchlists.duckdb`, the numbers beside them from the rcdata layer (`prices.bars`, `prices.latest`, `identity.security`, `market.series`) |
 | Forwards Testing | *(none)* | — | always live from files |
 
@@ -145,7 +147,13 @@ spine row, its returns and closes from the prices store, and its entry on nine b
 parts the board's last run wrote, or read live as that board's own v2 route does (Earnings Radar's written page, LEAPS: only the figures its card sums), and
 the newest month of the analyst rating counts (`recommendation_trend`, #1856; no trend), and the insiders' own trades of the
 last 12 months (`insider_transactions`, Form 4, #3259; one row per insider, day and kind of trade; the whole
-company's, by the issuer's CIK, whichever share class the store named). It
+company's, by the issuer's CIK, whichever share class the store named), and the short interest (#3262: FINRA's newest
+settlement, IBKR's borrow fee and shares available, the SEC's newest fails to deliver), each figure with its own day and
+left out once it is older than its need in `rcdata/needs/catalog.py` allows, and the option figures (#3255,
+`app/option_figures.py`: 30-day volatility, its rank where about a year of it is stored, the realized volatility beside it, the
+move to the next expiry, put/call volume and the stored walls and flip), each with its session, and two parts of
+`app/company_charts.py`: the analysts' price targets of the last 12 months beside the closes (`analyst_action`, #3542) and the
+return of every calendar month of the stored daily bars (#3547). It
 is a pure read: no job, no provider call, no file. A card's `state` is `data`, `absent` (the board has data, not of this
 company), `no_file` (the board has written nothing yet) or `unread` (it could not be read now; `words` says why). The last
 eight answers are kept while no store or board file changes; `?refresh=1` reads again.

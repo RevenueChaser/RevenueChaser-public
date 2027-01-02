@@ -162,6 +162,7 @@ ROUTES: tuple[Route, ...] = (
         "/api/sec_13f/etfs",
         "/api/sec_13f/etfs/{etf}",
         "/api/sec_13f/congress",
+        "/api/sec_13f/insiders",
         # LEAPS (same plan, step 8): one session of the board, read live as v1's page is. The board has no job to start.
         "/api/leaps/v2",
         # Credit Report (same step): one weekly report as v1's page draws it, and the two debt sections. Both are live reads;
@@ -170,6 +171,9 @@ ROUTES: tuple[Route, ...] = (
         "/api/credit-report/v2/debts",
         # Backtest (#2325): what a rule may be and every rule tried, or with ``?run=`` one result. RUN is a press, below.
         "/api/backtest/v2",
+        # Two lists of companies (#3544, #3545): who stands on several screener boards, and option volatility against its year.
+        "/api/on-boards/v2",
+        "/api/volatility/v2",
         # Implied Probability (step 9): the stored chain of one ticker, fitted when it is asked for as on v1's page. Its
         # Fetch and Refresh do the same and write v1's one file, so the job has no row.
         "/api/oipd/v2",
