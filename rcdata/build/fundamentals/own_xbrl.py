@@ -12,7 +12,7 @@ A 40-F keeps its statements in an exhibit, under any name (#2975). Read is the o
 inline XBRL of a filing (``<name>_htm.xml``: 147 of 149 stored 40-F listings name it, none twice), which
 ``read_instances`` fetches beside the main document only for a report the SEC's answer lacks. The same file is
 read for a 20-F whose main document holds no figure (Harmony Gold and Sasol file theirs in parts), and for the newest
-amendment with figures where the 20-F has none at all (Aura Minerals; #3436).
+amendment with figures where the 20-F (Aura Minerals; #3436) or the 40-F (CZZL; #3473) has none at all.
 
 A 10-Q or 10-K usually reaches companyfacts within a day. One that does not is looked for in its co-filers' answers
 first (#2743); where none has it, the same extracted file is read (#3364: 59 reports of 53 companies on 30 December
@@ -60,6 +60,8 @@ SIDECAR = "own_xbrl.json"
 FORM, EXHIBIT_FORM = "20-F", "40-F"
 INSTANCE = "_htm.xml"          # the end of the name of the SEC's extracted XBRL file
 NO_FIGURE = "no tagged figure"
+#: The balance sheet's total: the SEC's answer holds a yearly report only where it has one of these of it (#3473).
+SHEET = ("Assets", "LiabilitiesAndStockholdersEquity", "EquityAndLiabilities")
 PERIODS = ("Q1", "Q2", "Q3", "FY")      # ``dei:DocumentFiscalPeriodFocus`` of a 10-Q or 10-K, the SEC's own ``fp``
 #: Companies whose new report waits, and why (measured on every company with a missing report, 26 to 31 Dec 2026).
 #: Akanda would lose right older values.
@@ -330,20 +332,23 @@ def reports(cik: str) -> dict[str, Path]:
 def _wanted(cik: str) -> dict[str, str]:
     """``{accession: form}`` of the reports whose XBRL file the SEC extracted is to be read: each stored 40-F, and for a
     20-F the last typing found no figure in, that report or its newest amendment, the next where the last typing found
-    none in the extracted file either (#3436); and each 10-Q and 10-K looked for in the co-filers' answers in vain
-    (#3364)."""
+    none in the extracted file either (#3436), the same for a 40-F without XBRL (#3473); and each 10-Q and 10-K looked for
+    in the co-filers' answers in vain (#3364)."""
     stored = {accn: form for accn, (_, form) in _documents(cik).items()}
     out = {accn: form for accn, form in stored.items() if form == EXHIBIT_FORM}
     skipped = read_sidecar(common.parquet_dir("sec/companyfacts") / f"cik={cik}").get("skipped", {})
-    empty = {accn for accn, form in stored.items() if form == FORM and skipped.get(accn) == NO_FIGURE}
+    extracted = _instances(cik)
+    empty = {accn for accn, form in stored.items()
+             if skipped.get(accn) == NO_FIGURE or form == EXHIBIT_FORM and accn not in extracted}
     nowhere = co_filer.not_found(common.raw_dir("sec/companyfacts") / cik)
     lists = filings._subs_raws(cik) if empty or nowhere else []
     listed = filings.parse(cik, base.read_raw_json(lists[-1])) if lists else []
     out.update((f["accession"], f["form"]) for f in listed
                if f["accession"] in nowhere and f["form"] in co_filer.FORMS and f["xbrl"])
-    bare = {accn for accn in _instances(cik) if skipped.get(accn) == NO_FIGURE}
+    bare = {accn for accn in extracted if skipped.get(accn) == NO_FIGURE}
     for report in (f for f in listed if f["accession"] in empty):
-        amended = sorted((f for f in listed if f["form"] == f"{FORM}/A" and f["report_date"] == report["report_date"]),
+        amended = sorted((f for f in listed if f["form"] == f"{report['form']}/A"
+                          and f["report_date"] == report["report_date"]),
                          key=lambda f: (str(f["filing_date"]), f["accession"]), reverse=True)
         one = next((f for f in [report, *amended] if f["xbrl"] and f["accession"] not in bare), None)
         if one:
@@ -465,6 +470,8 @@ def merge(body: dict, cik: str, held: set[str]) -> dict:
                 if (taxonomy, concept, unit, start, end) in signs:
                     continue
                 units = body["facts"].setdefault(taxonomy, {}).setdefault(concept, {}).setdefault("units", {})
+                if any((f.get("accn"), f.get("start"), f.get("end")) == (accn, start, end) for f in units.get(unit) or []):
+                    continue               # a note of this report the SEC's answer does hold
                 units.setdefault(unit, []).append({
                     **({"start": start} if start else {}), "end": end, "val": value, "accn": accn,
                     "fp": period, "form": form[accn], "filed": day})
