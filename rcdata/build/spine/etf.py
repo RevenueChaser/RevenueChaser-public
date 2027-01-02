@@ -484,11 +484,6 @@ SHARES_X_CLOSE, NCEN_SERIES = "shares_x_close", "ncen_series"
 #: shortcut: a wrong count that stands three sessions is the level, and its correction then waits two sessions more. Only
 #: a second source of the count can tell the two apart; read one here when there is one.
 COUNT_JUMP, COUNT_SESSIONS, COUNT_HOLD_USD = 1.5, 5, 50e6
-#: A newest close this many times (either way) every other one of the window, under a share count that has not moved, is a split
-#: whose count comes a day later: the size is taken at the close before, for that one session (#3137). A close that comes back
-#: from a wrong day or two is taken as it is. A real move of that size comes a day late. shortcut: a 3-for-2 split moves the price less and is
-#: not seen.
-SPLIT_STEP = 1.9
 
 
 def shares_x_close(tickers: list[str], as_of: date | None = None) -> dict[str, tuple[float, date]]:
@@ -503,7 +498,7 @@ def shares_x_close(tickers: list[str], as_of: date | None = None) -> dict[str, t
     A count that jumps is not taken before its third session (#3005): until then the level's count stands in, times the
     day's own close (:data:`COUNT_JUMP`), unless the fund is under :data:`COUNT_HOLD_USD` by both. Compustat gave twice
     the shares of nine funds on 22 and 23 Dec 2026 and took them back on 24 Dec; five entered ``my_universe`` on the
-    doubled size. A split whose price comes a day before its count does not move the size either (:data:`SPLIT_STEP`).
+    doubled size.
     """
     wanted = sorted({str(t).strip().upper() for t in tickers if str(t or "").strip()})
     files = secd_files(as_of)
@@ -522,19 +517,9 @@ def shares_x_close(tickers: list[str], as_of: date | None = None) -> dict[str, t
                                                              - INTERVAL {TIC_RECENT_DAYS} DAY),
             claim AS (SELECT gid, ticker FROM recent
                       QUALIFY row_number() OVER (PARTITION BY gid ORDER BY datadate DESC) = 1),
-            held AS (SELECT c.ticker, r.gid, r.prccd, r.cshoc, r.datadate FROM recent r
-                     JOIN claim c USING (gid) WHERE r.cshoc > 0 AND c.ticker IN ({', '.join('?' * len(wanted))})
-                     QUALIFY row_number() OVER (PARTITION BY r.gid ORDER BY r.datadate DESC) <= {COUNT_SESSIONS}),
-            stepped AS (SELECT *, lag(prccd) OVER (PARTITION BY gid ORDER BY datadate) AS close_before,
-                               max(datadate) OVER (PARTITION BY gid) AS newest_day,
-                               arg_max(prccd, datadate) OVER (PARTITION BY gid) AS newest_close,
-                               max(cshoc) OVER (PARTITION BY gid) < {COUNT_JUMP} * min(cshoc) OVER (PARTITION BY gid) AS steady
-                        FROM held),
-            known AS (SELECT *, bool_or(datadate < newest_day AND greatest(prccd / newest_close, newest_close / prccd) < {SPLIT_STEP})
-                                OVER (PARTITION BY gid) AS seen_before FROM stepped),
-            counts AS (SELECT ticker, gid, cshoc, datadate, prccd, prccd * cshoc AS aum FROM (
-                       SELECT * REPLACE (CASE WHEN datadate = newest_day AND steady AND close_before IS NOT NULL AND NOT seen_before
-                                              THEN close_before ELSE prccd END AS prccd) FROM known)),
+            counts AS (SELECT c.ticker, r.gid, r.prccd, r.cshoc, r.prccd * r.cshoc AS aum, r.datadate FROM recent r
+                       JOIN claim c USING (gid) WHERE r.cshoc > 0 AND c.ticker IN ({', '.join('?' * len(wanted))})
+                       QUALIFY row_number() OVER (PARTITION BY r.gid ORDER BY r.datadate DESC) <= {COUNT_SESSIONS}),
             odd AS (SELECT * FROM counts QUALIFY count(*) OVER (PARTITION BY gid) % 2 = 1
                     OR row_number() OVER (PARTITION BY gid ORDER BY datadate DESC) > 1),
             level AS (SELECT gid, quantile_disc(cshoc, 0.5) AS cshoc, quantile_disc(aum, 0.5) AS aum
