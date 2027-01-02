@@ -41,6 +41,9 @@ private const val ICON_VIX = "M3 12h3l3-7 4 14 3-7h5"
 private const val ICON_LIFECYCLE = "M3 4l6 13h6l6-8M17 9h4v4"
 /** Not a v1 mark either: a clock that runs backwards, as on the web. */
 private const val ICON_BACKTEST = "M4 12a8 8 0 1 0 3-6.2M4 4v5h5M12 8v4l3 2"
+/** The two lists of companies (#3544, #3545), the web's: three sheets on a pile, and a dial. */
+private const val ICON_ON_BOARDS = "M12 3l9 5-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5"
+private const val ICON_VOLATILITY = "M4 18a9 9 0 1 1 16 0M12 15l4-6M7 18h10"
 private const val ICON_LEAPS = "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"
 private const val ICON_RELATEDNESS =
     "M4 6a2 2 0 1 0 4 0a2 2 0 1 0-4 0M16 6a2 2 0 1 0 4 0a2 2 0 1 0-4 0M10 18a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 8l4 8M17 8l-4 8M8 6h8"
@@ -110,6 +113,8 @@ val DESTS: List<Dest> = listOf(
             BoardRef(REL_BOARD, "Relatedness", ICON_RELATEDNESS, native = true),
             BoardRef(F13_BOARD, "SEC 13F", ICON_SEC_13F, native = true),
             BoardRef(LEAPS_BOARD, "LEAPS", ICON_LEAPS, native = true),
+            BoardRef(ON_BOARDS_BOARD, "On several boards", ICON_ON_BOARDS, native = true),
+            BoardRef(VOLATILITY_BOARD, "Volatility", ICON_VOLATILITY, native = true),
             BoardRef(NEWS_BOARD, "News", ICON_NEWS, native = true),
             BoardRef(EARN_BOARD, "Earnings Radar", ICON_EARNINGS, native = true),
             BoardRef(OIPD_BOARD, "Implied Probability", ICON_OIPD, native = true),
@@ -133,7 +138,7 @@ data class BarGroup(val label: String, val icon: String, val boards: List<BoardR
 private val BAR_ORDER = listOf(
     Triple("Home", ICON_WELCOME, listOf("module_welcome", "module_watchlists", PF_BOARD, "live", ALERTS_SCREEN)),
     Triple("Market", ICON_NEWS, listOf(NEWS_BOARD, SPX_BOARD, VIX_BOARD, ROTATION_BOARD, CREDIT_BOARD)),
-    Triple("Screeners", ICON_SCREENERS, listOf("module_fundamentals", "module_swing_potential", "module_asymmetric_growth", "module_lifecycle", LEAPS_BOARD)),
+    Triple("Screeners", ICON_SCREENERS, listOf(ON_BOARDS_BOARD, "module_fundamentals", "module_swing_potential", "module_asymmetric_growth", "module_lifecycle", LEAPS_BOARD, VOLATILITY_BOARD)),
     Triple("Company", ICON_FINANCIALS, listOf(FIN_BOARD, EARN_BOARD, OIPD_BOARD, F13_BOARD)),
     Triple("Links", ICON_RELATEDNESS, listOf("module_value_chain", REL_BOARD, CO_BOARD)),
     Triple("System", ICON_SETTINGS, listOf(BACKTEST_BOARD, "module_settings")),

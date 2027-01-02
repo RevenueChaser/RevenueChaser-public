@@ -97,6 +97,9 @@ And the Credit Report board's: `/api/credit-report/v2` (`?week=yyyy-mm-dd` picks
 PDFs read (`/run/credit_report`) is 404 here.
 And the Backtest board's: `/api/backtest/v2` (what a rule may be and every rule tried; `?run=<key>` one rule's result). It
 reads the board's file and starts nothing.
+And the two lists of companies, v2's own: `/api/on-boards/v2` (the companies that at least two screener boards list in their last run, from the
+boards' own files, #3544) and `/api/volatility/v2` (implied volatility against its own year and against what the stock moved, #3545). Both
+are live reads that answer every column, pick and word (`app/live_list.py`); neither has a job or a press.
 And Implied Probability's: `/api/oipd/v2` (`?ticker=`, `?refresh=1` to fit it anew): the stored chain of one name, fitted when it is asked for as on
 v1's page, with the expected move of each fitted expiry and the 30-day volatility figures beside it (`app/option_figures.py`, #3267). It starts no job and writes no
 file; `/run/module_oipd` is 404 here. Its "Fed & CPI" view is class Private, below.

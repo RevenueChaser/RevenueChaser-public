@@ -995,6 +995,41 @@ def api_company_v2():
     return jsonify(answer)
 
 
+#: The last answer of each list of companies with the files it was made from: one board or one evening's figures at a time.
+_LISTS_MEMO: dict[str, tuple] = {}
+
+
+@app.route("/api/on-boards/v2")
+def api_on_boards_v2():
+    """The companies at least two screener boards list in their last run, each with every board's own reason (#3544). Read from
+    the files the boards' runs wrote and re-used while none of them changed. Starts nothing."""
+    from . import on_boards
+    if _from_another_site():
+        return jsonify(ok=False, error="not requested from this dashboard"), 403
+    key = on_boards.files()
+    kept = _LISTS_MEMO.get("on_boards")
+    if kept is not None and kept[0] == key:
+        return jsonify(kept[1])
+    answer, whole = on_boards.answer()
+    if whole:                                    # a board that could not be read is a moment's fault: ask again next time
+        _LISTS_MEMO["on_boards"] = (key, answer)
+    return jsonify(answer)
+
+
+@app.route("/api/volatility/v2")
+def api_volatility_v2():
+    """Every name with a stored option volatility against its own year, and the move its stock really made (#3545). Worked out
+    from the stores and re-used while they are the same. Starts nothing and asks no provider."""
+    from . import volatility_list
+    if _from_another_site():
+        return jsonify(ok=False, error="not requested from this dashboard"), 403
+    key = volatility_list.files()
+    kept = _LISTS_MEMO.get("volatility")
+    if kept is None or kept[0] != key:
+        kept = _LISTS_MEMO["volatility"] = (key, volatility_list.answer())
+    return jsonify(kept[1])
+
+
 @app.route("/api/earnings/v2/around")
 def api_earnings_around():
     """The price path around the last eight reports of ``?ticker=`` and around its coming one, for the company panel of v2's

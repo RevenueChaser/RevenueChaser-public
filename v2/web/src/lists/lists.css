@@ -1,0 +1,26 @@
+/* A live list of companies: tokens only, never a hex. */
+
+.rc-ls { grid-column: 1 / -1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-3); --touch: 28px; }
+.rc-ls p { margin: 0; }
+.rc-ls-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--sp-2); }
+.rc-ls-pick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
+.rc-ls-pick .rc-input { width: auto; }
+.rc-ls-pick input[type='search'] { width: 160px; }
+/* The toolbar names the list already; the table keeps the name for a screen reader (its `aria-label`). */
+.rc-ls .rc-table-caption { display: none; }
+.rc-ls-none { color: var(--muted); }
+.rc-ls-quiet { color: var(--muted); font-size: var(--fs-xs); }
+
+.rc-ls .rc-table-grid { font-variant-numeric: tabular-nums; }
+.rc-ls :is(.rc-td, .rc-th, .rc-th-cell) { padding-left: var(--sp-2); padding-right: var(--sp-2); }
+.rc-ls-lead { color: var(--bright); font-weight: 600; }
+.rc-ls-scale { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.rc-ls-scale b { width: 28px; color: var(--bright); font-weight: 600; text-align: right; }
+.rc-ls-scale progress { appearance: none; width: 96px; height: 6px; overflow: hidden; border: 0; border-radius: var(--r-pill); background: var(--grid); }
+.rc-ls-scale progress::-webkit-progress-bar { background: var(--grid); }
+.rc-ls-scale progress::-webkit-progress-value { background: var(--data-1); }
+.rc-ls-scale progress::-moz-progress-bar { background: var(--data-1); }
+
+.rc-ls-help { color: var(--muted); font-size: var(--fs-sm); }
+.rc-ls-help summary { min-height: 28px; color: var(--fg); cursor: pointer; }
+.rc-ls-help p { margin: var(--sp-2) 0; max-width: 100ch; }

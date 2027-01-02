@@ -21,7 +21,7 @@ describe('the rail in its groups (SH2)', () => {
     expect(groups.map((group) => [group.name, group.boards.map((board) => board.name)])).toEqual([
       ['Home', ['Welcome', 'Watch lists', 'Portfolio', 'Alerts']],
       ['Market', ['News', 'SPX Gamma', 'VIX', 'Sector Rotation', 'Credit Report']],
-      ['Screeners', ['Fundamentals', 'Swing Potential', 'Asymmetric Growth', 'Lifecycle', 'Chart Setups', 'LEAPS']],
+      ['Screeners', ['On several boards', 'Fundamentals', 'Swing Potential', 'Asymmetric Growth', 'Lifecycle', 'Chart Setups', 'LEAPS', 'Volatility']],
       ['Company', ['Financials', 'Earnings Radar', 'Implied Probability', 'SEC 13F']],
       ['Links', ['Value Chain', 'Relatedness', 'Co-movement']],
       ['System', ['Backtest', 'Settings']],

@@ -100,6 +100,9 @@ import com.revenuechaser.v2.ui.LeapsPicked
 import com.revenuechaser.v2.ui.LeapsPlace
 import com.revenuechaser.v2.ui.LeapsScreen
 import com.revenuechaser.v2.ui.LeapsUiState
+import com.revenuechaser.v2.ui.ListPlace
+import com.revenuechaser.v2.ui.ListScreen
+import com.revenuechaser.v2.ui.ListUiState
 import com.revenuechaser.v2.ui.LiveScreen
 import com.revenuechaser.v2.ui.NewsNames
 import com.revenuechaser.v2.ui.RotAnswer
@@ -750,6 +753,41 @@ class ScreenShotsTest {
 
     @Test fun leapsNoSessionYet() {
         shot { Leaps(LeapsPlace(), answer = "nothing") }
+        capture()
+    }
+
+    // The two lists of companies, on the web's invented runs.
+    @Composable
+    private fun Companies(answer: String, place: ListPlace = ListPlace()) = ListScreen(
+        Snapshot("{}".toByteArray(), null), companyList(answer), coNow, remember { ListUiState().apply { this.place = place } }, listOf(WatchList("c", "Core", listOf("NWND", "WDGV"))),
+    )
+
+    @Test fun listOnSeveralBoards() {
+        shot { Companies("boards") }
+        capture()
+    }
+
+    /** A board that has not run or cannot be read says so; the others stand. */
+    @Test fun listBoardsMissing() {
+        shot { Companies("broken") }
+        capture()
+    }
+
+    @Test fun listVolatility() {
+        shot { Companies("volatility") }
+        capture()
+    }
+
+    /** Less than a year stored: a dash for the rank, and no bar. */
+    @Test fun listVolatilityWithoutARank() {
+        shot { Companies("volatility", ListPlace(query = "PRSW")) }
+        compose.onNodeWithText("Proseware Medical").assertIsDisplayed()
+        capture()
+    }
+
+    @Test fun listNothingStored() {
+        shot { Companies("empty") }
+        compose.onNodeWithText("No option volatility is stored yet.").assertIsDisplayed()
         capture()
     }
 

@@ -124,7 +124,7 @@ it("the DCF, the three statements and the credit lines hold the server's words, 
   open('&ticker=NORD');
   await settled('NORD');
   for (const section of ['dcf', 'three_statement', 'credit']) holds(sample.nord, section);
-  expect([...document.querySelectorAll('.rc-fin-panel > h2, .rc-fin-panel > header > h2')].map((h) => h.textContent)).toEqual(['Quick Remarks', ...sample.nord.sections.map((s) => s.title)]);
+  expect([...document.querySelectorAll('.rc-fin-panel > h2, .rc-fin-panel > header > h2')].map((h) => h.textContent)).toEqual(['Quick Remarks', 'Statements', ...sample.nord.sections.map((s) => s.title)]);
   expect(part('financials-dcf')?.textContent).toContain('default 5.0%');
   expect(part('financials-dcf')?.querySelectorAll('[data-strong]')).toHaveLength(3);
   expect(part('financials-three_statement')?.querySelector('[data-rc="badge"]')?.outerHTML).toMatch(/data-tone="pos".*>Balanced</);

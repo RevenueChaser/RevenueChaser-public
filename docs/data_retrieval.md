@@ -109,6 +109,8 @@ route's own `/refresh` address.
 | Lifecycle (v2 only, #65) | `/run/module_lifecycle` (one scan of the stored prices, statements and universe; no provider; the list is frozen once a session; `RC-Fetch-Lifecycle` runs it after the prices build) | — | the same job; v1's tab address serves a signpost to v2 |
 | Chart Setups (v2 only, #68) | `/run/module_chart_setups` (one scan of the stored daily bars and universe; no provider; the lists are recorded once a session; `RC-Fetch-ChartSetups` runs it after the prices build) | — | the same job; v1's tab address serves a signpost to v2 |
 | LEAPS | *(the scan is switched off, #730: `/run/module_leaps` answers `409` and the job is not registered; the tab reads the stored sessions on each load, and a "no data yet" page before the first)* | — | model-only; v2 reads the same payload live at `/api/leaps/v2` |
+| On several boards (v2 only, #3544) | *(none: a live read of the last run of Fundamentals, Asymmetric Growth, Lifecycle, Swing Potential and Chart Setups, `/api/on-boards/v2`)* | — | the same read |
+| Volatility (v2 only, #3545) | *(none: a live read of `iv_daily` (`read.iv_year`) and the daily bars, `/api/volatility/v2`; a figure more than five sessions old is left out and counted)* | — | the same read |
 | Watch lists | *(none, #786: a watch list is typed, not downloaded; the board has no Fetch and no job)* | — | store — avo's lists from `boards/watchlists.duckdb`, the numbers beside them from the rcdata layer (`prices.bars`, `prices.latest`, `identity.security`, `market.series`) |
 | Forwards Testing | *(none)* | — | always live from files |
 

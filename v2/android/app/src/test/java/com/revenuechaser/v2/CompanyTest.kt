@@ -205,7 +205,7 @@ class CompanyTest {
         assertEquals(0, alone.holding)
         assertEquals(alone.cards.size, alone.absent.size)
         assertEquals("No daily bars stored for LONE." to false, alone.noPrice)
-        assertEquals("Welcome, Lifecycle, Portfolio, Sector Rotation, Credit Report, SPX Gamma, VIX, Backtest", companyless(alone))
+        assertEquals("Welcome, Lifecycle, Portfolio, Sector Rotation, On several boards, Volatility, Credit Report, SPX Gamma, VIX, Backtest", companyless(alone))
         assertEquals("absent" to "No analyst rating counts stored.", alone.ratings!!.let { it.state to it.words })
         assertEquals("absent" to "No insider trade stored for the last 12 months.", alone.insiders!!.let { it.state to it.words })
         assertEquals("absent" to "No option figures stored.", alone.options!!.let { it.state to it.words })

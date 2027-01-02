@@ -332,6 +332,15 @@ def test_backtest_is_one_live_read_and_one_press():
         assert proxy.decide("POST", path, LOGIN).status == 404, path
 
 
+def test_the_two_lists_of_companies_are_read_and_start_nothing():
+    for path in ("/api/on-boards/v2", "/api/volatility/v2"):
+        d = proxy.decide("GET", path, {})
+        assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == path
+        assert proxy.decide("POST", path, LOGIN).status == 405
+    for path in ("/run/module_on_boards", "/run/module_volatility"):
+        assert proxy.decide("POST", path, LOGIN).status == 404, path
+
+
 def test_comovement_presses_only_recluster_stored_prices():
     for path in ("/run/module_comovement/refresh", "/run/module_comovement/variant/all/qqq/5/126"):
         d = proxy.decide("POST", path, LOGIN)
