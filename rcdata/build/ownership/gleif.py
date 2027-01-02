@@ -33,7 +33,6 @@ from __future__ import annotations
 
 import csv
 import io
-import os
 import tempfile
 import time
 import zipfile
@@ -160,7 +159,7 @@ class GleifLei:
         common.stream_zip(ctx, PROVIDER, url, tmp, f"gleif {name}")
         base.write_raw_json(_meta(path), {"url": url, "fetched_at": time.time(), "run_id": ctx.run_id,
                                           "bytes": tmp.stat().st_size})
-        os.replace(tmp, path)
+        base.publish(tmp, path)
         return path
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:

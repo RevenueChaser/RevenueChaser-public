@@ -10,6 +10,7 @@ import json
 import os
 import threading
 import time
+import types
 from datetime import date, datetime, timezone
 
 import duckdb
@@ -437,6 +438,64 @@ def test_unusable_first_replies_are_not_stored_in_a_portion_either(http_mock, mo
     check = run()
     assert check["result"] == "failed" and "all unusable" in check["note"]
     assert reads.held("test.products") == {}
+
+
+def _asked(monkeypatch, provider: str, one, keep=None) -> tuple:
+    """``asker.ask`` over eight companies with ``one(n, run)`` in the place of the requests."""
+    monkeypatch.setattr(asker, "KEEP_S", 0.0)
+    monkeypatch.setattr(asker, "_in_turn", lambda ctx, job, started, lock, run: one(job, int(job.cik), run))
+    q = question(provider=provider)
+    jobs = [asker.Job(q, str(n), questions.Input("a", "d", None, "t"), "h") for n in range(8)]
+    ctx = types.SimpleNamespace(clock=time.monotonic, notes=[], skip_build=False)
+    return asker.ask(ctx, jobs, keep=keep)
+
+
+@pytest.mark.parametrize("how", ["an error of a worker", "a stop on a reply", "two failed writes"])
+def test_a_stop_reaches_the_workers_that_have_already_taken_a_company(monkeypatch, how):
+    """#3522: cancelling stops only what waits; a worker between its company and its request still sent it."""
+    sent = []
+
+    def one(job, n, run):
+        if n == 0 and how == "an error of a worker":
+            raise base.SourceError("stop")
+        if n == 0 and how == "a stop on a reply":
+            return asker.Reply(job, asker.PARTIAL, {}, stop=base.SourceError("stop"))
+        if n < 2 and how == "two failed writes":
+            return asker.Reply(job, asker.OK, {})
+        end = time.monotonic() + 5
+        while not run["halt"] and time.monotonic() < end:
+            time.sleep(0.01)
+        if not run["halt"]:
+            sent.append(n)
+        return None
+
+    def keep(replies):
+        raise OSError("stop")
+
+    _, stop, _ = _asked(monkeypatch, "deepseek", one, keep if how == "two failed writes" else None)
+    assert "stop" in str(stop) and sent == []
+
+
+def test_the_first_unusable_replies_go_into_the_portion_of_the_first_usable_one(monkeypatch):
+    """#3522: they waited for the end of the run, and a power cut before it lost their attempts."""
+    portions, seen = [], threading.Event()
+
+    def one(job, n, run):
+        if n == 0:
+            return asker.Reply(job, asker.EMPTY, None)
+        if n == 1:
+            time.sleep(0.2)                                 # the unusable one lands first
+            return asker.Reply(job, asker.OK, {})
+        seen.wait(5)
+        return None
+
+    def keep(replies):
+        portions.append([r.job.cik for r in replies])
+        seen.set()
+
+    replies, stop, _ = _asked(monkeypatch, "deepseek", one, keep)
+    assert sorted(portions[-1]) == ["0", "1"] and stop is None
+    assert sorted(r.job.cik for r in replies) == ["0", "1"]
 
 
 def test_a_writer_that_is_down_skips_its_questions_and_does_not_fail_the_run(http_mock, monkeypatch, one_evren_worker):

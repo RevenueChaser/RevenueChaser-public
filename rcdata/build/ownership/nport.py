@@ -289,7 +289,7 @@ def _download(ctx: base.RunContext, pacer: sec.Pacer, name: str, url: str) -> Pa
     base.write_raw_json(sec13f_sets._meta(path), {"url": url, "last_modified": last_modified,
                                                   "fetched_at": time.time(), "run_id": ctx.run_id,
                                                   "bytes": tmp.stat().st_size})
-    os.replace(tmp, path)
+    base.publish(tmp, path)
     return path
 
 

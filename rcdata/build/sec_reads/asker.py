@@ -518,19 +518,29 @@ def ask(ctx: base.RunContext, jobs: list[Job], started: float | None = None,
                "calls": {}, "capped": set(), "slice_s": slice_s(ctx)}
         futs = [pools[p].submit(_in_turn, ctx, j, started, lock, run)
                 for p, js in by_provider.items() for j in js]
+
+        def ask_no_more() -> None:
+            """The waiting jobs are cancelled; a worker that has already taken its job reads ``halt`` before it sends."""
+            with lock:
+                run["halt"] = True
+            for g in futs:
+                g.cancel()
+
         for f in as_completed(futs):
             try:
                 r = f.result()
             except BaseException as e:  # noqa: BLE001 - Paused, CapReached and the provider stops end the run
                 stop = stop or e
-                for g in futs:
-                    g.cancel()
+                ask_no_more()
                 continue
             if r is None:
                 continue
             if gave_up and r.status == EMPTY:
                 continue                # in flight when the run gave up: dropped like the five, no attempt
             usable = usable or r.status != EMPTY
+            if usable and not gave_up:          # the run's endpoint answers: the ones before are attempts, in the next portion
+                replies += held_back
+                held_back.clear()
             (replies if usable else held_back).append(r)
             if r.stop is None and len(held_back) >= UNUSABLE_STOP and not usable and stop is None:
                 gave_up = True
@@ -539,8 +549,7 @@ def ask(ctx: base.RunContext, jobs: list[Job], started: float | None = None,
                     f"check the endpoint and the model ({r.job.question.writer_model}). None was stored")
             if r.stop is not None and not r.go_on:
                 stop = stop or r.stop
-                for g in futs:
-                    g.cancel()
+                ask_no_more()
             if keep is not None and stop is None and len(replies) > kept and ctx.clock() - kept_at >= KEEP_S:
                 kept = len(replies)
                 try:
@@ -551,8 +560,7 @@ def ask(ctx: base.RunContext, jobs: list[Job], started: float | None = None,
                     _note_once(ctx, f"a portion of the answers was not written: {type(e).__name__}: {e}"[:200])
                     if not_kept > 1:
                         stop = e
-                        for g in futs:
-                            g.cancel()
+                        ask_no_more()
                 kept_at = ctx.clock()
     finally:
         for pool in pools.values():

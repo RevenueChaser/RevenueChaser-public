@@ -195,3 +195,9 @@ def test_an_old_pair_without_rr_still_types_without_parent_parquet(src):
     ctx = base.RunContext(run_id="r2", dataset=gleif.NAME)
     out = gleif.DATASET.to_parquet_all(ctx, [pair])
     assert folder / "part-0.parquet" in out and not parent.exists()
+
+
+def test_a_downloaded_list_is_on_the_disk_before_it_gets_its_name(src, renamed):
+    _run("2026-12-03")
+    zips = {name: synced for name, synced in renamed.items() if name.endswith(".zip")}
+    assert len(zips) == 3 and all(zips.values())

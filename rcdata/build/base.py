@@ -907,7 +907,11 @@ def newest_meta(folder: Path) -> dict | None:
     return None
 
 
-def _publish(tmp: Path, final: Path) -> None:
+def publish(tmp: Path, final: Path) -> None:
+    """Give the finished ``tmp`` its name. The bytes are on the disk first: without that a power cut soon after the rename
+    can leave an empty file under a new name, which every later run takes for a stored one (#3506)."""
+    with open(tmp, "rb+") as f:
+        os.fsync(f.fileno())
     os.replace(tmp, final)
 
 
@@ -916,7 +920,7 @@ def write_raw(path: Path, data: bytes) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_bytes(gzip.compress(data) if path.suffix == ".gz" else data)
-    _publish(tmp, path)
+    publish(tmp, path)
     return path
 
 
@@ -979,7 +983,7 @@ def write_parquet(con: duckdb.DuckDBPyConnection, select: str, final: Path) -> P
     tmp = final.with_name(final.name + ".tmp")
     started = time.monotonic()
     _copy(con, select, tmp)
-    _publish(tmp, final)
+    publish(tmp, final)
     measure.parquet(final, time.monotonic() - started, _parquet_rows(con, final))
     return final
 

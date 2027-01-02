@@ -317,3 +317,9 @@ def test_a_failure_after_the_first_rows_is_raised_and_leaves_no_file(worker_modu
         worker_module._write(con, "SELECT 1", str(out))
     assert not out.exists() and not list(tmp_path.glob("*.tmp"))
     assert con.raw_sql_calls == [], "a half-written answer is not retried with the whole-result read"
+
+
+def test_an_answer_is_on_the_disk_before_it_gets_its_name(worker_module, monkeypatch, tmp_path, renamed):
+    monkeypatch.setattr(worker_module, "_read_sql_chunks", lambda c, sql: iter(c.chunks))
+    worker_module._write(_Wrds(_Conn(chunks=[[{"GVKEY": "001"}]])), "SELECT 1", str(tmp_path / "a.jsonl.gz"))
+    assert renamed == {"a.jsonl.gz": True}
