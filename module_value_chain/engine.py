@@ -674,7 +674,7 @@ def _party_relation(edge: dict) -> tuple[str, str]:
 def _compustat_government(edge: dict) -> bool:
     """Compustat's US-government row (``_government_edge``), told by its name: a customer that ``aliases.FILER_NAMES`` gives
     no ticker has none either (Allison's Daimler, #3521)."""
-    return edge.get("source") == "compustat" and edge.get("dst_name") == aliases.US_GOVERNMENT
+    return edge.get("source") == "compustat" and not edge.get("dst_ticker") and aliases.us_government(edge.get("dst_name"))
 
 
 def _yields(edge: dict) -> bool:
