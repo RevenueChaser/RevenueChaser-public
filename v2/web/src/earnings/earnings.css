@@ -63,6 +63,9 @@
 .rc-er-company { max-width: 100%; display: flex; flex-direction: column; line-height: 1.35; }
 .rc-er-company > .rc-er-cell > span { color: var(--bright); font-size: var(--fs-md); font-weight: 600; }
 .rc-er-company b { font-size: var(--fs-xs); font-weight: 500; }
+/* A mark with no room beside its ticker takes a line of its own. */
+.rc-td .rc-er-company > .rc-er-cell > span { white-space: normal; }
+.rc-td .rc-er-company b { display: inline-block; white-space: nowrap; }
 .rc-er-company[data-open] > .rc-er-cell > span { color: var(--accent); }
 /* A name with no room ends in dots, with the whole of it in its tip: no row grows for it. */
 /* The day is never cut: with no room it takes a second line. */
