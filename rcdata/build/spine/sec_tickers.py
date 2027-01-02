@@ -41,9 +41,9 @@ SCHEMA = [("ticker", "TEXT"), ("cik", "TEXT"), ("name", "TEXT"), ("exchange", "T
           ("last_modified", "TEXT"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
 
 # A list over this many names shorter than the one in use waits for the next list. The largest drop between two stored
-# lists from 28 Oct to 25 Dec 2026 was 62 of 10,400; the list of 1 Jan 2027 lost 924. Under 1 % of the list, where the
-# swap guard (``serving.MAX_SHRINK``) would refuse every build instead.
-MAX_DROP = 100
+# lists from 28 Oct to 25 Dec 2026 was 62 of 10,400; the list of 1 Jan 2027 lost 924. Under 1 % of the list, a
+# shorter one of 9,390 included, where the swap guard (``serving.MAX_SHRINK``) would refuse every build instead.
+MAX_DROP = 90
 # How much later the list that confirms a short one is fetched: the next weekly run, never a second look by hand the
 # same week.
 CONFIRM_AFTER = timedelta(days=6)
