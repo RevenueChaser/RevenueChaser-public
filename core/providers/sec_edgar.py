@@ -637,7 +637,9 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 #    had no balance), and a balance sheet with a wrong day gets the right one (HeartSciences, 30 April 2026).
 # 29: every copied line of a year goes, not only its revenue and profit, and the proof of a paydown reads the corrected
 #    figures (#3358; Fidus 2021, operating cash flow: 167.9 m, not -105.5 m).
-EXTRACT_VERSION = 29
+# 30: a year's depreciation made of two lines takes both from one annual report (``facts._da_on_span``, #3550; AT&T 2021:
+#    17,852 m, not the 21,922 m of two reports).
+EXTRACT_VERSION = 30
 
 
 _CIK_MAP_CACHE: list[dict] = []          # one slot; get_fundamentals asks per ticker, on a thread pool
