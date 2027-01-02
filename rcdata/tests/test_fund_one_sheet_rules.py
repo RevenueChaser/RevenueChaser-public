@@ -1269,6 +1269,20 @@ def test_a_first_line_of_0_or_a_whole_line_does_not_hold_back_the_proven_debts()
 
 
 
+def test_the_year_and_the_quarter_that_ends_it_have_one_debt_where_the_sheet_proves_it():
+    # Applied Optoelectronics, 2024, in round figures: the next 10-Qs put all of the bank loan into the part due.
+    tags: dict[str, list[dict]] = {}
+    for report, loan, due in ((("K25", "2026-02-28", "10-K", "FY"), 4, 22), (("Q3", "2026-11-10", "10-Q", "Q3"), 0, 26),
+                              (("K26", "2027-02-28", "10-K", "FY"), 4, 22)):
+        sheet = {"Assets": 547, "LongTermDebtNoncurrent": loan, "LongTermDebtCurrent": due}
+        if report[2] == "10-K":
+            sheet |= {"Liabilities": 318, "LiabilitiesCurrent": 170, "ConvertibleLongTermNotesPayable": 134, "OtherLiabilitiesNoncurrent": 10}
+        for tag, val in sheet.items():
+            tags.setdefault(tag, []).append(fx.thousands(val, "2025-12-31", *report))
+    assert [fx.total_debt(tags, kind, "2025-12-31") for kind in ("annual", "quarterly")] == [160, 160]
+
+
+
 # ── #3479, #3491, #3324, #3376: a figure beside the sheet ─────────────────────────────────────────────────────
 
 _k = fx.thousands

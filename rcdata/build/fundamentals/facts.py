@@ -1348,9 +1348,23 @@ def _paid_back(last: dict, now: dict, owed: dict[str, float], facts: dict | None
             and bool(before and after) and after - before < last["value"])
 
 
+def _one_sheet_one_debt(debt: list[dict]) -> None:
+    """Gives a year and the quarter that ends it one total debt where the balance sheet proved one of them (``_all_kinds``,
+    #3471): the two are read from different reports, and only one may name every kind (Applied Optoelectronics 2024: 161.2 m
+    and 26.7 m). The year's counts where both are proven; a total that is not stays where it is the larger."""
+    quarters = {r["period_end"]: r for r in debt if r["period_type"] == QUARTERLY and not r["withheld"]}
+    for year in debt:
+        quarter = quarters.get(year["period_end"]) if year["period_type"] == ANNUAL and not year["withheld"] else None
+        if quarter and (year["proven"] or quarter["proven"]):
+            right, other = (year, quarter) if year["proven"] else (quarter, year)
+            if other["proven"] or right["value"] > other["value"]:
+                other.update({k: v for k, v in right.items() if k not in ("period_type", "fiscal_year")},
+                             fallback=year["fallback"] and quarter["fallback"])
+
+
 def _year_end_debt(rows: list[dict], owed: dict[str, float], facts: dict | None) -> list[dict]:
     """``rows`` with the quarters' total debt held against the yearly balance sheet (#2857). A yearly total counts only
-    when the debt lines of #239 gave it, never a fallback one.
+    when the debt lines of #239 gave it, never a fallback one. Before that ``_one_sheet_one_debt``.
 
     **The same day** is the same balance sheet, so a quarter with no total of its own takes the year's (ORCL 31 May 2026:
     129.5 bn, where the quarter's facts gave none), and so does one with a smaller fallback total. A larger one stays,
@@ -1376,6 +1390,7 @@ def _year_end_debt(rows: list[dict], owed: dict[str, float], facts: dict | None)
     else a small part of a real debt would take its place (InterGroup 30 June 2024: 2.4 m of 226 m at face value). A
     quarter's total above all it owes (Hyperion DeFi 2021: 14.7 m) takes a smaller year of the same day with it."""
     debt = [r for r in rows if r["field"] == "total_debt"]
+    _one_sheet_one_debt(debt)
     years = sorted((r for r in debt if r["period_type"] == ANNUAL and not r["fallback"]), key=lambda r: r["period_end"])
     by_day = {r["period_end"]: r for r in years}
     quarters = {r["period_end"] for r in rows if r["period_type"] == QUARTERLY and r["field"] == "total_assets"}
@@ -1410,8 +1425,8 @@ def _year_end_debt(rows: list[dict], owed: dict[str, float], facts: dict | None)
     out += [{**by_day[day], "period_type": QUARTERLY, "fiscal_year": None} for day in sorted(quarters & set(by_day) - answered)
             if not whole.get(day, by_day[day])["withheld"]]
     for r in out:
-        r.pop("fallback", None)
-        r.pop("withheld", None)
+        for key in ("fallback", "withheld", "proven"):
+            r.pop(key, None)
     return out
 
 
@@ -1585,6 +1600,7 @@ def _rows_of(facts: dict, rec: dict, period_type: str, index: _Index, counts: di
                              "filed": newest["filed"], "form": newest["form"], "derived": True,
                              # Taken off again by ``_year_end_debt``, which needs to know which pass answered.
                              "fallback": any(r["field"] in FALLBACK_DEBT_LINES for r in terms),
+                             "proven": any(r.get("proven") for r in terms),
                              "withheld": not fits}
     return list(out.values())
 
@@ -2062,7 +2078,7 @@ def _all_kinds(terms: list[dict], kinds: list[dict], out: dict[str, dict], index
     if not every and other and other["value"] > sum(r["value"] for r in soon):
         soon = [other]
     answered = terms[0]["field"] if terms else FALLBACK_LONG_TERM_DEBT[0]      # tells ``_year_end_debt`` which pass it was
-    lines = [{**r, "field": answered} for r in kinds + soon]
+    lines = [{**r, "field": answered, "proven": True} for r in kinds + soon]
     return lines if sum(r["value"] for r in lines) > sum(r["value"] for r in terms) * (1 + CLOSES) else []
 
 
