@@ -169,7 +169,7 @@ ISSUE_KINDS = {
                                 "on, so the ticker link (K-C) and the delisted rule (K-G) did nothing "
                                 "(key: the dataset)"),
     "sec_list_short": ("the SEC's newest ticker list lost many names at once, so the list before it stays in use until "
-                       "the next weekly list is as short (#3517) (key: the dataset)"),
+                       "the next weekly list is as short (#3517) (key: the short list's day)"),
     "tier_a_no_cusip": "a Tier A name with a Compustat link but no CUSIP",
     "tier_a_no_figi": "a Tier A name with a CUSIP that OpenFIGI has no FIGI for, by CUSIP or by ticker "
                       "(asked: absent; or not asked yet)",
@@ -715,9 +715,9 @@ class SpineSecurity:
         for ds, n in have.items():
             if not n:
                 found.append(("source_never_run", ds, f"{ds} has no rows in this build"))
-        short = held_back(con, calendar.today_ny())
-        if short:
-            found.append(("sec_list_short", SEC, short))
+        short = held_back(con)
+        if short:                # no age here: an open issue keeps the words it was opened with (``ops.sync_issues``)
+            found.append(("sec_list_short", short[1].isoformat(), short[2]))
         wrds_on, figi_on = bool(have[SEC_IDHIST.name]), bool(have[OPENFIGI])
         armed = wrds_on and wrds_armed()
         if wrds_on and not armed:

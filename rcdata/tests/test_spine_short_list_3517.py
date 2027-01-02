@@ -1,5 +1,5 @@
 """#3517: a SEC ticker list that lost many names at once is not used before a later weekly list is as short. The list
-before it stays in use, and the run and one build issue say how old that one is."""
+before it stays in use, and the run and one build issue name that one, the run with its age."""
 from __future__ import annotations
 
 from datetime import date
@@ -53,10 +53,13 @@ def test_a_short_list_is_kept_but_the_one_before_it_stays_in_use(env, monkeypatc
     assert _tickers() == before
     with serving.open_read("spine") as con:                  # no period ends on the held list's day
         assert con.execute("SELECT count(*) FROM security_history WHERE valid_to IS NOT NULL").fetchone() == (0,)
-    # the note and the issue name both lists and the age of the one in use
-    for text in (row["note"], *[i["detail"] for i in _short_issues()]):
-        assert "2026-11-03 has 10 names, 5 fewer" in text and "of 2026-10-27 and 9 days old" in text
-    assert [i["key"] for i in _short_issues()] == [sec_tickers.NAME]
+    (issue,) = _short_issues()
+    assert issue["key"] == SHORT_WEEK
+    for text in (row["note"], issue["detail"]):
+        assert "2026-11-03 has 10 names, 5 fewer than the list in use of 2026-10-27" in text
+    assert "the list in use is 9 days old" in row["note"]
+    monkeypatch.setattr(calendar, "today_ny", lambda: date(2026, 11, 8))           # a later build says the new age
+    assert "the list in use is 12 days old" in _run(env, SHORT_WEEK, SHORT)["note"]
     assert "2000001" in {str(c).lstrip("0") for c in wrds._sec_ciks()}       # VYLR: asked for from the list in use
 
 
@@ -80,7 +83,15 @@ def test_a_second_list_much_shorter_still_confirms_nothing(env):
     _run(env, FULL_WEEK, ROWS)
     _run(env, SHORT_WEEK, SHORT)
     _run(env, NEXT_WEEK, SHORT[:5])
-    assert GONE <= _tickers() and len(_short_issues()) == 1
+    assert GONE <= _tickers() and [i["key"] for i in _short_issues()] == [NEXT_WEEK]
+
+
+def test_a_list_that_is_coming_back_confirms_nothing(env, monkeypatch):
+    monkeypatch.setattr(sec_tickers, "MAX_DROP", 1)
+    _run(env, FULL_WEEK, ROWS)
+    _run(env, SHORT_WEEK, SHORT)
+    _run(env, NEXT_WEEK, [r for r in ROWS if r[2] not in {"OTCX", "NOEX"}])        # 13 names after 10: between the two
+    assert GONE <= _tickers() and [i["key"] for i in _short_issues()] == [NEXT_WEEK]
 
 
 def test_a_full_list_after_a_short_one_is_used_and_closes_the_issue(env):
