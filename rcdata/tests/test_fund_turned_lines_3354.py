@@ -250,3 +250,22 @@ def test_the_spans_of_a_year_are_turned_together():
                    (start, "2017-06-30", "2018-08-14", {GROUP: 6.262, costs: -6.513, PER_SHARE: -4.44}),
                    (start, "2017-09-30", "2018-11-14", {GROUP: 7.496, costs: -7.824, PER_SHARE: -5.32})) == {
         "2017-03-31": (-3.276, True), "2017-06-30": (-2.986, True), "2017-09-30": (-1.234, True)}
+
+
+def test_a_small_tax_gets_its_sign_from_its_own_lines_or_from_the_spans_that_make_it_up():
+    # #3400. IMAX, March 2017: -0.518 less 0.114, less 0.255 of its associates, is -0.887.
+    quarter, lines = ("2017-01-01", "2017-03-31"), {BEFORE_TAX: -0.518, "IncomeLossFromEquityMethodInvestments": -0.255, GROUP: -0.887}
+    imax = [(*quarter, filed, {**lines, TAX: tax}) for filed, tax in (("2017-04-20", 0.114), ("2018-05-01", -0.114))]
+    assert _served("income_tax_expense", *imax) == {"2017-03-31": (0.114, False)}
+
+    # Hexcel, 2021: two digits prove nothing by a sum of other lines, and the newest report has -1.6 for the nine months. The
+    # half year and the third quarter say 1.6, so the fourth quarter (read after the year of the same day) is 4.3, not 7.5.
+    def hexcel(third):
+        spans = (("2021-01-01", "2021-03-31", "2021-04-19", -7.5, -14.0), ("2021-01-01", "2021-06-30", "2021-07-26", -3.5, -11.8),
+                 ("2021-07-01", "2021-09-30", "2021-10-18", third, 9.0), ("2021-01-01", "2021-09-30", "2021-10-18", 1.6, -2.8),
+                 ("2021-01-01", "2021-09-30", "2022-10-24", -1.6, -2.8), ("2021-01-01", "2021-12-31", "2022-02-09", 5.9, 16.1),
+                 ("2021-01-01", "2021-12-31", "2023-02-08", 5.9, 16.1))
+        return _served("income_tax_expense", *((start, end, filed, {TAX: tax, OWN: profit})
+                                               for start, end, filed, tax, profit in spans))["2021-12-31"]
+    assert hexcel(5.1) == (4.3, True)
+    assert hexcel(4.0) == (7.5, True)       # the spans prove neither sign
