@@ -171,7 +171,7 @@ describe('Congress (OF16)', () => {
     expect(rows[4].drawn.since).toMatchObject({ text: 'unchanged', tone: 'zero' });
     expect([congress.rows[1].tag, rows[1].drawn.since]).toEqual(['option', { text: '-6.3%', tone: 'zero', sub: 'SPY +2.7%' }]);
     expect([congress.rows[5].type, rows[5].drawn.since.tone, rows[5].drawn.since.text]).toEqual(['sell', 'zero', '+15.7%']); // the price rose: no gain to who sold
-    expect(rows[6].drawn.since).toMatchObject({ text: '+41.2%', sub: 'SPY +3.2% · to Dec 4' }); // it left the exchange
+    expect(rows[6].drawn.since).toMatchObject({ text: '+41.2%', sub: 'SPY +3.2% · to Dec 4' }); // its last stored close
     expect([rows[7].drawn.since, rows[7].row.cells.since]).toEqual([{ text: '—', tone: 'zero' }, null]); // not listed
     expect(congressRows([{ ...congress.rows[0], since: { pct: 1, spy: null, to: null } }], now)[0].drawn.since.sub).toBe('');
     expect(congressCaption({ ...congress, priced_to: null }, 60, '', now)).toMatch(/The prices could not be read, so Price since is empty\.$/);

@@ -154,6 +154,14 @@ def test_a_trade_with_nothing_to_measure_has_no_return_and_a_late_report_reads_i
                                                              (["OLD", "SPY"], date(2024, 4, 21))]
 
 
+def test_a_misprinted_trade_day_costs_its_own_return_only(monkeypatch):
+    asked = []
+    _bars(monkeypatch, {"SPY": SPY, "NVDA": {"2026-12-01": 100.0, "2026-12-22": 112.0}}, asked)
+    got, to = _since([_t(), _t("NVDA", asset_type="OP", traded="0001-01-05"), _t("OLD", traded="0202-11-30")])
+    assert got == {("NVDA", None): {"pct": 12.0, "spy": 4.0, "to": None}, ("NVDA", "option"): None, ("OLD", None): None}
+    assert to == "2026-12-22" and asked == [(["NVDA", "SPY"], date(2026, 11, 21), "split")]
+
+
 def test_the_route_lists_the_trades_without_prices_too(monkeypatch):
     from revenuechaser.rcdata import read as rcread
 

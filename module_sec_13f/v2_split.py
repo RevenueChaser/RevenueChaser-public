@@ -279,14 +279,16 @@ def insiders_view(rows: list[dict]) -> dict:
 #: What of a Congress trade the share's own price says something of; a bond with the company's ticker moves on its own.
 CONGRESS_SHARES = (None, "option", "ETF", "restricted stock")
 CONGRESS_RECENT = 400       # few report a trade later than this; years of closes are read for those only
+CONGRESS_FROM = date(2012, 4, 4)    # the STOCK Act: an earlier trade day (0001-01-05) is a misprint, and no close is read for it
 
 
 def congress_returns(trades: list[dict]) -> dict:
     """``congress_view``'s trades each with ``since`` (#3268): ``pct``, the share's move in percent from the close of the
     trade day (the last one before it on a day without a session) to its newest close, ``spy``, SPY's between the same two
-    sessions, and ``to``, the newest session where it is older than SPY's (a share that left the exchange). Closes are on
-    today's share basis (``ticker_bars``' ``split``), dividends not counted. ``since`` is None for a trade without a date,
-    a share without a stored close and one with no session after its trade. ``priced_to`` is SPY's newest session, None
+    sessions, and ``to``, the newest session where it is older than SPY's (the share stopped trading, or its bars are late).
+    Closes are on today's share basis (``ticker_bars``' ``split``), dividends not counted. ``since`` is None for a trade
+    without a date the law covers, one with no session after it, and a share without a stored close: most delisted shares,
+    since the prices store holds the names we keep now. ``priced_to`` is SPY's newest session, None
     where the prices could not be read: the trades are listed all the same."""
     from revenuechaser.core import calendar
     from revenuechaser.core.ownership import SPLIT_LOOKBACK_DAYS
@@ -294,8 +296,8 @@ def congress_returns(trades: list[dict]) -> dict:
 
     oldest: dict[str, date] = {}
     for t in trades:
-        if t["traded"] and t["tag"] in CONGRESS_SHARES:
-            day = date.fromisoformat(t["traded"])
+        day = date.fromisoformat(t["traded"]) if t["traded"] else date.min
+        if day >= CONGRESS_FROM and t["tag"] in CONGRESS_SHARES:
             oldest[t["ticker"]] = min(oldest.get(t["ticker"], day), day)
     closes: dict[str, tuple[list[date], list[float]]] = {}
     try:
