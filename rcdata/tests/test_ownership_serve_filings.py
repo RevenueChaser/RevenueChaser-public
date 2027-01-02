@@ -555,6 +555,12 @@ def test_which_reports_of_a_filers_quarter_count(tmp_path, reports, kept):
     """#3327: ``_repeated`` over invented reports of one filer and quarter, each ``{name: count}`` at $1 a share, or
     ``{name: (count, value)}``; ``A#2`` is a second line of A. What is not surely the same report again counts beside it, and one report at
     least always counts."""
+    out, _con = _again(tmp_path, reports)
+    assert [i for i in range(len(reports)) if str(i) not in out] == kept
+
+
+def _again(tmp_path, reports) -> tuple[set[str], duckdb.DuckDBPyConnection]:
+    """``_repeated`` over ``reports``, and the connection it ran on."""
     con = duckdb.connect()
     con.execute("CREATE TABLE h (accession TEXT, cusip TEXT, shares DOUBLE, sh_type TEXT, put_call TEXT, "
                 "value_usd DOUBLE)")
@@ -564,8 +570,20 @@ def test_which_reports_of_a_filers_quarter_count(tmp_path, reports, kept):
         for line in [count if isinstance(count, tuple) else (count, count)]])
     con.execute(f"COPY h TO '{tmp_path / 'h.parquet'}' (FORMAT parquet)")
     rows = [(str(i), "1", date(2026, 9, 30)) for i in range(len(reports))]
-    out = serve._repeated(con, [tmp_path / "h.parquet"], rows, [r[0] for r in rows])
-    assert [i for i in range(len(reports)) if str(i) not in out] == kept
+    return serve._repeated(con, [tmp_path / "h.parquet"], rows, [r[0] for r in rows]), con
+
+
+def test_a_total_equal_to_the_dollar_is_the_same_report_beside_other_cusips_3327(tmp_path):
+    """#3327, live GFS Advisors 2026 Q1: 159 and 160 lines at $784.68m each, 62 CUSIPs in common, so $1.55bn stood for
+    one book. Five names of fifteen are in common here. A dollar more, four names in common, or none (two books that are
+    equal by chance) leave both."""
+    first = {**dict.fromkeys("ABCDE", 10_000), **dict.fromkeys("KLMNOPQRST", 1_000)}
+    second = {**dict.fromkeys("ABCDE", 9_000), **{f"{n}2": 1_500 for n in "KLMNOPQRST"}}
+    other = {f"{n}3": v for n, v in first.items()}
+    for reports, kept in [([first, second], [1]), ([first, {**second, "A": 9_001}], [0, 1]), ([first, other], [0, 1]),
+                          ([first, {("E2" if n == "E" else n): v for n, v in second.items()}], [0, 1])]:
+        out, _con = _again(tmp_path, reports)
+        assert [i for i in range(len(reports)) if str(i) not in out] == kept
 
 
 def test_a_line_in_dollars_of_a_filer_read_in_thousands_is_not_marked(monkeypatch, http_mock):

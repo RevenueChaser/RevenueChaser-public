@@ -14,8 +14,9 @@
   of an earlier report's lines, or all of them at other values, replaces that report.
   So does one that gives the report again with other counts (#3327: Mizuho 2024 Q3, 605 of 615 names, 37 with the same
   count, $4.65bn beside $4.66bn): of the long equity, ``MIN_NAMES`` names at least, more than ``REPEATED`` of the names
-  and of the value of each stand in the other and the two totals are within ``SAME``, or more than ``REPEATED`` of the
-  names do and the totals are equal. So do its other lines (calls, puts, principal), at any total, but for
+  and of the value of each stand in the other and the two totals are within ``SAME``, or the totals are equal to the
+  dollar and ``MIN_NAMES`` names, or more than ``REPEATED`` of them, stand in both (GFS Advisors 2026 Q1: $784.68m twice,
+  62 CUSIPs of 159 in common). So do its other lines (calls, puts, principal), at any total, but for
   ``ASIDE`` of its value. An addition with the same names seldom has the same total too: none was found on the live
   store (30 Dec 2026). An addition left out as given again comes back when no report that counts has a name of it: the
   one that gave it again was itself replaced (UBS O'Connor 2021 Q2). The first report filed once more after a corrected
@@ -552,18 +553,19 @@ def _repeated(con: duckdb.DuckDBPyConnection, files, rows, active: list[str]) ->
         SELECT accession, kind, cusip, coalesce(sum(usd), 0) AS usd FROM _twice_line GROUP BY ALL""")
     # A kind of line stands again with more than half of the names and of the value of each, the shares at nearly the same
     # total; they must. A total equal to the dollar is the same money, whichever names it was written beside (GFS Advisors
-    # 2026 Q2).
+    # 2026 Q2), and then MIN_NAMES names in both are enough (GFS Advisors 2026 Q1: 62 CUSIPs of 159 and 160).
     again = set(con.execute(f"""
         WITH s AS (SELECT accession, kind, count(*) AS names, sum(usd) AS usd FROM _twice_name GROUP BY ALL),
              c AS (SELECT t.old, t.new, o.kind, count(*) AS names, sum(o.usd) AS old_usd, sum(w.usd) AS new_usd
                    FROM _twice t JOIN _twice_name o ON o.accession = t.old
                    JOIN _twice_name w ON w.accession = t.new AND w.cusip = o.cusip AND w.kind = o.kind GROUP BY ALL),
              k AS (SELECT t.old, t.new, o.kind = 'SH/' AND least(o.names, w.names) >= {MIN_NAMES} AS long, o.usd,
-                          coalesce(c.names > {REPEATED!r} * greatest(o.names, w.names)
-                                   AND ((o.usd = w.usd AND o.usd > 0)
-                                        OR (c.old_usd > {REPEATED!r} * o.usd AND c.new_usd > {REPEATED!r} * w.usd
-                                            AND (o.kind <> 'SH/' OR greatest(o.usd, w.usd)
-                                                                    < {SAME!r} * least(o.usd, w.usd)))), false) AS again
+                          coalesce((o.usd = w.usd AND o.usd > 0
+                                    AND (c.names >= {MIN_NAMES} OR c.names > {REPEATED!r} * greatest(o.names, w.names)))
+                                   OR (c.names > {REPEATED!r} * greatest(o.names, w.names)
+                                       AND c.old_usd > {REPEATED!r} * o.usd AND c.new_usd > {REPEATED!r} * w.usd
+                                       AND (o.kind <> 'SH/' OR greatest(o.usd, w.usd)
+                                                               < {SAME!r} * least(o.usd, w.usd))), false) AS again
                    FROM _twice t JOIN s o ON o.accession = t.old
                    LEFT JOIN s w ON w.accession = t.new AND w.kind = o.kind
                    LEFT JOIN c ON c.old = t.old AND c.new = t.new AND c.kind = o.kind)
