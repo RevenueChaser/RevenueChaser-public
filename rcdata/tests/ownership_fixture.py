@@ -288,8 +288,8 @@ def f13_primary(period="09-30-2026", report_type="13F HOLDINGS REPORT", amendmen
             + '</summaryPage></formData></edgarSubmission>')
 
 
-def f13_holding(issuer, cusip, value, shares, sh_type="SH", put_call=None, figi=None) -> dict:
-    return {"issuer": issuer, "cusip": cusip, "value": value, "shares": shares, "sh_type": sh_type,
+def f13_holding(issuer, cusip, value, shares, sh_type="SH", put_call=None, figi=None, title="COM") -> dict:
+    return {"title": title, "issuer": issuer, "cusip": cusip, "value": value, "shares": shares, "sh_type": sh_type,
             "put_call": put_call, "figi": figi}
 
 
@@ -298,7 +298,8 @@ def f13_infotable(holdings) -> str:
     for h in holdings:
         rows.append(
             "<ns1:infoTable>"
-            f"<ns1:nameOfIssuer>{h['issuer']}</ns1:nameOfIssuer><ns1:titleOfClass>COM</ns1:titleOfClass>"
+            f"<ns1:nameOfIssuer>{h['issuer']}</ns1:nameOfIssuer>"
+            f"<ns1:titleOfClass>{h['title']}</ns1:titleOfClass>"
             f"<ns1:cusip>{h['cusip']}</ns1:cusip>" + (f"<ns1:figi>{h['figi']}</ns1:figi>" if h["figi"] else "") +
             f"<ns1:value>{h['value']}</ns1:value><ns1:shrsOrPrnAmt><ns1:sshPrnamt>{h['shares']}</ns1:sshPrnamt>"
             f"<ns1:sshPrnamtType>{h['sh_type']}</ns1:sshPrnamtType></ns1:shrsOrPrnAmt>"

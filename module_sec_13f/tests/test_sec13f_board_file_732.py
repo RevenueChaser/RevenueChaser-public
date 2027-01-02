@@ -259,9 +259,9 @@ def test_a_retake_waits_for_the_build_that_has_the_fix_2997(builder):
         store.sync()
         assert store.is_current()
         return [store.stored_totals()[ticker][q]["shares"] for q in (quarter, Q3)]
-    assert build("build-1", 10.0, 2e6, 5.0) == [10.0, 5.0] and store.stored_stamp(key=store.RETAKE_KEY) is None
-    assert build("build-2", 11.0, 2e6, 6.0) == [10.0, 6.0] and store.stored_stamp(key=store.RETAKE_KEY) is None
-    assert build("build-3", 700.0, 1321e6, 7.0) == [700.0, 7.0]
+    assert build("build-1", 10.0, 2751e6, 5.0) == [10.0, 5.0] and store.stored_stamp(key=store.RETAKE_KEY) is None
+    assert build("build-2", 11.0, 2751e6, 6.0) == [10.0, 6.0] and store.stored_stamp(key=store.RETAKE_KEY) is None
+    assert build("build-3", 700.0, 2330e6, 7.0) == [700.0, 7.0]
     assert store.stored_stamp(key=store.RETAKE_KEY) == store.RETAKE
 
 

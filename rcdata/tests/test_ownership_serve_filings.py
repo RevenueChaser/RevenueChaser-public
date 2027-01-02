@@ -241,6 +241,30 @@ def test_a_filer_ten_times_too_high_is_rescaled_down_and_one_ten_times_too_low_i
     assert not any(k == "value_suspect" and key.startswith("2000005") for k, key in issues)
 
 
+def test_a_filer_whose_lines_disagree_is_not_ten_times_too_high_2959(monkeypatch, http_mock):
+    """#2959, live GFS Advisors 2026 Q2: the filing has its dollars beside the wrong names, so the middle of its prices lay
+    about ten times off and all of it was read at a tenth. Filer 5's six lines are 1, 4, 7, 11, 40 and 200 times too
+    high, filer 6's ten times but for one: 6 keeps its factor, and 5 is counted as filed. 7 keeps its factor too: its
+    every line is 7.8 times too high, so the lines agree with each other, if not with the step."""
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    ox.make_spine()
+    e = ox.Edgar()
+
+    def off(*times):
+        return [_h(h["issuer"], h["cusip"], h["value"] * n, h["shares"]) for h, n in zip(_book(), times)]
+    lines = {**dict.fromkeys(range(1, 5), _book()), 5: off(1, 4, 7, 11, 40, 200), 6: off(10, 10, 10, 10, 10, 1),
+             7: off(*[7.8] * 6)}
+    e.add_day("2026-10-27", [_f(f"000200000{i}-26-00000{i}", 2000000 + i, "2026-10-27", x) for i, x in lines.items()])
+    e.install(http_mock)
+    _thirteen_f(as_of="2026-10-28")
+    _serve()
+    assert _served("SELECT cik, value_factor FROM sec13f_filer_period WHERE cik >= '2000005' ORDER BY 1") == [
+        ("2000005", 1.0), ("2000006", 0.1), ("2000007", 0.1)]
+    (value,), = _served("SELECT value FROM sec13f_ticker_period WHERE ticker = 'MSFT'")
+    assert value == pytest.approx(6 * 40_000.0 + 31_200)
+
+
 def test_one_filers_many_lines_do_not_set_the_price(monkeypatch, http_mock):
     """#3128, live FLQM 2025 Q2: one filer wrote 170 of 350 lines in thousands, the median line fell by 1,000 and the
     right filings were read at that price ($1.3bn became $1.3m). Here filer 4 writes four of the seven MSFT lines: the
@@ -467,6 +491,31 @@ def test_a_report_given_again_with_other_counts_counts_once(monkeypatch, http_mo
         (4 * 100.0 + 110 + 100 + 10, 400.0 * (4 * 100 + 110 + 100 + 10))]
 
 
+def test_shares_given_again_count_once_beside_the_options_of_the_first_report_3327(monkeypatch, http_mock):
+    """#3327, second box: filer 5's amendment gives its shares again with other counts and not its put, which is a third of
+    the report. Both reports counted whole, so its shares stood twice; now the shares are the amendment's, 110 of MSFT,
+    and the put stays. Filer 6's amendment has a tenth of each count: shares of another account, so both count."""
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    ox.make_spine()
+    e = ox.Edgar()
+    put = _h("ISSUER 594918104", "594918104", 60_000, 150, put_call="Put")
+
+    def again(i, tenths):
+        return _f(f"000200000{i}-26-000011", 2000000 + i, "2026-10-27",
+                  [_h(h["issuer"], h["cusip"], h["value"] * tenths / 10, h["shares"] * tenths / 10) for h in _book()],
+                  form="13F-HR/A", amendment_type="NEW HOLDINGS", amendment_no=1)
+    e.add_day("2026-10-27", [*(_f(f"000200000{i}-26-00000{i}", 2000000 + i, "2026-10-27",
+                                  [*_book(), *[put] * (i > 4)]) for i in range(1, 7)), again(5, 11), again(6, 1)])
+    e.install(http_mock)
+    _thirteen_f(as_of="2026-10-28")
+    _serve()
+    assert _served("SELECT shares, value FROM sec13f_ticker_period WHERE ticker = 'MSFT'") == [
+        (4 * 100.0 + 110 + 100 + 10, 400.0 * (4 * 100 + 110 + 100 + 10))]
+    assert _served("SELECT put_call, filers, shares, value FROM sec13f_option_exposure WHERE ticker = 'MSFT'") == [
+        ("PUT", 2, 300.0, 120_000.0)]
+
+
 def _calls(names: str, count: int = 10_000) -> dict:
     return {f"{name} CALL": count for name in names}
 
@@ -555,17 +604,50 @@ def test_which_reports_of_a_filers_quarter_count(tmp_path, reports, kept):
     """#3327: ``_repeated`` over invented reports of one filer and quarter, each ``{name: count}`` at $1 a share, or
     ``{name: (count, value)}``; ``A#2`` is a second line of A. What is not surely the same report again counts beside it, and one report at
     least always counts."""
+    out, _con = _again(tmp_path, reports)
+    assert [i for i in range(len(reports)) if str(i) not in out] == kept
+
+
+def _again(tmp_path, reports) -> tuple[set[str], duckdb.DuckDBPyConnection]:
+    """``_repeated`` over ``reports``, and the connection it ran on."""
     con = duckdb.connect()
     con.execute("CREATE TABLE h (accession TEXT, cusip TEXT, shares DOUBLE, sh_type TEXT, put_call TEXT, "
                 "value_usd DOUBLE)")
     con.executemany("INSERT INTO h VALUES (?, ?, ?, 'SH', ?, ?)", [
-        (str(i), name.split()[0].split("#")[0], line[0], "Call" if " " in name else None, line[1])
+        (str(i), name.split()[0].split("#")[0], line[0], name.split()[1].title() if " " in name else None, line[1])
         for i, report in enumerate(reports) for name, count in report.items()
         for line in [count if isinstance(count, tuple) else (count, count)]])
     con.execute(f"COPY h TO '{tmp_path / 'h.parquet'}' (FORMAT parquet)")
     rows = [(str(i), "1", date(2026, 9, 30)) for i in range(len(reports))]
-    out = serve._repeated(con, [tmp_path / "h.parquet"], rows, [r[0] for r in rows])
-    assert [i for i in range(len(reports)) if str(i) not in out] == kept
+    return serve._repeated(con, [tmp_path / "h.parquet"], rows, [r[0] for r in rows]), con
+
+
+def test_only_the_kinds_of_line_given_again_go_where_the_rest_of_the_report_stays_3327(tmp_path):
+    """#3327: beside calls that stand in no later report both reports stay and the first loses its shares; calls that are
+    given again go with them, unless the later report has a tenth of them. Nothing goes where the shares are no repeat, or the report is left out."""
+    calls, three = {"G CALL": 9_000}, {n: 30_000 for n in BOOK}
+    for reports, kept, given in [
+            ([{**BOOK, **calls}, MORE], [0, 1], [("0", "SH/")]),
+            ([{**BOOK, **calls, "H PUT": 9_000}, {**MORE, **calls}], [0, 1], [("0", "SH/"), ("0", "SH/CALL")]),
+            ([{**BOOK, **calls, "H PUT": 9_000}, {**MORE, "G CALL": 900}], [0, 1], [("0", "SH/")]),
+            ([{**BOOK, **calls}, MORE, {n: 10_500 for n in BOOK}], [0, 2], [("0", "SH/")]),
+            ([{**BOOK, **calls}, three], [0, 1], []), ([BOOK, MORE], [1], []), ([BOOK], [0], [])]:
+        out, con = _again(tmp_path, reports)
+        assert [i for i in range(len(reports)) if str(i) not in out] == kept
+        assert con.execute("SELECT * FROM _given ORDER BY ALL").fetchall() == given
+
+
+def test_a_total_equal_to_the_dollar_is_the_same_report_beside_other_cusips_3327(tmp_path):
+    """#3327, live GFS Advisors 2026 Q1: 159 and 160 lines at $784.68m each, 62 CUSIPs in common, so $1.55bn stood for
+    one book. Five names of fifteen are in common here. A dollar more, four names in common, or none (two books that are
+    equal by chance) leave both."""
+    first = {**dict.fromkeys("ABCDE", 10_000), **dict.fromkeys("KLMNOPQRST", 1_000)}
+    second = {**dict.fromkeys("ABCDE", 9_000), **{f"{n}2": 1_500 for n in "KLMNOPQRST"}}
+    other = {f"{n}3": v for n, v in first.items()}
+    for reports, kept in [([first, second], [1]), ([first, {**second, "A": 9_001}], [0, 1]), ([first, other], [0, 1]),
+                          ([first, {("E2" if n == "E" else n): v for n, v in second.items()}], [0, 1])]:
+        out, _con = _again(tmp_path, reports)
+        assert [i for i in range(len(reports)) if str(i) not in out] == kept
 
 
 def test_a_line_in_dollars_of_a_filer_read_in_thousands_is_not_marked(monkeypatch, http_mock):
@@ -685,16 +767,126 @@ def test_a_line_some_times_off_its_price_is_corrected_where_the_filer_shows_the_
     assert read.corrected_13f(["AAPL"]) == [] == read.corrected_13f(["MSFT"], start="2026-12-31")
 
 
-def _msft_lines(http_mock, june: dict, sept: dict, second: dict | None = None):
+def test_a_value_of_more_shares_than_all_the_others_hold_is_wrong_2959(monkeypatch, http_mock):
+    """#2959, live Power Alpha's CERY 2026 Q3: 1.23m shares at 19 times the price, $941m, and no quarter before it to judge
+    by. At the price that were more shares than all the other holders have. 7 writes 100 MSFT at the value of 900, the
+    others hold 600 together: read at the price. 8's are the value of 500, which one holder can have, and 9 held 900 in
+    June, so its VALUE is right and its count is not. 8's second AAPL line is more than the others have too, but theirs is
+    $207,000, under the floor here: one filer can have that much, so it stays."""
+    monkeypatch.setattr(serve, "AGREE_HOLDERS", 6)
+    monkeypatch.setattr(serve, "OTHERS_USD", 220_000)
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    held = dict.fromkeys(range(1, 7), (40_000, 100))
+    assert _msft_lines(http_mock, {**held, 9: (360_000, 900)},
+                       {**held, 7: (360_000, 100), 8: (200_000, 100), 9: (360_000, 100)},
+                       also={8: _h("ISSUER 037833100", "037833100", 300_000, 100)}) == (
+        (700.0 + 100 + 900, 7 * 40_000.0 + 200_000 + 360_000),
+        {("value_row_replaced", "2000007"), ("share_row_replaced", "2000009")})
+
+
+def test_a_line_at_the_price_of_the_issuers_main_line_is_counted_there_2959(monkeypatch, http_mock):
+    """#2959, live Franklin's BAC-PL 2025 Q3: 8 million shares of Bank of America's common stock under the CUSIP of its
+    $1,200 preferred. HEI is at $200 and HEI-A at $1,000. Filer 5 writes 1,000 HEI under HEI-A's CUSIP beside its own 100
+    of each, filer 6 as its only line of the two: both go to HEI. Filer 7's line is 5 % off HEI's price: it stays. So
+    does filer 8's in HEI's CUSIP at the price of HEI-A, which fewer hold."""
+    monkeypatch.setattr(serve, "AGREE_HOLDERS", 4)
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    hei, heia = "422806109", "422806208"
+    monkeypatch.setitem(ox.SPINE_CUSIPS, "HEI", hei)
+    monkeypatch.setitem(ox.SPINE_CUSIPS, "HEI-A", heia)
+    ox.make_spine((*ox.SPINE_TICKERS, "HEI", "HEI-A"))
+    e = ox.Edgar()
+    both = [_h("HEICO CORP", hei, 20_000, 100), _h("HEICO CORP CL A", heia, 100_000, 100)]
+    odd = {5: [*both, _h("HEICO CORP CL A", heia, 200_000, 1_000)], 6: [_h("HEICO CORP CL A", heia, 200_000, 1_000)],
+           7: [both[0], _h("HEICO CORP CL A", heia, 21_000, 100)], 8: [_h("HEICO CORP", hei, 100_000, 100)],
+           9: both[:1]}
+    e.add_day("2026-10-27", [_f(f"000200000{i}-26-00000{i}", 2000000 + i, "2026-10-27", [*_book(), *odd.get(i, both)])
+                             for i in range(1, 10)])
+    e.install(http_mock)
+    _thirteen_f(as_of="2026-10-28")
+    row = _serve()
+    assert _served("SELECT ticker, shares, value, holders FROM sec13f_ticker_period WHERE ticker LIKE 'HEI%' ORDER BY 1") == [
+        ("HEI", 700.0 + 2_000 + 100, 7 * 20_000.0 + 400_000 + 100_000, 9),
+        ("HEI-A", 500.0 + 100, 500_000.0 + 21_000, 6)]
+    assert [(r["ticker"], r["cik"], r["how"], r["shares"], r["value"], r["filed_shares"], r["filed_value"])
+            for r in read.corrected_13f()] == [
+        ("HEI", "2000005", "class", 1_000.0, 200_000.0, 0.0, 0.0), ("HEI", "2000006", "class", 1_000.0, 200_000.0, 0.0, 0.0),
+        ("HEI-A", "2000005", "class", 0.0, 0.0, 1_000.0, 200_000.0),
+        ("HEI-A", "2000006", "class", 0.0, 0.0, 1_000.0, 200_000.0)]
+    issues = _issues()
+    assert {key for k, key in issues if k == "class_row_moved"} == {
+        f"2000005|2026-09-30|{heia}", f"2000006|2026-09-30|{heia}"}
+    assert issues[("class_row_moved", f"2000005|2026-09-30|{heia}")] == (
+        f"MANAGER 2000005, 2026-09-30, {heia}: 1,000 shares ($200,000) at the price of {hei}, the issuer's main line: "
+        "counted there")
+    assert not any(k.endswith("_row_replaced") for k, _ in issues)
+    assert "2 holdings at the price of their issuer's main line" in row["note"]
+
+
+def test_a_warrant_or_a_preferred_at_the_price_of_the_share_is_not_the_share_2959(monkeypatch, http_mock):
+    """#2959: VALUE over shares is the price of the issuer's share ($200) under the CUSIP of its $10 warrant or its $1,000
+    preferred. 7's line says warrant: 5,000 of them, read at $10. 8's under the same CUSIP says COM, so it can be either and
+    stays. 9's 150 preferreds stay too; 10's 700 are more than the other holders' 600, as Franklin's Bank of America
+    shares were, so they are the share, and so are 11's 1,000 under class A, though VALUE over the price is its count of
+    June."""
+    monkeypatch.setattr(serve, "AGREE_HOLDERS", 4)
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    share, a, warrant, preferred = lines = ("422806109", "422806208", "422806117", "422806307")
+    for ticker, cusip in zip(("HEI", "HEI-A", "HEI-WT", "HEI-PA"), lines):
+        monkeypatch.setitem(ox.SPINE_CUSIPS, ticker, cusip)
+    ox.make_spine((*ox.SPINE_TICKERS, "HEI", "HEI-A", "HEI-WT", "HEI-PA"))
+
+    def line(cusip, px, shares, title):
+        return _h("HEICO CORP", cusip, px * shares, shares, title=title)
+    all_four = [line(share, 200, 100, "COM"), line(a, 1_000, 100, "CL A"), line(warrant, 10, 100, "*W EXP 08/13/202"),
+                line(preferred, 1_000, 100, "DEP SHS PFD")]
+    june = {i: all_four for i in range(1, 7)} | {11: [line(a, 1_000, 200, "CL A")]}
+    september = {i: all_four for i in range(1, 7)} | {
+        7: [line(warrant, 200, 5_000, "WARRANT")], 8: [line(warrant, 200, 5_000, "COM")],
+        9: [line(preferred, 200, 150, "PFD SER A")], 10: [line(preferred, 200, 700, "PFD SER A")],
+        11: [line(a, 200, 1_000, "CL A")]}
+    e = ox.Edgar()
+    for n, (day, period, held) in enumerate([("2026-08-10", "06-30-2026", june), ("2026-10-27", "09-30-2026", september)]):
+        e.add_day(day, [_f(f"00020000{i:02d}-26-{20 * n + i:06d}", 2000000 + i, day, [*_book(), *held.get(i, [])], period=period)
+                        for i in range(1, 12)])
+    e.install(http_mock)
+    for day in ("2026-08-10", "2026-10-27"):
+        _thirteen_f(mode="backfill", **{"from": day, "to": day})
+    _serve()
+    assert _served("SELECT ticker, shares, value FROM sec13f_ticker_period WHERE ticker LIKE 'HEI%' AND period = ? "
+                   "ORDER BY 1", Q3) == [
+        ("HEI", 600.0 + 700 + 1_000, 120_000.0 + 140_000 + 200_000), ("HEI-A", 600.0, 600_000.0),
+        ("HEI-PA", 600.0 + 150, 600_000.0 + 30_000), ("HEI-WT", 600.0 + 2 * 5_000, 6_000.0 + 50_000 + 1_000_000)]
+    assert [(r["ticker"], r["cik"], r["how"]) for r in read.corrected_13f(["HEI-WT", "HEI-PA", "HEI-A"])] == [
+        ("HEI-A", "2000011", "class"), ("HEI-PA", "2000010", "class"), ("HEI-WT", "2000007", "near value")]
+
+
+def test_what_a_13f_line_says_it_is_2959():
+    """#2959: ``TITLE_KIND`` over titles as filers and the SEC's list write them."""
+    for kind, titles in [
+            (serve.SHARE, ["COM", "com", "CL B NEW", "SPONSORED ADS", "AMERICAN DEPOSITARY SHS", "AMERN DEP SHS", "SH BEN INT", "ORD SHS",
+                           "COM UNIT LTD PTN", "UNIT LTD PARTN", "S&P500 EQL WT ETF", "EQUAL WT ETF", "COM W/RTS TO PUR"]),
+            (serve.WARRANT, ["*W EXP 08/13/202", "WT EXP 010130", "Warrant", "WTS", "RIGHT 99/99/9999"]),
+            (serve.UNIT, ["UNIT 99/99/9999", "UNIT 1 COM & 1/2"]),
+            (serve.PREFERRED, ["7.25%CNV PFD L", "DEP SHS PFD", "PFD UNIT LTD PTN", "DEPOSITARY SHS", "SPON ADR PFD"]), (None, ["", " ", None])]:
+        for title in titles:
+            assert duckdb.execute(f"SELECT {serve.TITLE_KIND.format('t')} FROM (SELECT ?::TEXT AS t)",
+                                  [title]).fetchone() == (kind,), title
+
+
+def _msft_lines(http_mock, june: dict, sept: dict, second: dict | None = None, also: dict | None = None):
     """Serve two quarters in which filer ``i`` writes the MSFT line ``(value, shares)`` of ``june`` and of ``sept``, beside
-    five other names, and in September that of ``second`` too; then September's ``(shares, value)`` of MSFT and the lines
-    that were corrected."""
+    five other names, and in September that of ``second`` and the holding of ``also`` too; then September's
+    ``(shares, value)`` of MSFT and the lines that were corrected."""
     ox.make_spine()
     e = ox.Edgar()
     for n, (day, period, lines) in enumerate([("2026-08-10", "06-30-2026", june), ("2026-10-27", "09-30-2026", sept)]):
         e.add_day(day, [_f(f"00020000{i:02d}-26-{20 * n + i:06d}", 2000000 + i, day,
                            [*(_h("ISSUER 594918104", "594918104", *x) for x in (line, (n and second or {}).get(i)) if x),
-                            *_book()[1:]], period=period)
+                            *_book()[1:], *(h for h in [(n and also or {}).get(i)] if h)], period=period)
                         for i, line in lines.items()])
     e.install(http_mock)
     for day in ("2026-08-10", "2026-10-27"):
