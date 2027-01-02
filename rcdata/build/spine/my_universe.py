@@ -353,25 +353,29 @@ def _etfs(con: duckdb.DuckDBPyConnection, rules: Rules) -> list[dict]:
 
 def priced_since(tickers: list[str], since: date, traded: bool = False) -> set[str] | None:
     """The tickers with a bar on or after ``since`` in the raw Alpaca or Yahoo bar Parquet (``traded``: a bar with a
-    volume), or None when neither has a bar of any name since then: an input outage, files that are only old among
-    them, is no evidence that a name stopped trading."""
+    volume), or None when there is neither, or when one of the two has files and no bar of any name since then: an input
+    outage is no evidence that a name stopped trading, and each source covers names the other has not."""
     root = base.parquet_root()
-    alpaca = [f for f in (root / "alpaca" / "bars").glob("date=*/part-0.parquet")
-              if f.parent.name[5:] >= since.isoformat()]
+    stored = list((root / "alpaca" / "bars").glob("date=*/part-0.parquet"))
+    alpaca = [f for f in stored if f.parent.name[5:] >= since.isoformat()]
     yahoo = sorted((root / "yfinance" / "bars").glob("ticker=*/part-0.parquet"))
-    if not alpaca and not yahoo:
+    if (stored and not alpaca) or not (alpaca or yahoo):
         return None
     wanted = {str(t).strip().upper() for t in tickers if str(t or "").strip()}
+    files_of = {name: files for name, files in (("alpaca", alpaca), ("yahoo", yahoo)) if files}
     bars = " UNION ALL ".join(
-        f"SELECT ticker, {'volume > 0' if traded else 'TRUE'} AS counts FROM read_parquet("
+        f"SELECT '{name}' AS source, ticker, {'volume > 0' if traded else 'TRUE'} AS counts FROM read_parquet("
         f"[{', '.join(base.sql_path(f) for f in files)}], union_by_name = true) "
-        f"WHERE session_date >= DATE '{since.isoformat()}'" for files in (alpaca, yahoo) if files)
+        f"WHERE session_date >= DATE '{since.isoformat()}'" for name, files in files_of.items())
     con = base.scratch_con()
     try:
-        seen = con.execute(f"SELECT ticker, coalesce(bool_or(counts), FALSE) FROM ({bars}) GROUP BY 1").fetchall()
+        seen = con.execute(f"SELECT source, ticker, coalesce(bool_or(counts), FALSE) FROM ({bars}) GROUP BY 1, 2"
+                           ).fetchall()
     finally:
         con.close()
-    return {t for t, counts in seen if counts and t in wanted} if seen else None
+    if {source for source, _, _ in seen} != set(files_of):
+        return None
+    return {t for _, t, counts in seen if counts and t in wanted}
 
 
 def _dead_funds(etfs: list[dict], as_of: date) -> set[str]:
@@ -410,7 +414,8 @@ def _form_25(ciks: dict[str, str | None], since: date, as_of: date) -> set[str]:
 def _first_listed(con: duckdb.DuckDBPyConnection) -> dict[str, date]:
     """``{ticker: day}`` of the first stored SEC list that holds the ticker under the company that has it now."""
     return dict(con.execute("SELECT s.ticker, min(h.source_as_of) FROM security s JOIN stg_sec_all h "
-                            "ON h.ticker = s.ticker AND h.cik = s.cik GROUP BY 1").fetchall())
+                            "ON h.ticker = s.ticker AND h.cik = s.cik "
+                            "WHERE h.source_as_of IS NOT NULL GROUP BY 1").fetchall())
 
 
 def _untraded_stocks(stocks: list[dict], live: list[dict] | None, as_of: date,
@@ -420,29 +425,32 @@ def _untraded_stocks(stocks: list[dict], live: list[dict] | None, as_of: date,
     :data:`DELISTED_SESSIONS` when a Form 25 is filed. A trade is a day with a volume, in Compustat (by the security or
     its ticker), Alpaca or Yahoo: Compustat and Yahoo go on pricing a halted stock without one (SVA, halted since February 2019, had a Yahoo day in November 2026).
 
-    A Form 25 alone says little: it may be for a warrant, a note or another exchange (59 of the 66 members with one in 60
-    days traded on). A stock that first entered less than :data:`DEAD_DAYS` days ago is not asked: it may not trade yet
-    (#3009: RZRA, TRCX), nor one whose company is that new on the ticker (``first_listed``). The first day
-    comes from the changes table too. A stock that left by this rule stays out until its first trade in
-    Compustat, which prices members and others alike. A session is a day with at least half of Compustat's usual number
-    of trades, so a day that is only half loaded is none. No member is dropped with fewer sessions than that in Compustat's files, or while neither
-    Alpaca nor Yahoo has a bar of anybody.
+    A Form 25 alone says little: it may be for a warrant, a note or another exchange (59 of the 66 members with one in
+    60 days traded on). A stock that first entered less than :data:`DEAD_DAYS` days ago is not asked: it may not trade
+    yet (#3009: RZRA, TRCX), nor one whose company is that new on the ticker (``first_listed``). The first day comes
+    from the changes table too. A stock that left by this rule stays out until its first trade, in Compustat, which
+    prices members and others alike, or in Alpaca or Yahoo. A session is a day with at least half of Compustat's usual
+    number of trades, so a day that is only half loaded is none. No member is dropped with fewer sessions than that in
+    Compustat's files, or while Alpaca or Yahoo is out (:func:`priced_since`).
 
-    ``shown`` are the ones Compustat still prices in the newest sessions, without a trade: the stock is silent, not the
-    file. Of the others, when more than :data:`MAX_UNPRICED` members would leave at once, none does (``rows``).
+    ``shown`` are the ones with no trade in the :data:`UNTRADED_SESSIONS` that Compustat still prices in the newest:
+    the stock is silent, not the file. Not one that leaves by its Form 25: five days without volumes may be the
+    file's. Of the others, when more than :data:`MAX_UNPRICED` members would leave at once, none does (``rows``).
 
-    shortcut: Yahoo and Alpaca are asked for members only, so a dropped stock comes back by Compustat's trade or a manual
-    add; one that trades only where the Compustat pull does not look (never on a big exchange) needs the add."""
+    shortcut: Yahoo and Alpaca are asked for members and the watch list only, so a dropped stock off that list comes
+    back by Compustat's trade or a manual add; one that trades only where the Compustat pull does not look (never on a
+    big exchange) needs the add."""
     members = {r["ticker"] for r in live or []}
     came = [(r["ticker"], r["entered_on"]) for r in live or []]
     left: dict[str, tuple[date, str]] = {}                      # left by this rule and not back since -> when and why
     for r in sorted(stage.live_rows(CHANGES, ["ticker", "change", "reason", "as_of"]) or [],
                     key=lambda r: (r["as_of"] or date.min, r["change"] == LEFT)):
+        t, why = r["ticker"], str(r["reason"] or "")
         if r["change"] == ENTERED:
-            came.append((r["ticker"], r["as_of"]))
-            left.pop(r["ticker"], None)
-        elif r["ticker"] not in members and str(r["reason"] or "").startswith((NO_TRADE, FORM_25)):
-            left[r["ticker"]] = (r["as_of"], r["reason"])
+            came.append((t, r["as_of"]))
+            left.pop(t, None)
+        elif r["as_of"] is not None and t not in members and why.startswith((NO_TRADE, FORM_25)):
+            left[t] = (r["as_of"], why)
     long_ago = as_of - timedelta(days=DEAD_DAYS)
     old = {t for t, day in came if day is not None and day <= long_ago and first_listed.get(t, date.min) <= long_ago}
     files = etf_mod.secd_files(as_of)
@@ -487,12 +495,19 @@ def _untraded_stocks(stocks: list[dict], live: list[dict] | None, as_of: date,
             back = left[t][0] - timedelta(days=DELISTED_SESSIONS)
             if all(last.get(k, date.min) < back for k in keys_of(s)):
                 out[t] = left[t][1]
+    # One that is still asked (the watch list) may trade where Compustat does not look. A trade older than the sessions
+    # has brought it back in its own time, so the many that left long ago are one question.
+    asked_since = {t: max(left[t][0], days[-1]) for t in out}
+    for day in sorted(set(asked_since.values())):
+        for t in priced_since(sorted(t for t in asked_since if asked_since[t] == day), day, traded=True) or ():
+            del out[t]
     for tickers, since, why in (
             (sorted(filed), days[DELISTED_SESSIONS - 1], f"{FORM_25}, no trade in {DELISTED_SESSIONS} sessions"),
             ([s["ticker"] for s in long], days[-1], f"{NO_TRADE} in {UNTRADED_SESSIONS} sessions")):
         barred = priced_since(tickers, since, traded=True) if tickers else set()
         out.update({t: why for t in tickers if t not in (members if barred is None else barred)})
-    return out, {s["ticker"] for s in cand if any(k in seen for k in keys_of(s))}
+    return out, {s["ticker"] for s in cand if out.get(s["ticker"], "").startswith(NO_TRADE)
+                 and any(k in seen for k in keys_of(s))}
 
 
 def _rows(con: duckdb.DuckDBPyConnection, sql: str) -> list[dict]:

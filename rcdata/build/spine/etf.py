@@ -453,7 +453,7 @@ def daily_tickers(tickers: list[str], as_of: date | None = None) -> dict[str, tu
 
 def over_the_counter(as_of: date | None = None) -> dict[tuple[str, str], tuple[str, date]]:
     """``{(gvkey, iid): (ticker, day)}`` of the Compustat series that stand over the counter on their own newest priced
-    day, however long ago and with a trade or without: a stock back on an exchange has a newer day there."""
+    day in the newest two years of files, with a trade or without: a stock back on an exchange has a newer day there."""
     files = secd_files(as_of)
     if not files:
         return {}

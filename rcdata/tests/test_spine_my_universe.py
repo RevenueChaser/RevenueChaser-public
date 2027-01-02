@@ -802,6 +802,11 @@ def test_priced_since_reads_the_alpaca_and_yahoo_bars_on_or_after_the_day():
     # files that are only old are an outage, not a silence of every name (outside read of PR 3331, point 1)
     assert my_universe.priced_since(["ANEW"], date(2026, 12, 11)) is None
     assert my_universe.priced_since(["ZZZ"], date(2026, 12, 10)) == set()
+    # one source out is an outage of the names only it covers
+    (root / "yfinance/bars/ticker=YNEW/part-0.parquet").unlink()
+    assert my_universe.priced_since(["YOLD"], date(2026, 12, 1)) is None
+    (root / "yfinance/bars/ticker=YOLD/part-0.parquet").unlink()
+    assert my_universe.priced_since(["ANEW"], date(2026, 12, 1)) == {"ANEW"}
 
 
 # ── stocks that do not trade (#3009, #3320) ─────────────────────────────────────────────────────────────────────────
@@ -955,6 +960,18 @@ def test_any_number_of_stocks_that_compustat_prices_without_a_trade_may_leave(li
     assert rows == {} and not [d for _, key, d in issues if key == "short_file"]
 
 
+def test_many_stocks_that_would_leave_by_a_form_25_at_once_are_still_a_short_file(live_my_universe, monkeypatch):
+    """Five sessions of prices without volumes may be Compustat's gap: 59 of 66 members with a Form 25 traded on."""
+    names = [f"S{i:02d}" for i in range(my_universe.MAX_UNPRICED + 1)]
+    for i in range(len(names)):
+        _form(100 + i, "25-NSE", "2026-10-20")
+    live_my_universe(rows=[_live_stock(t, date(2026, 8, 1)) for t in names])
+    _bars(monkeypatch)
+    put_secd(_MARKET + [r for i, t in enumerate(names) for r in _halted(f"1{i:05d}", t, date(2026, 10, 28), days=1)])
+    rows, _, issues = _rows(_con([_sec(t, gvkey=f"1{i:05d}", iid="01", cik=str(100 + i)) for i, t in enumerate(names)]))
+    assert sorted(rows) == names and [d for _, key, d in issues if key == "short_file"]
+
+
 def test_a_session_that_is_only_half_loaded_is_no_session(live_my_universe, monkeypatch):
     """Point 1: five days on which Compustat has one stock of ten do not make the other nine silent for five sessions."""
     market = [r for i in range(9) for r in series(f"2{i:05d}", "01", f"M{i}", 60, 1e6, last=date(2026, 10, 28))]
@@ -981,6 +998,9 @@ def test_a_stock_that_left_by_its_form_25_stays_out_when_the_form_is_old(live_my
     assert sorted(_rows(con)[0]) == ["MSFT"]                    # no Compustat file at all
     put_secd(_MARKET + series("000011", "01", "OLDF", 1, 1e6, last=date(2026, 9, 20)))
     assert sorted(_rows(con)[0]) == ["MSFT"]
+    asked = _bars(monkeypatch, "OLDF")                          # on the watch list: Yahoo is still asked
+    assert sorted(_rows(con)[0]) == ["MSFT", "OLDF"] and asked[0] == (["OLDF"], date(2026, 10, 5))
+    _bars(monkeypatch)
     put_secd(_MARKET + series("000011", "01", "OLDF", 1, 1e6, last=date(2026, 10, 30)))
     assert sorted(_rows(con)[0]) == ["MSFT", "OLDF"]
 
