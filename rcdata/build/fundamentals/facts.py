@@ -1331,7 +1331,8 @@ class _Index:
     balance sheet can all end on one day, so a lookup asks for its own span first (the Opus review's N5). Per
     ``(concept, start, end, unit)`` also the oldest ``(filed, accn, value)``: the first-reported value (#277 A2).
     ``basis``: ``(accn, end, value)`` to the ``basis`` ``_in_usd`` gave the fact (#2840). ``owed``: ``_most_owed``.
-    ``da_in_reports``: what each annual report ``(filed, accn)`` gave a D&A tag (``DA_LINES``) on a span, in USD (#3344). ``due``: ``_falling_due``."""
+    ``da_in_reports``: what each annual report ``(filed, accn)`` gave a D&A tag (``DA_LINES``) on a span, in USD (#3344).
+    ``due``: ``_falling_due``."""
 
     def __init__(self, facts: dict):
         self.form: dict[str, str] = {}
@@ -1364,7 +1365,7 @@ class _Index:
                                 span + (unit,), ("~", "~", 0.0))[:2] and (concept, accn, *span[1:], val) not in computed:
                             self.first_at_span[span + (unit,)] = (filed, accn, float(val))
                         if concept in da_tags and unit == "USD" and f.get("form") in _ANNUAL_FORMS and isinstance(val, (int, float)):
-                            self.da_in_reports.setdefault(span, {})[(filed, accn)] = float(val)
+                            self.da_in_reports.setdefault(span, {}).setdefault((filed, accn), float(val))
                         held = self.at_span.get(span, ("", ""))
                         # The USD copy of a converted fact (``_in_usd``) carries the same filing as its original
                         # unit, which comes first: it still gives the span its USD value (#2434).
@@ -1539,11 +1540,12 @@ def _depreciation(out: dict[str, dict], index: _Index) -> dict | None:
 # tags a wider line on the year. JAZZ FY2025: `DepreciationDepletionAndAmortization` 41.6 m, the tangible part, tagged
 # on the 10-K only, against four quarters of `Depreciation` + `AmortizationOfIntangibleAssets` (696.3 m), a sum the
 # 10-K tags on the year too (41.636 + 654.661 m). Research R3 on the newest year of 3,455 companies: 51 of the 170 years
-# off by more than 2 % land inside it, none is lowered. The lines, in the extraction's rung order (``_depreciation``); the
-# last is for a report that puts its depreciation alone under the wide tag (National CineMedia 2017: 11.0 + 26.6 m, #3550).
+# off by more than 2 % land inside it, none is lowered. The lines, in the extraction's rung order (``_depreciation``).
 DA_LINES = (("DepreciationDepletionAndAmortization",), ("DepreciationAmortizationAndAccretionNet",),
-            ("DepreciationAndAmortization",), ("Depreciation", "AmortizationOfIntangibleAssets"),
-            ("DepreciationAndAmortization", "AmortizationOfIntangibleAssets"))
+            ("DepreciationAndAmortization",), ("Depreciation", "AmortizationOfIntangibleAssets"))
+# The last resort: a wide tag a report uses for its depreciation alone, and the amortization beside it (#3550). Aon 2017:
+# 187 + 704 m; National CineMedia 2017: 11.0 + 26.6 m. Only where the wide tag is the smaller: it cannot hold the other then.
+DA_ALONE = tuple((*line, "AmortizationOfIntangibleAssets") for line in DA_LINES[:3])
 DA_TOLERANCE = 0.02
 
 
@@ -1556,7 +1558,8 @@ def _da_on_span(index: _Index, concepts: tuple[str, ...], start: str,
     if any(p is None or index.form.get(p[1]) not in _ANNUAL_FORMS for p in newest):
         return None
     given = [index.da_in_reports.get((c, start, end), {}) for c in concepts]
-    whole = {p: sum(g[p] for g in given) for p in given[0] if all(g.get(p, -1) >= 0 for g in given)}
+    whole = {p: sum(g[p] for g in given) for p in given[0] if all(g.get(p, -1) >= 0 for g in given)
+             and (concepts not in DA_ALONE or given[0][p] < given[1][p])}
     return (whole[max(whole)], max(whole), set(whole.values())) if whole else None
 
 
@@ -1585,7 +1588,7 @@ def _widen_year_da(rows: list[dict], index: _Index) -> None:
 
         def off(value: float) -> float:
             return min(abs(value / t - 1) for t in (total, first_total) if t > 0)
-        lines = [(c, *hit) for c in DA_LINES if (hit := _da_on_span(index, c, start.isoformat(), end.isoformat()))]
+        lines = [(c, *hit) for c in DA_LINES + DA_ALONE if (hit := _da_on_span(index, c, start.isoformat(), end.isoformat()))]
         own = any(value == year["value"] and min(map(off, given)) <= DA_TOLERANCE for _, value, _, given in lines)
         # Only a line filed with the served year or later: a restated year is never lifted back to an older 10-K's
         # line (Fable review of PR 2232, F4).
@@ -1595,8 +1598,8 @@ def _widen_year_da(rows: list[dict], index: _Index) -> None:
         if not wider:
             continue
         # A line that fits as it stands today goes before one that fits only as an older report gave it.
-        concepts, value, p, _ = min(wider, key=lambda w: now if (now := abs(w[1] / total - 1)) <= DA_TOLERANCE
-                                    else 1 + min(map(off, w[3])))
+        concepts, value, p, _ = min(wider, key=lambda w: (w[0] in DA_ALONE, now if (now := abs(w[1] / total - 1))
+                                                          <= DA_TOLERANCE else 1 + min(map(off, w[3]))))
         first = {"first_value": None, "first_accn": None, "first_filed": None}
         if len(concepts) == 1:
             first.update(_first(index, concepts, "USD", start.isoformat(), end.isoformat(), p))
