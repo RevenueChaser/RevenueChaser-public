@@ -107,7 +107,10 @@
     CUSIP of its $1,200 preferred, 2025 Q3): VALUE over shares is, within 1 % (``SWAP_ROOM``), the price of the issuer's
     most widely held CUSIP (its first six characters), one of ``AGREE_HOLDERS`` holders or more. Both columns are right
     and the CUSIP is not, so the line is counted under that one (``class``). Only the most widely held: a fund family has
-    a hundred lines under one issuer, and some price of theirs is always near.
+    a hundred lines under one issuer, and some price of theirs is always near. Read before VALUE over price is taken for
+    the count, and not where the line can be what its CUSIP says at a wrong price (``TITLE_KIND``, its own title or most
+    holders'): a warrant or right is read at its own price (as filed when its own title says share), a unit is not moved, a
+    preferred only when the filer has more of it than all the holders whose lines agree, as Franklin has.
 
   Any other such line stays as filed. Measured over 54 quarters (28 Dec 2026): judged by the quarter before alone, the
   quarter after gave the same answer in 92-94 % of the 13,500 lines where it gave one, and the whole report's answer
@@ -320,6 +323,14 @@ REPEATED = 0.5                           # an amendment with more of a report's 
 ASIDE = 0.05                             # options and principal a report given again may lack or change, of its value
 NEAR = 10.0                              # a count this near the filer's next quarter is the same position
 SAME = 1.25                              # a count this near the filer's own of a quarter beside it is the same (#2959)
+# What a line's title says it is (#2959), the first that fits: a warrant or a right, a unit, a preferred or the depositary
+# share of one (an American depositary share is none); any other title is a share's, and no title says nothing.
+WARRANT, UNIT, PREFERRED, SHARE = 1, 2, 3, 0
+TITLE_KIND = (r"CASE WHEN coalesce(trim({0}), '') = '' THEN NULL WHEN upper({0}) = 'COM' THEN 0 "
+              r"WHEN regexp_matches(upper({0}), '\bWARR|\bWRNT|\bWTS?\b|\bW\W*EXP\b|\bRTS?\b|\bRIGHTS?\b') THEN 1 "
+              r"WHEN regexp_matches(upper({0}), '\bUNITS?\b|\bUTS?\b') THEN 2 "
+              r"WHEN regexp_matches(upper({0}), 'PFD|PREF|PERP|%') OR (regexp_matches(upper({0}), '\bDEP\b|DEPOSIT[AO]RY') "
+              r"AND NOT regexp_matches(upper({0}), '\bAD[RS]S?\b|AMERICAN|SPON')) THEN 3 ELSE 0 END")
 AS_FILED = 1.05                          # a value counted this near the filed one is the filed one: no mark (#3167)
 STEADY = 2.0                             # a price that moved less than this to that quarter: that quarter can judge
 SPLIT = 1.45                             # holders' counts that moved by less (3 for 2, rounded) traded: no split
@@ -1422,12 +1433,13 @@ class OwnershipServe:
             HAVING (omitted AND sum(f.holdings) <= 1 AND max(f.entry_total) > 1) IS NOT TRUE""")
         long_cols = [("accession", "TEXT"), ("cik", "TEXT"), ("period", "DATE"), ("cusip", "TEXT"),
                      ("name_of_issuer", "TEXT"), ("shares", "DOUBLE"), ("value_usd", "DOUBLE"),
-                     ("value_scale", "INTEGER"), ("filer_name", "TEXT"), ("cover_value", "DOUBLE")]
+                     ("value_scale", "INTEGER"), ("filer_name", "TEXT"), ("cover_value", "DOUBLE"), ("kind", "TINYINT")]
         _empty(con, "_long", long_cols)
         if files:
             con.execute(f"""INSERT INTO _long
                 SELECT h.accession, h.cik, {common.quarter_end('h.period')}, upper(h.cusip), h.name_of_issuer,
-                       h.shares, h.value_usd, f.value_scale, f.filer_name, f.value_total * f.value_scale
+                       h.shares, h.value_usd, f.value_scale, f.filer_name, f.value_total * f.value_scale,
+                       {TITLE_KIND.format('h.title_of_class')}
                 FROM {common.files_sql(files)} h
                 JOIN _active a ON a.accession = h.accession
                 JOIN {sec13f.TABLE} f ON f.accession = h.accession
@@ -1596,7 +1608,7 @@ class OwnershipServe:
         # #2959: a line 3 to 300 times off, where the filer's own quarters or its report's total say which column it is, or
         # the price is the one of the issuer's main line: that is two rows, gone from the CUSIP filed and added to the other.
         _by_period(con, periods, "_rowfix", f"""
-            WITH g AS (SELECT l.rowid AS rid, l.cik, l.cusip, l.filer_name, l.shares, p.px, x.names,
+            WITH g AS (SELECT l.rowid AS rid, l.cik, l.cusip, l.filer_name, l.kind, l.shares, p.px, x.names,
                               coalesce(x.factor, 1.0) AS factor, l.value_usd * coalesce(x.factor, 1.0) AS value,
                               x.ratio * coalesce(x.factor, 1.0) AS ratio, value / l.shares / p.px AS off
                        FROM _long l JOIN _px p ON p.cusip = l.cusip AND p.period = l.period
@@ -1662,17 +1674,31 @@ class OwnershipServe:
                             AND off BETWEEN {1 / AGREE_BAND!r} AND {AGREE_BAND!r}
                           GROUP BY cusip HAVING count(DISTINCT cik) >= {AGREE_HOLDERS}
                           QUALIFY row_number() OVER (PARTITION BY issuer ORDER BY count(DISTINCT cik) DESC, cusip) = 1),
-                 k AS MATERIALIZED (SELECT m.*, main.main, CASE
-                              -- a count over a split first: as it stands it is on the other share basis, and a holder's
-                              -- own count says more than its report's total
-                              WHEN s.turned_priced AND NOT s.turned_any_filed AND s.any_filed IS NOT TRUE
-                                   THEN 'near shares'
+                 -- what most holders' titles say a CUSIP is
+                 title AS (SELECT cusip, kind FROM g WHERE kind IS NOT NULL AND left(cusip, 6) IN (SELECT issuer FROM main)
+                           GROUP BY cusip, kind QUALIFY row_number() OVER (
+                               PARTITION BY cusip ORDER BY count(DISTINCT cik) DESC, kind DESC) = 1),
+                 -- the lines at the price of their issuer's main share: what the title says, or else the CUSIP's; the
+                 -- shares of a filer in all such lines of the CUSIP
+                 other AS (SELECT m.rid, main.main, m.kind AS own, sum(m.shares) OVER (PARTITION BY m.cik, m.cusip) AS lot,
+                                  CASE WHEN {WARRANT} IN (m.kind, t.kind) THEN {WARRANT} WHEN {UNIT} IN (m.kind, t.kind) THEN {UNIT}
+                                       WHEN {PREFERRED} IN (m.kind, t.kind) THEN {PREFERRED} ELSE {SHARE} END AS kind
+                           FROM m JOIN main ON main.issuer = left(m.cusip, 6) AND main.main <> m.cusip
+                                           AND {_near("m.value / m.shares", "main.main_px", SWAP_ROOM)}
+                           LEFT JOIN title t ON t.cusip = m.cusip
+                           WHERE main.main NOT IN (SELECT cusip FROM title WHERE kind <> {SHARE})),
+                 k AS MATERIALIZED (SELECT m.*, o.main, CASE
+                              -- the filer's own count first, over a split before the one as it stands; then the price of
+                              -- the issuer's main share, which fits VALUE over price by less chance than another count does
                               WHEN s.turned_filed AND NOT s.turned_any_priced AND s.any_priced IS NOT TRUE
                                    THEN 'near value'
-                              WHEN s.all_priced AND NOT s.any_filed THEN 'near shares'
                               WHEN s.all_filed AND NOT s.any_priced THEN 'near value'
-                              WHEN main.main <> m.cusip AND {_near("m.value / m.shares", "main.main_px", SWAP_ROOM)}
-                                   THEN 'class'
+                              -- a warrant at the share's price; one titled as a share can be either, and stays
+                              WHEN o.kind = {WARRANT} AND o.own IS DISTINCT FROM {SHARE} THEN 'near value'
+                              WHEN o.kind = {SHARE} OR (o.kind = {PREFERRED} AND o.lot > sure.held) THEN 'class'
+                              WHEN s.turned_priced AND NOT s.turned_any_filed AND s.any_filed IS NOT TRUE
+                                   THEN 'near shares'
+                              WHEN s.all_priced AND NOT s.any_filed THEN 'near shares'
                               WHEN s.cik IS NULL AND m.off < 1 AND m.names >= {MIN_NAMES}
                                    AND {_near("m.ratio", "1.0", SAME)} AND {_near("b.cover", "b.value", SWAP_WIDE)}
                                    AND m.shares * m.px > greatest(b.cover, b.value) THEN 'near shares'
@@ -1680,7 +1706,7 @@ class OwnershipServe:
                                    AND m.value / m.px > sure.held THEN 'near value'
                               END AS how
                        FROM m JOIN sure USING (cusip) LEFT JOIN seen s ON s.cik = m.cik AND s.cusip = m.cusip
-                       LEFT JOIN book b ON b.cik = m.cik LEFT JOIN main ON main.issuer = left(m.cusip, 6))
+                       LEFT JOIN book b ON b.cik = m.cik LEFT JOIN other o ON o.rid = m.rid)
             SELECT rid, cik, CAST(? AS DATE), cusip, filer_name, value, factor, shares, how,
                    CASE how WHEN 'near shares' THEN value WHEN 'class' THEN 0 ELSE shares * px END,
                    CASE how WHEN 'near shares' THEN value / px WHEN 'class' THEN 0 ELSE shares END

@@ -818,6 +818,57 @@ def test_a_line_at_the_price_of_the_issuers_main_line_is_counted_there_2959(monk
     assert "2 holdings at the price of their issuer's main line" in row["note"]
 
 
+def test_a_warrant_or_a_preferred_at_the_price_of_the_share_is_not_the_share_2959(monkeypatch, http_mock):
+    """#2959: VALUE over shares is the price of the issuer's share ($200) under the CUSIP of its $10 warrant or its $1,000
+    preferred. 7's line says warrant: 5,000 of them, read at $10. 8's under the same CUSIP says COM, so it can be either and
+    stays. 9's 150 preferreds stay too; 10's 700 are more than the other holders' 600, as Franklin's Bank of America
+    shares were, so they are the share, and so are 11's 1,000 under class A, though VALUE over the price is its count of
+    June."""
+    monkeypatch.setattr(serve, "AGREE_HOLDERS", 4)
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    share, a, warrant, preferred = lines = ("422806109", "422806208", "422806117", "422806307")
+    for ticker, cusip in zip(("HEI", "HEI-A", "HEI-WT", "HEI-PA"), lines):
+        monkeypatch.setitem(ox.SPINE_CUSIPS, ticker, cusip)
+    ox.make_spine((*ox.SPINE_TICKERS, "HEI", "HEI-A", "HEI-WT", "HEI-PA"))
+
+    def line(cusip, px, shares, title):
+        return _h("HEICO CORP", cusip, px * shares, shares, title=title)
+    all_four = [line(share, 200, 100, "COM"), line(a, 1_000, 100, "CL A"), line(warrant, 10, 100, "*W EXP 08/13/202"),
+                line(preferred, 1_000, 100, "DEP SHS PFD")]
+    june = {i: all_four for i in range(1, 7)} | {11: [line(a, 1_000, 200, "CL A")]}
+    september = {i: all_four for i in range(1, 7)} | {
+        7: [line(warrant, 200, 5_000, "WARRANT")], 8: [line(warrant, 200, 5_000, "COM")],
+        9: [line(preferred, 200, 150, "PFD SER A")], 10: [line(preferred, 200, 700, "PFD SER A")],
+        11: [line(a, 200, 1_000, "CL A")]}
+    e = ox.Edgar()
+    for n, (day, period, held) in enumerate([("2026-08-10", "06-30-2026", june), ("2026-10-27", "09-30-2026", september)]):
+        e.add_day(day, [_f(f"00020000{i:02d}-26-{20 * n + i:06d}", 2000000 + i, day, [*_book(), *held.get(i, [])], period=period)
+                        for i in range(1, 12)])
+    e.install(http_mock)
+    for day in ("2026-08-10", "2026-10-27"):
+        _thirteen_f(mode="backfill", **{"from": day, "to": day})
+    _serve()
+    assert _served("SELECT ticker, shares, value FROM sec13f_ticker_period WHERE ticker LIKE 'HEI%' AND period = ? "
+                   "ORDER BY 1", Q3) == [
+        ("HEI", 600.0 + 700 + 1_000, 120_000.0 + 140_000 + 200_000), ("HEI-A", 600.0, 600_000.0),
+        ("HEI-PA", 600.0 + 150, 600_000.0 + 30_000), ("HEI-WT", 600.0 + 2 * 5_000, 6_000.0 + 50_000 + 1_000_000)]
+    assert [(r["ticker"], r["cik"], r["how"]) for r in read.corrected_13f(["HEI-WT", "HEI-PA", "HEI-A"])] == [
+        ("HEI-A", "2000011", "class"), ("HEI-PA", "2000010", "class"), ("HEI-WT", "2000007", "near value")]
+
+
+def test_what_a_13f_line_says_it_is_2959():
+    """#2959: ``TITLE_KIND`` over titles as filers and the SEC's list write them."""
+    for kind, titles in [
+            (serve.SHARE, ["COM", "com", "CL B NEW", "SPONSORED ADS", "AMERICAN DEPOSITARY SHS", "SH BEN INT", "ORD SHS"]),
+            (serve.WARRANT, ["*W EXP 08/13/202", "WT EXP 010130", "Warrant", "WTS", "RIGHT 99/99/9999"]),
+            (serve.UNIT, ["UNIT 99/99/9999", "COM UNIT LTD PTN"]),
+            (serve.PREFERRED, ["7.25%CNV PFD L", "DEP SHS PFD", "DEPOSITARY SHS", "SPON ADR PFD"]), (None, ["", " ", None])]:
+        for title in titles:
+            assert duckdb.execute(f"SELECT {serve.TITLE_KIND.format('t')} FROM (SELECT ?::TEXT AS t)",
+                                  [title]).fetchone() == (kind,), title
+
+
 def _msft_lines(http_mock, june: dict, sept: dict, second: dict | None = None):
     """Serve two quarters in which filer ``i`` writes the MSFT line ``(value, shares)`` of ``june`` and of ``sept``, beside
     five other names, and in September that of ``second`` too; then September's ``(shares, value)`` of MSFT and the lines
