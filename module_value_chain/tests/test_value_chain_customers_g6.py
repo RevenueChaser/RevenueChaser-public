@@ -131,6 +131,60 @@ def test_the_filings_confirmed_share_wins_over_compustats_3304():
     assert engine._one_per_pair(engine.merge_profile([tagged], [stated])) == [tagged], "the filer's own tag stays first"
 
 
+def test_a_filers_own_short_name_is_the_company_it_defines_3359():
+    """HPK's 10-K defines "Delek" as DK Trading & Supply, LLC, a unit of Delek US; the board showed both with 82 %. Devon
+    writes "Delek" for Delek Logistics, so the word alone is nobody's ticker."""
+    names = engine.aliases.spine_names([
+        {"ticker": "DK", "name": "Delek US Holdings, Inc.", "cik": "1694426", "tier": "A", "security_type": "common"},
+        {"ticker": "DKL", "name": "Delek Logistics Partners, LP", "cik": "1552797", "tier": "A", "security_type": "mlp"}])
+
+    def tickers(filer, tagged, said):
+        tag = {"customer": tagged, "share": 0.82, "period_end": "2025-12-31", "source": "sec/filings"}
+        filed = engine.filing_edges(filer, "", "2026-03-11", [tag], names)
+        named = engine.profile_edges(filer, {"customers": [{"name": said, "share": 0.82}]}, "2026-03-11", names)
+        return sorted(e["dst_ticker"] for e in engine._one_per_pair(engine.merge_profile(filed, named)))
+
+    assert tickers("HPK", "DK Trading & Supply, LLC", "Delek") == ["DK"]
+    assert tickers("DVN", "Delek Logistics Partners, LP", "Delek") == ["DKL"]
+    assert tickers("DVN", "DK Trading & Supply, LLC", "Delek") == ["", "DK"]
+
+
+def test_allisons_daimler_is_the_truck_maker_3521():
+    """Allison's tag says "Daimler Ag" and means Daimler Truck, which has no line here: the row keeps its share and
+    has no ticker. Magna's is the car maker."""
+    names = engine.aliases.spine_names([{"ticker": "MBGAF", "name": "DAIMLER AG", "tier": "C", "security_type": "common"}])
+    tag = {"customer": "Daimler Ag", "share": 0.18, "period_end": "2025-12-31", "source": "sec/filings"}
+    profile = {"customers": [{"name": "Daimler AG"}]}           # no confirmed share: the 18 % is the tag's
+    for filer, ticker in (("ALSN", ""), ("MGA", "MBGAF")):
+        (edge,) = engine._one_per_pair(engine.merge_profile(engine.filing_edges(filer, "", "2026-02-20", [tag], names),
+                                                            engine.profile_edges(filer, profile, "2026-02-20", names)))
+        assert (edge["dst_ticker"], edge["share_pct"], edge["source"]) == (ticker, 18.0, "xbrl")
+
+
+def test_a_compustat_customer_without_a_ticker_is_not_the_governments_row_3521(monkeypatch):
+    """Compustat's Daimler at Allison has no ticker, as its US-government row. A government share the profile states says
+    nothing about Daimler, and a Daimler row too old for a share has no figure to compare."""
+    def rows(period_end, *companies):
+        compustat = {"period_end": period_end, "source": "wrds/segments"}
+        return ([{**compustat, "customer": c, "customer_type": "COMPANY", "share": 0.18} for c in companies]
+                + [{**compustat, "customer": "U.S. Government", "customer_type": "GOVDOM", "share": 0.08}])
+
+    def board(found):
+        stated = {"customers": [{"name": "U.S. Government", "share": 0.08}]}
+        named = engine.profile_edges("ALSN", engine._with_shares(stated, [], {}, "ALSN"), "2026-02-20", {})
+        edges = engine._one_per_pair(engine.merge_profile(engine._agreed_government(found, named, stated), named))
+        return {(e["dst_ticker"], e["dst_name"]): e["share_pct"] for e in edges}
+
+    def filed(*a):
+        return engine.filing_edges("ALSN", "", "2026-02-20", rows(*a), {})
+
+    assert board(filed("2025-12-31", "Daimler AG")) == {("", "Daimler AG"): 18.0, ("", "US government"): 8.0}
+    assert board(filed("2023-12-31", "Daimler AG")) == {("", "Daimler AG"): None, ("", "U.S. Government"): None}
+    monkeypatch.setitem(engine.aliases.FILER_NAMES, ("ALSN", "ACME TRUCK"), None)
+    assert set(board(filed("2025-12-31", "Daimler AG", "Acme Truck"))) == {
+        ("", "Daimler AG"), ("", "Acme Truck"), ("", "US government")}, "each of two such customers is a row"
+
+
 def test_tens_petco_is_not_the_pet_shop_3198():
     """The tanker owner's customer has the pet shop's name in Compustat; a pet food maker's customer is the shop."""
     names = {engine.aliases._key("Petco Health and Wellness"): "WOOF"}
