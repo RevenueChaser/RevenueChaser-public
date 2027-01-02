@@ -273,6 +273,17 @@ SUBSIDIARY_REFUSED_FORMS: dict[str, frozenset[str]] = {
 }
 
 
+# ``(filer, strict name)`` -> what one filer means by a name that is another company at other filers; None is a company
+# without a ticker here (#3359). HPK's 10-K defines "Delek" as DK Trading & Supply, LLC, a unit of Delek US; Devon's "Delek"
+# is Delek Logistics. Allison's "Daimler AG" buys truck transmissions and Kirby's "Daimler" makes truck engines: that is
+# Daimler Truck, a company of its own since December 2021, and not the car maker (MBGAF).
+FILER_NAMES: dict[tuple[str, str], str | None] = {
+    ("ALSN", "DAIMLER"): None,
+    ("HPK", "DELEK"): "DK",
+    ("KEX", "DAIMLER"): None,
+}
+
+
 # Tickers of one issuer: a filing naming its own other share class is not an edge.
 SAME_ISSUER: dict[str, str] = {"GOOG": "GOOGL", "BRK-B": "BRK-A", "BRK.B": "BRK.A",
                                "FOX": "FOXA", "NWS": "NWSA"}
@@ -388,15 +399,18 @@ def spine_ticker(name: str, names: dict | None) -> str | None:
     return (names or {}).get(_key(name))
 
 
-def resolve(name: str, names: dict | None = None) -> dict | None:
+def resolve(name: str, names: dict | None = None, filer: str = "") -> dict | None:
     """``{name, ticker}`` of the one company a free-text name means (a profile's customer or supplier, an XBRL
     member's label), or None (#410 G1).
 
     The hand-kept alias list and its rules come first (a product mention such as "Apple Pay" names no company);
     then the spine's names (``spine_names``); last ``SUBSIDIARIES``, the listed parent of a name that is no
     registrant itself (#1156). A name that holds two companies ("Apple and Dell"), an anonymised one
-    ("Customer A") and a name two issuers share resolve to nothing; the caller keeps it as text.
+    ("Customer A") and a name two issuers share resolve to nothing; the caller keeps it as text. What ``filer``, the ticker
+    of the company that writes the name, means by it comes before all of these (``FILER_NAMES``).
     """
+    if (own := (filer, strict(name or ""))) in FILER_NAMES:
+        return {"name": name, "ticker": FILER_NAMES[own]} if FILER_NAMES[own] else None
     hits = {h["ticker"]: h for h in find_aliases(name or "") if not h["context_only"]}
     if hits:
         return next(iter(hits.values())) if len(hits) == 1 else None

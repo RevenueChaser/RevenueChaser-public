@@ -383,10 +383,6 @@ _COMPUSTAT = "wrds/segments"
 #: ``(filer, US_GOVERNMENT)`` where Compustat's government row is every government the filing speaks of (#3359): CLNE's 23% is
 #: of "various government bodies", INLX's 35.76% is the Software segment's "government contracts, including K-12 education".
 _NOT_THE_CUSTOMER = frozenset({("TEN", "WOOF"), ("CLNE", aliases.US_GOVERNMENT), ("INLX", aliases.US_GOVERNMENT)})
-#: ``(filer, name as aliases.strict reads it)``: the company a filer's own short name stands for, where another filer's same
-#: word is another company (#3359). HPK's 10-K defines "Delek" as DK Trading & Supply, LLC, a unit of Delek US (DK); Devon's
-#: "Delek" is Delek Logistics (DKL), and a group in Israel has the name too, so it is no entry of ``aliases``.
-_SHORT_NAME = {("HPK", "DELEK"): "DK"}
 
 
 def _compustat_text(label: str, pct: float, period) -> str:
@@ -430,7 +426,7 @@ def _xbrl_customer_edges(ticker: str, customers: list[dict], names: dict | None 
         kind = str(c.get("customer_type") or "").strip().upper()
         if kind and kind != "COMPANY":
             continue
-        hit = aliases.resolve(c.get("customer") or "", names)
+        hit = aliases.resolve(c.get("customer") or "", names, ticker)
         pct, compustat = round(float(c["share"]) * 100, 2), c.get("source") == _COMPUSTAT
         if hit is None or pct <= 0 or aliases.issuer(hit["ticker"]) == me or hit["ticker"] in out or (
                 compustat and (ticker, hit["ticker"]) in _NOT_THE_CUSTOMER):
@@ -628,9 +624,7 @@ def profile_edges(ticker: str, profile: dict, filed: str = "", names: dict | Non
         for p in profile.get(field) or []:
             p = {"name": p} if isinstance(p, str) else (p if isinstance(p, dict) else {})
             name = str(p.get("name") or "").strip()
-            hit = aliases.resolve(name, names) if name else None
-            if hit is None and (own := _SHORT_NAME.get((ticker, aliases.strict(name)))):
-                hit = {"name": name, "ticker": own}
+            hit = aliases.resolve(name, names, ticker) if name else None
             if hit and (ticker, hit["ticker"]) in _NOT_THE_CUSTOMER:
                 hit = None
             if not name or (hit and aliases.issuer(hit["ticker"]) == me):
