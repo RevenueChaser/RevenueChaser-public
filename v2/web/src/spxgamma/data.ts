@@ -42,6 +42,11 @@ export type Block =
   | LevelLine
   /** `mark` stands on the expiry that goes next. */
   | { kind: 'expiries'; rows: { name: string; value: number; text: string; mark: string }[]; total: string }
+  /** Net GEX by strike and expiry: `step` is the signed tint, 0 to 4, `lead` the largest of its column; `outside` is what lies past the strikes shown. */
+  | {
+      kind: 'grid'; columns: { name: string; note: string }[]; totals: string[]; spot: string; spot_at: number;
+      rows: { strike: string; outside: boolean; cells: { t: string; step: number; lead: boolean }[] }[];
+    }
   | { kind: 'tiles'; tiles: { label: string; value: string; note: string; tone: Mark }[] }
   | { kind: 'rules'; rows: { k: string; v: string }[] }
   | { kind: 'odds'; rows: { name: string; pct: string; text: string; hourly: string; tone: Mark }[] }

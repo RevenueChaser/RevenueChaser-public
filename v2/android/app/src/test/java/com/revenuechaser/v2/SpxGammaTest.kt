@@ -21,6 +21,7 @@ import com.revenuechaser.v2.ui.objects
 import com.revenuechaser.v2.ui.parseSpxGamma
 import com.revenuechaser.v2.ui.spxBars
 import com.revenuechaser.v2.ui.spxBetween
+import com.revenuechaser.v2.ui.spxColumnName
 import com.revenuechaser.v2.ui.spxColumns
 import com.revenuechaser.v2.ui.spxFound
 import com.revenuechaser.v2.ui.spxLadder
@@ -76,7 +77,7 @@ class SpxGammaTest {
     private val chain = spxAnswer("chain").page!!
 
     @Test fun theGroupsKeepV1sOrderAndItsClosedOnes() {
-        assertEquals(listOf("g1", "g2", "g3", "g4", "g5", "g5b", "g6", "g6b", "g7", "g8", "g9", "g10", "g11"), uw.groups.map { it.id })
+        assertEquals(listOf("g1", "g2", "g3", "g4", "g5", "g5b", "g5c", "g6", "g6b", "g7", "g8", "g9", "g10", "g11"), uw.groups.map { it.id })
         assertEquals(listOf("g6b", "g7", "g8", "g9", "g10", "g11"), uw.groups.filter { it.fold }.map { it.id })
         assertEquals(listOf("2026-08-14", "2026-08-14", "stored snapshot"), listOf(uw.day, uw.newest, uw.builtFrom))
         assertEquals(SpxText("● Short gamma · spot < HVL", "neg"), uw.chips[0])
@@ -111,6 +112,18 @@ class SpxGammaTest {
         val both = SpxBlock.Expiries(listOf(SpxExpiry("a", -100.0, "-100", ""), SpxExpiry("b", 300.0, "+300", "")), "+200")
         assertEquals(listOf(0f, 0.25f, 1f), listOf(-100.0, 0.0, 300.0).map(both::at))
         assertEquals("No bar, no fault", 0f, SpxBlock.Expiries(emptyList(), "").at(0.0))
+    }
+
+    @Test fun theStrikesByExpiryKeepTheirTintsTheirLargestAndTheirSums() {
+        val grid = chain.first<SpxBlock.Grid>("g5c")
+        assertEquals(listOf("11 Dec · 1d", "15 Jan · 36d", "All expiries"), grid.columns.map(::spxColumnName))
+        assertEquals(listOf("+350.0K", "+350.0K", "+700.0K"), grid.totals)
+        val put = grid.rows.first { it.strike == "6,700" }
+        assertEquals(listOf("-900.0K" to -4, "-900.0K" to -4, "-1.8M" to 0), put.cells.map { it.text to it.step })
+        assertTrue(put.cells.all { it.lead })
+        assertEquals(listOf("Over 7,000", "Under 6,600"), grid.rows.filter { it.outside }.map { it.strike })
+        assertEquals("Spot 6,800" to listOf("6,825", "6,800"), grid.spot to listOf(grid.rows[grid.spotAt - 1], grid.rows[grid.spotAt]).map { it.strike })
+        assertEquals("No option chain by strike and expiry is stored for this day.", uw.first<SpxBlock.Note>("g5c").text)
     }
 
     @Test fun noDayIsASentenceAndARefusalIsItsReason() {

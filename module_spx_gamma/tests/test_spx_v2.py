@@ -6,6 +6,7 @@ import hashlib
 import html
 import json
 import re
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -134,6 +135,60 @@ def test_the_later_expiries_are_one_bar_and_a_settled_one_is_none():
     assert v2_split._expiry_group({"front_expiry_share": None}, {}) is None
 
 
+def _grid(monkeypatch, book: list[dict], spot: float = 6803.0) -> tuple[list[dict], dict, dict[str, dict]]:
+    """The group's blocks for an invented ``book``, the grid among them, and its rows by their strike."""
+    monkeypatch.setattr(chain_day, "chain", lambda session: book if session == rows.CHAIN_DAY else [])
+    blocks = v2_split._grid_group({"asof_date": rows.CHAIN_DAY.isoformat(), "current_level": spot}, {"from_chain": True})["blocks"]
+    grid, = _blocks(blocks, "grid")
+    return blocks, grid, {r["strike"]: r for r in grid["rows"]}
+
+
+def test_the_strikes_by_expiry_add_up_to_the_bars_by_expiry(served):
+    """#3546: what lies outside the strikes shown has rows of its own, so nothing of an expiry is left out."""
+    body = _get(f"?day={rows.CHAIN_DAY}")
+    grid, = _blocks(body, "grid")
+    bars, = _blocks(body, "expiries")
+    assert [c["name"] for c in grid["columns"]] == [*(r["name"] for r in bars["rows"]), "All expiries"]
+    assert grid["totals"] == [*(r["text"] for r in bars["rows"]), bars["total"]]
+    assert all(len(r["cells"]) == len(grid["columns"]) for r in grid["rows"])
+    assert [r["strike"] for r in grid["rows"] if r["outside"]] == ["Over 7,000", "Under 6,600"]
+
+
+def test_the_grid_rounds_strikes_to_a_row_and_keeps_the_later_expiries_in_one_column(monkeypatch):
+    days = [rows.CHAIN_DAY + timedelta(days=n) for n in range(11)]          # today's own has settled: ten are live
+    book = [rows._row(d, k, call, put) for d in days for k, call, put in
+            ((6790.0, 10, 0), (6800.0, 20, 0), (6810.0, 30, 0), (6815.0, 0, 50), (7100.0, 7, 0), (6000.0, 0, 9))]
+    _, grid, by = _grid(monkeypatch, book)
+    assert [(c["name"], c["note"]) for c in grid["columns"]][-3:] == [("2026-12-18", "8d"), ("Later (2)", ""), ("All expiries", "")]
+    assert len(grid["columns"]) == v2_split.GRID_EXPIRIES + 2
+    assert list(by) == ["Over 7,000", "6,825", "6,800", "Under 6,600"] and (grid["spot"], grid["spot_at"]) == ("Spot 6,803", 2)
+    assert [c["t"] for c in by["6,800"]["cells"]][-3:] == ["+120.0K", "+240.0K", "+1.2M"]
+    assert [c["t"] for c in by["6,825"]["cells"]][-3:] == ["-100.0K", "-200.0K", "-1.0M"]
+    assert grid["totals"][-3:] == ["+16.0K", "+32.0K", "+160.0K"]
+
+
+def test_the_tint_follows_the_largest_figure_shown_and_each_column_has_its_largest_marked(monkeypatch):
+    near, far = (rows.CHAIN_DAY + timedelta(days=n) for n in (1, 8))
+    book = [rows._row(near, 6800.0, 400, 0), rows._row(near, 6700.0, 0, 110), rows._row(near, 6750.0, 1, 0), rows._row(far, 6700.0, 0, 90),
+            rows._row(near, 7500.0, 9000, 0),                               # past the window: it sets no tint
+            {**rows._row(far, 6800.0, 5, 5), "call_gex": None, "put_gex": None}]
+    blocks, _, by = _grid(monkeypatch, book)
+    assert [c["step"] for c in by["6,800"]["cells"]] == [4, 0, 0] and by["6,800"]["cells"][1]["t"] == "—", "no greeks is no zero"
+    assert [c["step"] for c in by["6,700"]["cells"]] == [-2, -1, 0] and by["6,750"]["cells"][0]["step"] == 0
+    assert [[c["lead"] for c in by[k]["cells"]] for k in ("6,800", "6,700", "Over 7,000")] == [[True, False, True], [False, True, False], [False] * 3]
+    assert [(r["k"], r["v"], r["tone"], r["more"]) for r in _blocks(blocks, "pairs")[0]["rows"]] == [
+        ("Largest positive", "+800.0K", "pos", f" · 6,800 · {near}"), ("Largest negative", "-220.0K", "neg", f" · 6,700 · {near}")]
+    # A book of one sign has no largest of the other.
+    assert [r["k"] for r in _blocks(_grid(monkeypatch, book[:1])[0], "pairs")[0]["rows"]] == ["Largest positive"]
+
+
+def test_a_day_without_a_stored_chain_says_so(served, monkeypatch):
+    said = {name: next(g for g in _get(f"?day={day}")["groups"] if g["id"] == "g5c")["blocks"] for name, (day, _) in rows.DAYS.items() if name != "chain"}
+    assert [[b["text"] for b in blocks] for blocks in said.values()] == [["No option chain by strike and expiry is stored for this day."]] * 2
+    monkeypatch.setattr(chain_day, "chain", lambda session: [])
+    assert not _blocks(_get(f"?day={rows.CHAIN_DAY}"), "grid")
+
+
 @pytest.mark.parametrize(("dollars", "up", "down"), [(2.5e9, "sell $2.5B", "buy $2.5B"), (-2.5e9, "buy $2.5B", "sell $2.5B")])
 def test_dealers_hedge_against_the_move_when_gamma_is_positive_and_with_it_when_not(dollars, up, down):
     table = v2_split._hedge({"current_level": 6800.0, "strike_exposures": [{"dollar_gamma_oi": dollars * 2}, {"dollar_gamma_oi": -dollars}, {"dollar_gamma_oi": None}]})
@@ -226,8 +281,8 @@ def test_a_bar_past_the_cap_is_marked_as_v1_marks_it(served):
 
 def test_the_panels_v1_closes_are_folds_and_the_others_are_not(served):
     groups = _get()["groups"]
-    assert [g["id"] for g in groups] == ["g1", "g2", "g3", "g4", "g5", "g5b", "g6", "g6b", "g7", "g8", "g9", "g10", "g11"]
-    assert [g["fold"] for g in groups] == [False] * 7 + [True] * 6
+    assert [g["id"] for g in groups] == ["g1", "g2", "g3", "g4", "g5", "g5b", "g5c", "g6", "g6b", "g7", "g8", "g9", "g10", "g11"]
+    assert [g["fold"] for g in groups] == [False] * 8 + [True] * 6
 
 
 def test_what_v1_never_reaches_is_not_moved(served, monkeypatch):

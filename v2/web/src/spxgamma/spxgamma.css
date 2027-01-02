@@ -50,6 +50,17 @@
 .rc-spx-diverge > i[data-gone][data-tone='neg'] { background: repeating-linear-gradient(-45deg, var(--neg) 0 3px, var(--neg-soft) 3px 6px); }
 .rc-spx-diverge > b { position: absolute; top: -6px; bottom: -6px; width: 1px; background: var(--border); }
 
+.rc-spx-grid { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.rc-spx-grid :is(th, td) { height: 24px; padding: 0 var(--sp-2); border-bottom: 1px solid var(--grid); color: var(--fg); font-weight: 400; text-align: center; white-space: nowrap; }
+.rc-spx-grid thead th { padding-block: var(--sp-1); background: var(--card-2); vertical-align: bottom; }
+.rc-spx-grid thead small { display: block; font-size: inherit; }
+.rc-spx-grid :is(th, td):first-child { width: 88px; text-align: left; }
+.rc-spx-grid :is(th, td):last-child { text-align: right; }
+.rc-spx-grid [data-outside] :is(th, td) { color: var(--muted); }
+.rc-spx-grid [data-lead] { color: var(--bright); font-weight: 700; }
+.rc-spx-grid tfoot :is(th, td) { border-bottom: 0; color: var(--bright); font-weight: 600; }
+.rc-spx-grid .rc-spx-spot td { width: auto; background: var(--accent-soft); color: var(--accent); font-weight: 600; text-align: left; }
+
 .rc-spx-steps { display: flex; flex-direction: column; gap: var(--sp-1); }
 .rc-spx-steps li { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: var(--sp-2); min-height: 28px; padding: 0 var(--sp-2); border: 1px solid var(--grid); border-radius: var(--r-sm); }
 .rc-spx-steps li[data-on] { border-color: var(--accent); }

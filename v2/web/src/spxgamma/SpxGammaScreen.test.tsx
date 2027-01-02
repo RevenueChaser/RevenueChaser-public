@@ -56,6 +56,11 @@ function words(x: unknown): string[] {
   if (b.kind === 'zones') return (b.rows as Extract<Block, { kind: 'zones' }>['rows']).flatMap((z) => [z.name, z.range, z.gamma, z.note.split(' ')[0]]);
   // A bar's value is drawn; its words are beside it.
   if (b.kind === 'expiries') return [...(b.rows as Extract<Block, { kind: 'expiries' }>['rows']).flatMap((r) => [r.name, r.mark, r.text]), String(b.total)];
+  if (b.kind === 'grid') {
+    const g = x as Extract<Block, { kind: 'grid' }>;
+    const rows = g.rows.map((r) => [r.strike, ...r.cells.flatMap((c) => (c.lead ? ['★', c.t] : [c.t]))]);
+    return [...g.columns.flatMap((c) => [c.name, c.note]), ...rows.slice(0, g.spot_at).flat(), g.spot, ...rows.slice(g.spot_at).flat(), ...g.totals];
+  }
   const named = typeof b.title === 'string' && !('t' in b) ? [b.title] : [];
   // A card writes its badges beside its head.
   if ('legs' in b) return [...named, ...words([tagText(String(b.tag)), b.badges ?? [], b.legs, b.blocks])];
@@ -152,6 +157,22 @@ it('gamma by expiry: a bar for each on one scale with zero in it, the next one m
   const drawn = [...box.querySelectorAll<HTMLElement>('.rc-spx-diverge > i')];
   expect(drawn.map((i) => [i.style.left, i.style.width, i.dataset.tone, 'gone' in i.dataset])).toEqual([['0%', '25%', 'neg', true], ['25%', '75%', 'pos', false]]);
   expect(box.textContent).toContain('dealers are long the calls and short the puts');
+});
+
+it('gamma by strike and expiry: tinted figures, the largest of a column marked, spot between its strikes, the sums below (#3546)', async () => {
+  open('', [[/\/api\/spxgamma\/v2$/, raw.chain]]);
+  await settled(sample.chain);
+  const box = part('spxgamma-g5c');
+  const [grid] = blocks(sample.chain, 'grid');
+  expect([...box.querySelectorAll('thead th')].map((th) => tight(th.textContent))).toEqual(['Strike', '11Dec20261d', '15Jan202736d', 'Allexpiries']);
+  const rows = [...box.querySelectorAll('tbody tr')];
+  const at = rows.findIndex((r) => r.className === 'rc-spx-spot');
+  expect([at, rows[at].textContent]).toEqual([grid.spot_at, 'Spot 6,800']);
+  const row = (strike: string) => rows.find((r) => r.querySelector('th')?.textContent === strike) as HTMLElement;
+  expect([...row('6,700').querySelectorAll('td')].map((td) => [td.textContent, td.dataset.step])).toEqual([['★ -900.0K', '-4'], ['★ -900.0K', '-4'], ['★ -1.8M', undefined]]);
+  expect(within(row('6,700')).getAllByLabelText('largest of its column')).toHaveLength(3);
+  expect([...row('Over 7,000').querySelectorAll<HTMLElement>('td')].map((td) => td.dataset.step)).toEqual([undefined, undefined, undefined]);
+  expect([...box.querySelectorAll('tfoot td')].map((td) => td.textContent)).toEqual(grid.totals);
 });
 
 it('the week map: a bar and a sentence for every strike, the spot and the flip, and its colours named (SP5)', async () => {

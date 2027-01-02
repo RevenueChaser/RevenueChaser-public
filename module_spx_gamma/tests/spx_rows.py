@@ -128,6 +128,7 @@ def served():
         for where, name, stand_in in (
                 (v2_split, "_stored_snapshot", kept.get), (v2_split, "_rebuilt", kept.__getitem__),
                 (v2_split, "newest", lambda: DAY),
+                (chain_day, "chain", lambda session: chain_rows() if session == CHAIN_DAY else []),
                 (store, "has_day", kept.__contains__), (store, "stored_days", lambda: sorted(kept)), (store, "gex_days", lambda: gex),
                 (run, "_load_history", lambda *a, **k: HISTORY),
                 (run, "_load_prev_snapshot", lambda root, day, source: before(kept[DAY]) if day == DAY else None)):

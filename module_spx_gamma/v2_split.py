@@ -15,7 +15,7 @@ from datetime import date, timedelta
 from revenuechaser.core.html_safe import plain
 from revenuechaser.core.reporting_common import provider_health_html
 
-from . import expected_move, render, run, store
+from . import chain_day, expected_move, render, run, store
 from .charts import position_map, tornado
 from .render import _fmt_num as num, fmt_signed_compact as compact
 
@@ -224,6 +224,65 @@ def _expiry_group(snapshot: dict, c: dict) -> dict | None:
     if top is not None and compact(top) != compact(total):
         blocks.append(_note(f"The Net GEX at a glance, {compact(top)}, is summed over the strikes; the source's own sum over the expiries differs.", "foot"))
     return {"id": "g5b", "title": "Gamma by expiry", "label": "", "blocks": blocks}
+
+
+GRID_EXPIRIES, GRID_STEP, GRID_ROWS = 8, 25, 8      # columns, the points a row stands for, rows on each side of the price
+
+
+def _grid_group(snapshot: dict, c: dict) -> dict:
+    """Net GEX by strike and expiry around the price (#3546), from the stored ThetaData chain: a row sums the strikes nearest to it,
+    the strikes and expiries outside the window stand in rows and a column of their own, so every column adds up to its expiry."""
+    group = {"id": "g5c", "title": "Gamma by strike and expiry", "label": ""}
+    spot, day = snapshot.get("current_level"), str(snapshot.get("asof_date") or "")
+    live = chain_day._live(chain_day.chain(date.fromisoformat(day)), date.fromisoformat(day)) if c["from_chain"] and spot and day else []
+    if not live:
+        return {**group, "blocks": [_note("No option chain by strike and expiry is stored for this day.")]}
+    days = {str(r["expiry"])[:10]: r["dte_days"] for r in live}
+    near, later = sorted(days)[:GRID_EXPIRIES], len(days) - GRID_EXPIRIES
+    middle = GRID_STEP * round(spot / GRID_STEP)
+    top, low = middle + GRID_STEP * GRID_ROWS, middle - GRID_STEP * GRID_ROWS
+    sums: dict[tuple, float] = {}
+    for r in live:
+        sides = [r[k] for k in ("call_gex", "put_gex") if r.get(k) is not None]
+        if not sides:
+            continue
+        at, expiry = GRID_STEP * round(float(r["strike"]) / GRID_STEP), str(r["expiry"])[:10]
+        row = "over" if at > top else "under" if at < low else at
+        for key in ((row, expiry if expiry in near else "later"), (row, "all")):
+            sums[key] = sums.get(key, 0.0) + sum(sides)
+    strikes = sorted({k for k, _ in sums if not isinstance(k, str)}, reverse=True)
+    cols = [*near, *(["later"] if later > 0 else []), "all"]
+    tinted = {(k, e): v for (k, e), v in sums.items() if k in strikes and e in near}
+    peak = max(map(abs, tinted.values()), default=0.0)
+    lead = {e: max((k for k in strikes if sums.get((k, e))), key=lambda k: abs(sums[k, e]), default=None) for e in cols if e != "later"}
+
+    def cells(k) -> list[dict]:
+        out = []
+        for e in cols:
+            v = sums.get((k, e))
+            share = abs(tinted.get((k, e), 0.0)) / peak if peak else 0.0
+            step = math.ceil(4 * share) if share >= 0.01 else 0
+            out.append({"t": "—" if v is None else compact(v), "step": step if (v or 0) > 0 else -step, "lead": k == lead.get(e)})
+        return out
+
+    def outside(k, name: str) -> list[dict]:
+        return [{"strike": name, "cells": cells(k), "outside": True}] if (k, "all") in sums else []
+
+    over = outside("over", f"Over {num(top)}")
+    rows = [*over, *({"strike": num(k), "cells": cells(k), "outside": False} for k in strikes),
+            *outside("under", f"Under {num(low)}")]
+    ends = [(name, pick(tinted, key=tinted.get)) for name, pick, sign in (("Largest positive", max, 1), ("Largest negative", min, -1))
+            if tinted and sign * pick(tinted.values()) > 0]
+    return {**group, "label": "net GEX", "blocks": [
+        *([_pairs(*((name, compact(tinted[k, e]), _sign(tinted[k, e]), f" · {num(k)} · {e}") for name, (k, e) in ends))] if ends else []),
+        {"kind": "grid", "rows": rows,
+         "columns": [{"name": e, "note": f"{days[e]}d"} if e in near else {"name": f"Later ({later})" if e == "later" else "All expiries", "note": ""}
+                     for e in cols],
+         "totals": [compact(sum(v for (_, x), v in sums.items() if x == e)) for e in cols],
+         "spot": f"Spot {num(spot)}", "spot_at": len(over) + sum(k > spot for k in strikes)},
+        _note(f"Each row sums the strikes up to {GRID_STEP // 2} points from it. The tint grows with the size, against the largest figure shown; "
+              "★ is the largest of its column. Calls count positive and puts negative, as if dealers were long the calls and short the "
+              "puts; whether they are is not known. A strike on it is not a price forecast.", "foot")]}
 
 
 def _butterfly(b: dict, signal: str, historical: bool, from_chain: bool) -> dict:
@@ -637,7 +696,7 @@ def page(snapshot: dict, prev_snapshot: dict | None = None) -> dict:
     """v1's page of ``snapshot``: every sentence and number it prints, in its order."""
     c = render.build_context(snapshot, prev_snapshot, data_root=run.DATA_ROOT)
     head = c["header"]
-    groups = [_close_check(c), _glance(snapshot, c), _regime(c), _scenarios(c), _week(c), _expiry_group(snapshot, c), _structures(c), _map_group(snapshot, c), _greeks(c),
+    groups = [_close_check(c), _glance(snapshot, c), _regime(c), _scenarios(c), _week(c), _expiry_group(snapshot, c), _grid_group(snapshot, c), _structures(c), _map_group(snapshot, c), _greeks(c),
               _volatility(c), _flow(c), _positioning(c), _reference(c)]
     return {
         "day": head["report_date"], "from_chain": c["from_chain"],

@@ -388,14 +388,14 @@ private fun LazyListScope.expiryMap(d: OipdAnswer, m: OipdMeasure, ui: OipdUiSta
 }
 
 @Composable
-private fun SpotRow(text: String) {
+internal fun SpotRow(text: String) {
     val c = LocalRc.current
     Text(text, color = c.accent, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, style = Tabular, modifier = Modifier.fillMaxWidth().background(c.accentSoft).padding(horizontal = 8.dp, vertical = 5.dp))
 }
 
 /** A strike and its exposure in this expiry: the tint grows with it, and the largest has a star. */
 @Composable
-private fun MapRow(name: String, value: String, tone: Color, cell: OipdCell? = null) {
+internal fun MapRow(name: String, value: String, tone: Color, cell: OipdCell? = null) {
     val c = LocalRc.current
     val step = cell?.step ?: 0
     val soft = if (step == 0) Color.Transparent else (if (step > 0) c.pos else c.neg).copy(alpha = 0.1f * kotlin.math.abs(step))

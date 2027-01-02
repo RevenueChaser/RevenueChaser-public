@@ -87,6 +87,8 @@ function Part({ b, day }: { b: Block; day: string }) {
       );
     case 'expiries':
       return <Expiries rows={b.rows} total={b.total} />;
+    case 'grid':
+      return <Grid g={b} />;
     case 'rules':
       return (
         <dl className="rc-spx-rules">
@@ -206,6 +208,47 @@ function Expiries({ rows, total }: { rows: Extract<Block, { kind: 'expiries' }>[
         <b>{total}</b>
       </li>
     </ul>
+  );
+}
+
+/** Net GEX by strike and expiry, the highest strike on top and spot where it lies between two of them. */
+function Grid({ g }: { g: Extract<Block, { kind: 'grid' }> }) {
+  const rows = g.rows.map((r) => (
+    <tr key={r.strike} data-outside={r.outside || undefined}>
+      <th scope="row">{r.strike}</th>
+      {r.cells.map((cell, i) => (
+        <td key={g.columns[i].name} data-step={cell.step === 0 ? undefined : cell.step} data-lead={cell.lead || undefined}>
+          {cell.lead && <span aria-label="largest of its column">★ </span>}
+          {cell.t}
+        </td>
+      ))}
+    </tr>
+  ));
+  const spot = (
+    <tr key="spot" className="rc-spx-spot">
+      <td colSpan={g.columns.length + 1}>{g.spot}</td>
+    </tr>
+  );
+  return (
+    <table className="rc-spx-grid rc-steps">
+      <thead>
+        <tr>
+          <th scope="col">Strike</th>
+          {g.columns.map((c) => (
+            <th key={c.name} scope="col">
+              {c.name} {c.note !== '' && <small>{c.note}</small>}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>{[...rows.slice(0, g.spot_at), spot, ...rows.slice(g.spot_at)]}</tbody>
+      <tfoot>
+        <tr>
+          <th scope="row">All strikes</th>
+          {g.totals.map((v, i) => <td key={g.columns[i].name}>{v}</td>)}
+        </tr>
+      </tfoot>
+    </table>
   );
 }
 

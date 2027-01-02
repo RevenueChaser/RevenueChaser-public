@@ -1290,6 +1290,12 @@ class ScreenShotsTest {
         capture()
     }
 
+    @Test fun spxStrikesByExpiry() {
+        spxShot("chain")
+        scrollTo("Gamma by strike and expiry")
+        capture()
+    }
+
     @Test fun spxTrades() {
         spxShot()
         scrollTo("Position map and strike profile")
