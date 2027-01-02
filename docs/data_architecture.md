@@ -2211,7 +2211,7 @@ current portion of 0: then the two are added (CTVA, #2733). A quarter's second-p
 balance sheet (#2857): on the same day it is the year's where that is larger, and it is unknown when the newest yearly total of the last 400
 days is at least twice as large (ORCL's one note issue), but not where its repayments less its new loans are that fall within 5 % (#3479: XPEL). A year's second-pass total is unknown in that case only
 where a US GAAP filer's repayments, its debt turned into shares and the fall of its liabilities all leave no room for the
-drop (#3318: InterGroup). An IFRS filer's `Borrowings` holds its short-term ones, so the
+drop (#3318: InterGroup). A yearly total that is itself too large judges neither: a quarterly sheet of that day does (#3376: CISO). An IFRS filer's `Borrowings` holds its short-term ones, so the
 larger of the two is served, never the sum (#2853). A line the pick left out (an IFRS filer's bonds or current portion)
 is added, and a current portion two US GAAP lines both hold is taken out, only where the filer's own figures prove it:
 `Borrowings`, the liabilities from financing, or the combined amount, with `LongTermNotesAndLoans`

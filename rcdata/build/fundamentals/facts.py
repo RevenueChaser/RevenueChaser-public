@@ -1356,7 +1356,7 @@ def _year_end_debt(rows: list[dict], owed: dict[str, float], facts: dict | None)
     (``_paid_down``, #3318): InterGroup's year to June 2026 names only a mortgage of 1.8 m that was repaid in 2025; the
     193.2 m it owes stand under tags of its own. Counted on 5,885 filers, 29 Dec 2026: 21 years. Without that proof it was
     71, real paydowns among them (LightPath 2026). Where last year's own total is ``withheld``, a quarterly sheet of that
-    day judges instead (CISO 2021: 6.3 m, not 14.6 m). A filer not in USD or not us-gaap is not judged.
+    day judges instead, a quarter too (CISO 2021: 6.3 m, not 14.6 m; #3376). A filer not in USD or not us-gaap is not judged.
 
     **A yearly total above all the filer owes** (``withheld``, #3187) is not served, and judges the quarters all the same:
     else a small part of a real debt would take its place (InterGroup 30 June 2024: 2.4 m of 226 m at face value). A
@@ -1382,7 +1382,7 @@ def _year_end_debt(rows: list[dict], owed: dict[str, float], facts: dict | None)
             if not yearly and same is not None and same["value"] > r["value"] and r["period_end"] in quarters:
                 continue
             last = next((y for y in reversed(years) if y["period_end"] < r["period_end"]), None)
-            if yearly and last is not None and last["withheld"]:
+            if last is not None and last["withheld"]:
                 last = named.get(last["period_end"], last)
             if (same is None and last is not None and (r["period_end"] - last["period_end"]).days <= YEAR_DEBT_DAYS
                     and last["value"] >= YEAR_DEBT_TIMES * r["value"]
