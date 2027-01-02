@@ -47,7 +47,7 @@ _LEFT_OUT = re.compile(r"exclud|adjustments?\b|reconcil|not includ", re.I)
 
 _SCALE = {"thousand": 1e3, "k": 1e3, "million": 1e6, "mn": 1e6, "mm": 1e6, "m": 1e6, "billion": 1e9, "bn": 1e9, "b": 1e9, "trillion": 1e12}
 _UNIT = (r"[\s-]*(?:(?P<pct>%|percent|(?:percentage )?points?\b|pts?\b|ppts?\b)|(?P<bp>basis points?\b|bps?\b)|(?P<cent>cents?\b|¢)|"
-         rf"(?P<scale>{'|'.join(_SCALE)})s?\b))")
+         rf"(?P<scale>{'|'.join(_SCALE)})(?:(?<=ion|and)s)?\b)")
 #: A year, unless it carries a unit or a currency sign.
 _YEAR = re.compile(rf"(?<![$€£\d.,])\b(?:19|20)\d\d\b(?![.,]?\d|{_UNIT})", re.I)
 #: A period's name or a day, whose digits are no figure: "Q3'27", "2H27", "FY27", "September 30".
