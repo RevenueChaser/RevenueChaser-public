@@ -4,6 +4,7 @@ and who trades it from inside, served from ``ownership.duckdb``.
 Each source dataset fetches raw files, types them to Parquet and builds its own served table from that Parquet:
 
 - ``finra/short_interest``: FINRA's consolidated short interest, twice a month, one settlement date at a time;
+- ``finra/short_volume``: FINRA's daily short sale volume per symbol, one file a session (#3448);
 - ``regsho/threshold``: the Reg SHO threshold lists of Nasdaq and the NYSE markets, one file per market and day;
 - ``ibkr/shortable``: IBKR's public short-stock file (borrow fee, rebate, shares available), once a session;
 - ``sec/ftd``: the SEC's fails-to-deliver data, one file per half month;

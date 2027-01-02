@@ -22,7 +22,7 @@ file that decides it.
 ## Two dependencies that restate tables with no source day of their own
 
 1. **The spine names the ticker.** Every ownership table gets its `ticker` from the live spine, not from its own
-   source: `finra_short_interest`, `sec_ftd`, `regsho_threshold` and `ibkr_shortable` select through
+   source: `finra_short_interest`, `finra_short_volume`, `sec_ftd`, `regsho_threshold` and `ibkr_shortable` select through
    `ownership/common.symbol_map`; `insider_transactions` names the issuer through `common.issuer_tickers`
    (`ownership/form4.py`) and `beneficial_ownership` through `common.cusip_issuer_map` (`ownership/sched13dg.py`);
    and the 13F period tables resolve CUSIP → ticker from the spine's identity history (`ownership/serve.py`).
@@ -86,6 +86,7 @@ The four source tables are rebuilt from all their `date=` partitions on every bu
 | Table | Class | Dirty unit | Evidence |
 |---|---|---|---|
 | `finra_short_interest` | cumulative (spine-restated) | `settlement_date` range | `ownership/finra.py`: one partition per settlement date, refused unless the page count matches the header total |
+| `finra_short_volume` | cumulative, windowed (spine-restated) | `session_date` range | `ownership/short_volume.py`: one partition per session; the newest 504 are served, and the window is declared (`serving.declare_window`) |
 | `regsho_threshold` | cumulative (spine-restated) | `list_date` range | `ownership/regsho.py` |
 | `sec_ftd` | cumulative (spine-restated) | `settlement_date` range | `ownership/ftd.py`: SEC publishes half-month files |
 | `ibkr_shortable` | cumulative (spine-restated) | `session_date` range | `ownership/ibkr.py` |

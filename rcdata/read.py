@@ -3,8 +3,8 @@
 Five serving kinds: ``market`` (``market_series``, ``spx_expiry_strike``), since PR 5 the identity ``spine``
 (``universe``, ``identity``, ``membership``), since PR 7 ``prices`` (``security_ids``, ``bars``, ``actions``,
 ``shares``, ``market_cap``, ``latest_market``), since PR 16 ``ownership`` (``holders_13f``, ``periods_13f``,
-``finra_short_interest``, ``shortable``, ``threshold_list``, ``fails_to_deliver``, ``insider_transactions``,
-``beneficial_ownership``), and since PR 12 the ``fundamentals`` layer (``statements``, ``earnings_events``,
+``finra_short_interest``, ``short_volume``, ``shortable``, ``threshold_list``, ``fails_to_deliver``,
+``insider_transactions``, ``beneficial_ownership``), and since PR 12 the ``fundamentals`` layer (``statements``, ``earnings_events``,
 ``estimates``, ``filing_text``, ``segments``, ``customers``, ``peers``, ``revisions``).
 
 Every row comes back with its provenance (``session_date``, ``source``, ``fetched_at``, ``source_as_of``, ``run_id``)
@@ -65,7 +65,8 @@ DATASET_OF_TABLE.update({"sec13f_ticker_period": "ownership/serve", "sec13f_peri
                                                            "sec13f_prn_holders")},
                          "sec13f_filer_period": "ownership/serve",
                          "sec13f_filings": "sec/13f", "sec13f_data_sets": "sec/13f_sets_listed",
-                         "finra_short_interest": "finra/short_interest", "ibkr_shortable": "ibkr/shortable",
+                         "finra_short_interest": "finra/short_interest", "finra_short_volume": "finra/short_volume",
+                         "ibkr_shortable": "ibkr/shortable",
                          "regsho_threshold": "regsho/threshold", "sec_ftd": "sec/ftd",
                          "insider_transactions": "sec/form4", "beneficial_ownership": "sec/13dg",
                          "uw_institution": "ownership/serve",                 # frozen since F31 (uw_frozen)
@@ -86,7 +87,7 @@ KIND_OF_TABLE.update({t: "ownership" for t in ("sec13f_ticker_period", "sec13f_p
                                                "sec13f_reported_by", "sec13f_late_reveals",
                                                "sec13f_option_holders", "sec13f_prn_holders",
                                                "sec13f_filings", "sec13f_data_sets",
-                                               "finra_short_interest",
+                                               "finra_short_interest", "finra_short_volume",
                                                "ibkr_shortable", "regsho_threshold", "sec_ftd",
                                                "insider_transactions", "beneficial_ownership",
                                                "uw_institution", "uw_institution_succession",
@@ -1705,6 +1706,17 @@ def finra_short_interest(tickers: Iterable[str], start=None, end=None) -> list[d
     sql, params = _where(wanted, "settlement_date", start, end)
     return _rows("finra_short_interest", f"SELECT * FROM finra_short_interest{sql} ORDER BY ticker, settlement_date, "
                                          "symbol", params)
+
+
+def short_volume(tickers: Iterable[str], start=None, end=None) -> list[dict]:
+    """FINRA's daily short sale volume of ``tickers`` (``start <= session_date <= end``), by ticker and session: short,
+    short exempt and total shares **reported to FINRA** (off-exchange), not the whole market's volume and no short interest.
+    The newest 504 sessions; the older ones are in Parquet (``finra/short_volume``, #3448)."""
+    wanted = _tickers(tickers)
+    if not wanted:
+        return []
+    sql, params = _where(wanted, "session_date", start, end)
+    return _rows("finra_short_volume", f"SELECT * FROM finra_short_volume{sql} ORDER BY ticker, session_date, symbol", params)
 
 
 def shortable(tickers: Iterable[str] | None = None, session=None) -> list[dict]:
