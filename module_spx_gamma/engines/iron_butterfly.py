@@ -61,12 +61,13 @@ def _theta(leg: dict | None) -> float | None:
 
 
 def _price(chain: list[dict], center: float, width: float, spot: float) -> dict:
-    """Price the 4-leg structure at ``width``; None metrics when any leg lacks a price."""
+    """Price the 4-leg structure at ``width``; None metrics when any leg lacks a price.
+
+    Both sold legs stand on the centre: a centre without a call or a put has no price, never one from another strike."""
     lo = center - width
     hi = center + width
     long_put = _pick_leg(chain, lo, "P", spot)
-    short_put = _pick_leg(chain, center, "P", spot)
-    short_call = _pick_leg(chain, center, "C", spot)
+    short_put, short_call = (next(iter(_legs(chain, center, side)), None) for side in "PC")
     long_call = _pick_leg(chain, hi, "C", spot)
 
     mids = [_mid(x) for x in (long_put, short_put, short_call, long_call)]
@@ -192,8 +193,7 @@ def build_iron_butterfly(snapshot: dict) -> dict | None:
     if spot is None or not chain or pin is None:
         return None
 
-    calls, puts = ({r["strike"] for r in chain if r.get("type") == side and r.get("strike") is not None} for side in "CP")
-    strikes = calls & puts or calls | puts        # the centre sells both sides, so a strike with both comes first (#3402)
+    strikes = {r["strike"] for r in chain if r.get("strike") is not None}
     # The pin is often not a chain strike (equilibrium fallback, spot rounded to 5): centre on the strike nearest the
     # pin, not spot (M3 5-C, 12.1-F3).
     center = min(strikes, key=lambda s: (abs(s - pin), s))

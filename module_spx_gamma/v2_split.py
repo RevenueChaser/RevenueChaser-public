@@ -169,8 +169,8 @@ def _butterfly(b: dict, signal: str, historical: bool, from_chain: bool) -> dict
              + ".")
     card["blocks"] = [
         _pairs(("Center (Pin) · Wing Width", f"{num(b['center_strike'])} · {num(b['wing_width'])}", ""),
-               ("Net Credit", f"+{num(b['net_credit'])}", "pos"), ("Max Risk", num(b["max_risk"]), "neg"),
-               ("Return on Risk", f"1 : {num(b['return_on_risk'], '{:,.2f}')}", ""), ("Net Theta /day", num(b["net_theta"]), ""),
+               ("Net Credit", num(b["net_credit"], "{:+,.0f}"), "pos"), ("Max Risk", num(b["max_risk"]), "neg"),
+               ("Return on Risk", num(b["return_on_risk"], "1 : {:,.2f}"), ""), ("Net Theta /day", num(b["net_theta"]), ""),
                ("Breakevens", f"{num(b['lower_breakeven'])} – {num(b['upper_breakeven'])}", "")),
         _note(foot, "foot"),
         _fold("Leg quotes", [_table(["Action", "Type", "Strike", "Mid", "IV", "Θ /day"], [

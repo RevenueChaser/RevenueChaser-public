@@ -288,9 +288,9 @@ tr:last-child td{ border-bottom:0; }
     <div class="legs">{% for leg in iron_butterfly.legs %}<span class="leg {{ 'l' if leg.action == 'BUY' else 's' }}">{{ '+' if leg.action == 'BUY' else '−' }}{{ leg.strike | fmtnum('{:.0f}') }}{{ leg.type[:1] }}</span>{% endfor %}</div>
     <div class="list">
       <div class="li"><span class="k">Center (Pin) · Wing Width</span><span class="v n">{{ iron_butterfly.center_strike | fmtnum }} · {{ iron_butterfly.wing_width | fmtnum }}</span></div>
-      <div class="li"><span class="k">Net Credit</span><span class="v n pos">+{{ iron_butterfly.net_credit | fmtnum }}</span></div>
+      <div class="li"><span class="k">Net Credit</span><span class="v n pos">{{ iron_butterfly.net_credit | fmtnum('{:+,.0f}') }}</span></div>
       <div class="li"><span class="k">Max Risk</span><span class="v n neg">{{ iron_butterfly.max_risk | fmtnum }}</span></div>
-      <div class="li"><span class="k">Return on Risk</span><span class="v n">1 : {{ iron_butterfly.return_on_risk | fmtnum('{:,.2f}') }}</span></div>
+      <div class="li"><span class="k">Return on Risk</span><span class="v n">{{ iron_butterfly.return_on_risk | fmtnum('1 : {:,.2f}') }}</span></div>
       <div class="li"><span class="k">Net Theta /day</span><span class="v n">{{ iron_butterfly.net_theta | fmtnum }}</span></div>
       <div class="li"><span class="k">Breakevens</span><span class="v n">{{ iron_butterfly.lower_breakeven | fmtnum }} – {{ iron_butterfly.upper_breakeven | fmtnum }}</span></div>
     </div>
