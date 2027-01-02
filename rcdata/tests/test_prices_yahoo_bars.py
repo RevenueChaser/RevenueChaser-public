@@ -178,7 +178,7 @@ def test_a_refused_day_is_an_open_issue_until_a_daily_run_reads_every_name(fake,
         row = base.run_request({"dataset": yahoo_bars.NAME, "params": {"as_of": "2026-10-27", **params}})
         return row, [i["detail"] for i in ops.open_issues_of_kind(yahoo_bars.NAME, yahoo_bars.REFUSED)]
     row, issues = run()
-    assert row["result"] == "skipped" and "Yahoo refused" in row["note"], row
+    assert row["result"] == "failed" and "Yahoo refused" in row["note"], row
     assert asked == ["FLG"] * base.HTTP_ATTEMPTS                 # the same name again after each wait, then no other
     assert len(issues) == 1 and "since the run of 2026-10-27" in issues[0] and "2 of 2 names not read" in issues[0]
     answers["FLG"] = _yahoo(5.0)

@@ -14,8 +14,9 @@ dividend-adjusted column), so :func:`nominal` rebuilds the prices as traded: eac
 ratios after it, the volume divided by it. The store's factors then come from the served actions, Yahoo's own
 splits and dividends on the days its bar is served (:data:`ACTIONS_SQL`). A 401 or 429 that outlasts
 ``yfinance/float``'s waits stops the run; what was read before it is kept, and the :data:`REFUSED` issue stands open
-until a daily run has read every name. A run that read none is ``skipped`` and builds nothing: 7 to 31 Dec 2026 were
-refused and read like good days (#3529).
+until a daily run has read every name. A run that read none is ``failed``, which the storage fetch tries once more an
+hour later (``due._fetch_hour``); Yahoo's refusal passes within minutes. 7 to 31 Dec 2026 were refused, seconds after
+``yfinance/float`` had met its limit, and read like good days (#3529, #3530).
 
 Raw: ``raw/yfinance/bars/<as_of>/<ticker>.json.gz``; a name a file of the day holds is not asked again that day.
 Parquet: ``parquet/yfinance/bars/ticker=<ticker>/part-0.parquet``, the name's whole history from its newest answer,
@@ -328,7 +329,7 @@ class YahooBars:
             found = [(REFUSED, None, f"since the run of {as_of}: {refused}")] if refused else []
             ops.sync_issues(NAME, [REFUSED], found, run_id=ctx.run_id)
         if refused and not out:
-            raise base.SourceDown(f"Yahoo refused: {refused}")
+            raise base.SourceError(f"Yahoo refused: {refused}")
         return out
 
     def backfill(self, ctx: base.RunContext, start, end: date) -> None:
