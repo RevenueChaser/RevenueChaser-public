@@ -121,6 +121,8 @@ def test_main_reads_the_diff_and_fails_closed(tmp_path, monkeypatch):
     assert said("base", "").startswith("shrinks=fail\n")
     assert said("HEAD", "").startswith("shrinks=skipped\n")
     assert said("no-such-ref", GOOD).startswith("shrinks=fail\n")
+    monkeypatch.delenv("PR_NUMBER")
+    assert said("base", GOOD).startswith("shrinks=fail\n")         # no number matches no entry
 
 
 # ---- the gate in .github/workflows/tests.yml ---------------------------------------------------------------------

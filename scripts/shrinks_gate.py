@@ -102,7 +102,7 @@ def main(argv: list[str]) -> int:
         print(__doc__)
         return 2
     try:
-        result = from_checkout(argv[0], os.environ.get("PR_BODY", ""), int(os.environ["PR_NUMBER"]))
+        result = from_checkout(argv[0], os.environ.get("PR_BODY", ""), int(os.environ.get("PR_NUMBER") or 0))
     except Exception as error:  # the gate must never hide the test results of the same run
         result = {"shrinks": "fail", "note": f"shrinks_gate.py could not read the diff: {error}"}
     pr_body.say(json.dumps(result))
