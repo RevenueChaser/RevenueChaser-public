@@ -156,7 +156,7 @@ FACTS = "rcdata/build/fundamentals/facts.py"
 
 
 def _count(commit: str) -> str:
-    return (f"Live check: {commit}, 5356 companies counted, 1,352 changed, 23 lost, 151 marked "
+    return (f"Live check: {commit}, 5356 companies counted, 1,352 changed, 2,192 new, 23 lost, 151 marked "
             "(against 834e7828e, equal to the live store at 5189 of them)")
 
 
@@ -172,7 +172,8 @@ def sec_pr(pr):
 @pytest.mark.parametrize("body", [
     "", "Live check: n/a - adds missing values only", "Live check: HEAD, 3 names changed, 0 above the limit",
     "Live check: HEAD, 5356 companies counted",
-    "Live check: HEAD, 0 companies counted, 0 changed, 0 lost, 0 marked"])
+    "Live check: HEAD, 0 companies counted, 0 changed, 0 lost, 0 marked",
+    "Live check: HEAD, 5356 companies counted, 0 changed, 0 lost, 0 marked"])        # says nothing of the values that came in
 def test_only_a_count_passes_for_an_sec_reading_file(sec_pr, body):
     head = sec_pr("docs/a.md", "text\n")
     result = _live(body.replace("HEAD", head))
@@ -182,7 +183,7 @@ def test_only_a_count_passes_for_an_sec_reading_file(sec_pr, body):
 def test_a_count_stays_good_until_any_sec_reading_file_changes(sec_pr):
     count = _count(sec_pr(FACTS, "f = 2\n"))
     sec_pr("docs/a.md", "text\n")
-    assert _live(count)["live"] == "pass"
+    assert _live(count)["live"] == "pass" and _live(count.replace(" 5356 ", " 0 "))["live"] == "fail"
     assert _live(f"> {count}")["live"] == "pass" and _live(f"<!-- {count} -->")["live"] == "fail"      # read as the others are
     # Main changes another one and the pull request takes it in: its own diff is still facts.py, as it was counted.
     sec_pr("rcdata/build/fundamentals/own_xbrl.py", "o = 2\n")

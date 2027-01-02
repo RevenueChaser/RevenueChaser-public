@@ -110,13 +110,32 @@ def test_the_counts_are_of_all_companies(tmp_path):
     assert n == {"companies": 3, "changed": 0, "new": 1, "lost": 1, "marked": 1}
 
 
+def test_one_value_served_twice_stops_the_count(tmp_path, capsys):
+    # A comparison by key finds each of the two equal to the one before, and the year has five quarters to add up.
+    before, after = _side(tmp_path / "b", {"1": GOOD}), _side(tmp_path / "a", {"1": GOOD})
+    copy = _side(tmp_path / "copy", {"1": {Q2: GOOD[Q2]}}) / "cik=1" / "part-0.parquet"
+    for twice in (False, True):
+        if twice:
+            copy.rename(after / "cik=1" / "part-1.parquet")
+        with duckdb.connect() as con:
+            mod._rows(con, "before", before)
+            mod._rows(con, "after", after)
+            if not twice:
+                assert mod.compare(con, before, tmp_path / "out.csv")["marked"] == 0
+                continue
+            with pytest.raises(SystemExit):
+                mod.compare(con, before, tmp_path / "out.csv")
+    assert "serves 1 values twice, first 1 net_income quarterly 2025-06-30" in capsys.readouterr().err
+
+
 # ---- the "before" side against the live store --------------------------------------------------------------------
 
 ALL = {str(cik): GOOD for cik in range(1, 21)}
 
 
-def _check(tmp_path, live: dict, version: int = 18, late: str = "", report: str = "") -> int:
-    """``late``: an answer of company 2 that came after the live typing. ``report``: its annual report that did."""
+def _check(tmp_path, live: dict, version: int = 18, late: str = "", report: str = "", retyped: str = "", unread: str = "") -> int:
+    """``late``: an answer of company 2 that came after the live typing. ``report``: its annual report that did.
+    ``retyped``: a company the live store typed with the next version. ``unread``: an annual report of company 2 that only the live store holds."""
     before, served = _side(tmp_path / "before", ALL), _side(tmp_path / "live", {**ALL, **live}, version)
     answers = [tmp_path / "raw" / "sec" / "companyfacts" / cik / "2026-01-01.json.gz" for cik in ALL]
     newer = [tmp_path / "raw" / "sec" / late] if late else []
@@ -127,6 +146,11 @@ def _check(tmp_path, live: dict, version: int = 18, late: str = "", report: str 
     if report:
         (before / "cik=2" / "own_xbrl.json").write_text(json.dumps({"reports": [report]}), encoding="utf-8")
         (served / "cik=2" / "own_xbrl.json").write_text(json.dumps({"reports": []}), encoding="utf-8")
+    if unread:
+        (before / "cik=2" / "own_xbrl.json").write_text(json.dumps({"reports": []}), encoding="utf-8")
+        (served / "cik=2" / "own_xbrl.json").write_text(json.dumps({"reports": [unread]}), encoding="utf-8")
+    if retyped:
+        (served / f"cik={retyped}" / "extract_version").write_text(str(version + 1), encoding="utf-8")
     with duckdb.connect() as con:
         mod._rows(con, "before", before)
         return mod.check_live(con, before, served, answers)
@@ -147,6 +171,18 @@ def test_a_store_typed_with_another_version_proves_nothing(tmp_path, capsys):
     with pytest.raises(SystemExit):
         _check(tmp_path, {}, version=17)
     assert "only 0 of 20 companies" in capsys.readouterr().err
+
+
+def test_one_company_typed_with_a_newer_version_shows_that_a_later_commit_is_live(tmp_path, capsys):
+    with pytest.raises(SystemExit):
+        _check(tmp_path, {}, retyped="2")
+    assert "1 companies of the live store (2) are typed with a newer version" in capsys.readouterr().err
+
+
+def test_one_company_with_a_report_before_does_not_read_shows_the_same(tmp_path, capsys):
+    with pytest.raises(SystemExit):
+        _check(tmp_path, {}, unread="0000000002-26-000001")
+    assert "1 companies of the live store (2)" in capsys.readouterr().err
 
 
 def test_a_live_store_that_can_confirm_too_few_companies_stops_it(tmp_path, monkeypatch):
@@ -219,11 +255,26 @@ def test_a_side_that_did_not_type_every_company_stops_the_count(tmp_path, capsys
     assert ("1 of 2 companies not typed: 22" if tree == _REPO.parent else "did not run") in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("late, said", [
+    ("raw/sec/companyfacts/22/co_filer/a.json.gz", ["22"]), ("raw/sec/filings/documents/1/a.html.gz", ["1"]),
+    ("parquet/yfinance/fx/part-0.parquet", ["the exchange rates"]), ("parquet/wrds/exrt/a/part-0.parquet", ["the exchange rates"]),
+    ("raw/sec/companyfacts/22/2026-02-01.json.gz", []),                 # a newer answer of its own: both sides read the older one
+    ("parquet/prices/part-0.parquet", []),
+])
+def test_a_file_both_sides_read_that_came_in_meanwhile_is_named(tmp_path, late, said):
+    answers = [tmp_path / "raw" / mod.DATASET / cik / "2026-01-01.json.gz" for cik in ("1", "22")]
+    path = tmp_path / late
+    path.parent.mkdir(parents=True)
+    path.touch()
+    os.utime(path, (100, 100))
+    assert mod.came_in(tmp_path, answers, 99) == said and mod.came_in(tmp_path, answers, 101) == []
+
+
 # ---- the whole command -------------------------------------------------------------------------------------------
 
 def _main(tmp_path, monkeypatch, live: dict, *options: str) -> tuple[int, Path]:
     """Run the command in a repository of two commits. What each types is invented: with the second, company 2 loses a
-    quarter."""
+    quarter and company 3 gets one more."""
     market, out, repo = tmp_path / "market", tmp_path / "out", tmp_path / "repo"
     (repo / "scripts").mkdir(parents=True)
     for args in (["init", "-q"], *([["add", "code.txt"], ["commit", "-qm", "c"]] * 2)):
@@ -237,9 +288,13 @@ def _main(tmp_path, monkeypatch, live: dict, *options: str) -> tuple[int, Path]:
         answer.parent.mkdir(parents=True)
         answer.touch()
         os.utime(answer, (1, 1))
-    typed = {"old": ALL, "new": {**ALL, "2": {k: v for k, v in GOOD.items() if k != Q2}}}
-    monkeypatch.setattr(mod, "type_side", lambda tree, market, work, answers: _side(
-        work / "typed", typed[(tree / "revenuechaser" / "code.txt").read_text(encoding="utf-8")]))
+    typed = {"old": ALL, "new": {**ALL, "2": {k: v for k, v in GOOD.items() if k != Q2},
+                                 "3": {**GOOD, ("net_income", "quarterly", "2026-03-31"): 5}}}
+
+    def type_side(tree, market, work, answers):
+        assert all(a.is_relative_to(market) for a in answers)               # the real one names them from there
+        return _side(work / "typed", typed[(tree / "revenuechaser" / "code.txt").read_text(encoding="utf-8")])
+    monkeypatch.setattr(mod, "type_side", type_side)
     monkeypatch.setenv("RC_MARKET_RAW_DIR", str(market))
     out.mkdir()
     (out / "sec-count.csv").write_text("an older result", encoding="utf-8")
@@ -250,8 +305,14 @@ def test_the_command_prints_the_line_for_the_pull_request(tmp_path, monkeypatch,
     code, listed = _main(tmp_path, monkeypatch, ALL)
     last = capsys.readouterr().out.splitlines()[-1]
     assert code == 0 and last.startswith("Live check: ") and "equal to the live store at 20 of them" in last
-    assert ", 20 companies counted, 0 changed, 1 lost, 1 marked" in last
+    assert ", 20 companies counted, 0 changed, 1 new, 1 lost, 1 marked" in last
     assert "net_income" in listed.read_text(encoding="utf-8") and list(listed.parent.iterdir()) == [listed]
+
+
+def test_a_market_folder_named_by_a_link_is_read(tmp_path, monkeypatch):
+    (tmp_path / "disk").mkdir()
+    (tmp_path / "market").symlink_to(tmp_path / "disk")
+    assert _main(tmp_path, monkeypatch, ALL)[0] == 0
 
 
 def test_the_command_stops_without_a_result_when_before_is_not_live(tmp_path, monkeypatch, capsys):
