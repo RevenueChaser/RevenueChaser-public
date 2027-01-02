@@ -23,7 +23,7 @@ from revenuechaser.rcdata.needs import catalog, screen
 # ``analyst_action``: the board's day is the day an analyst acted, the write's day is when Yahoo was asked (#3449).
 DIFFER = {"index_membership", "fundamental_fact", "earnings_event", "segment_revenue", "customer_share",
           "fundamental_revision", "sec13f_periods", "earnings_reported", "earnings_report_history",
-          "audit_flag", "analyst_action"}
+          "audit_flag", "analyst_action", "bond_day"}
 
 
 def test_every_dataset_a_need_names_has_a_card():

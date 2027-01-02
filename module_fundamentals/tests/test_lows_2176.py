@@ -86,6 +86,8 @@ def test_audit_badges_reads_all_flags_once_and_filters_to_the_tickers(monkeypatc
              "action": "Restated", "flags": ["accounting"]},                       # A: in the window
             {"cik": "2", "kind": "restatement", "file_date": date(2022, 1, 1), "form": "10-Q",
              "action": "Restated", "flags": ["accounting"]},                       # B: outside it
+            {"cik": "3", "kind": "audit_opinion", "file_date": date(2026, 1, 10), "form": "10-K",
+             "action": None, "flags": ["going_concern"]},                          # C: for Credit Report (#3457)
         ]
 
     monkeypatch.setattr(rc_read, "audit_flags", fake_audit_flags)

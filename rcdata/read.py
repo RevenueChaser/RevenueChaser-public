@@ -1811,6 +1811,7 @@ def beneficial_ownership(tickers: Iterable[str], start=None, end=None) -> list[d
 DATASET_OF_TABLE.update({"fundamental_company": "fundamentals/tables", "fundamental_fact": None, "earnings_event": None, "estimate_latest": "yfinance/estimates",
                          "recommendation_trend": "finnhub/recommendation",
                          "analyst_action": "yfinance/upgrades", "earnings_release": None,
+                         "bond": "wrds/bonds", "bond_day": "wrds/bonds",
                          "filing_item": "sec/filings", "segment_revenue": None, "customer_share": None,
                          "peer_group": "fundamentals/tables", "fundamental_revision": None,
                          "earnings_reported": None, "earnings_report_history": None,
@@ -1818,7 +1819,7 @@ DATASET_OF_TABLE.update({"fundamental_company": "fundamentals/tables", "fundamen
                          "fiscal_calendar": "alphavantage/earnings",
                          "audit_flag": "wrds/audit", "source_difference": None})
 KIND_OF_TABLE.update({t: "fundamentals" for t in ("fundamental_company", "fundamental_fact", "earnings_event", "estimate_latest",
-                                                  "recommendation_trend", "analyst_action", "earnings_release",
+                                                  "recommendation_trend", "analyst_action", "earnings_release", "bond", "bond_day",
                                                   "filing_item", "segment_revenue", "customer_share", "peer_group",
                                                   "fundamental_revision", "earnings_reported",
                                                   "earnings_report_history", "earnings_transcript",
@@ -1991,12 +1992,16 @@ def earnings_report_history(cik=None, start=None, end=None) -> list[dict]:
 
 
 def audit_flags(cik=None, kind=None, start=None, end=None) -> list[dict]:
-    """``audit_flag`` rows (of ``cik``, or every company; of one ``kind``, or all three) with
+    """``audit_flag`` rows (of ``cik``, or every company; of one ``kind``, or all four) with
     ``start <= file_date <= end``, newest first within a company: the restatements (``restatement``), late-filing
-    notices (``late_filing``) and director and officer changes (``officer_change``) Audit Analytics recorded.
+    notices (``late_filing``), director and officer changes (``officer_change``) and auditors' opinions
+    (``audit_opinion``, for the fiscal year ``period_end``: ``going_concern`` in ``flags`` when the auditor doubts the
+    company can go on, no flag when not) Audit Analytics recorded.
 
     ``flags`` is the list of what the feed marked (``fraud``, ``adverse``, ``ceo``, ``interim``, ...). A history:
-    the feeds run about two months behind, so a company's newest events are ``filing_items`` first. A file built
+    WRDS renews the feeds once a quarter, so the newest event can be more than three months old and a company's newest
+    events are ``filing_items`` first. **An opinion is about one fiscal year and is no news after the next annual report**:
+    a reader that calls a warning current has to check that the company filed none after ``file_date``. A file built
     before the table existed answers []."""
     sql, params = "SELECT * FROM audit_flag WHERE true", []
     if cik is not None:
@@ -2066,6 +2071,31 @@ def earnings_releases(ciks: Iterable, start=None, end=None) -> list[dict]:
     sql = _bounded(f"SELECT * FROM earnings_release WHERE cik IN ({', '.join('?' * len(wanted))})", params,
                    "filing_date", start, end)
     return _rows("earnings_release", sql + " ORDER BY cik, accepted_at, filing_date, accession", params)
+
+
+def bonds(tickers: Iterable[str]) -> list[dict]:
+    """``bond`` rows of ``tickers`` (upper-cased), by company and maturity: every corporate bond of theirs TRACE knows,
+    with its terms, matured ones included (#3456). A company is under its one ticker. ``grade`` is TRACE's ``I``
+    (investment grade) or ``H`` (high yield), ``maturity`` NULL for a bond that has none, and ``name_source`` says how the
+    bond was matched to the company."""
+    wanted = sorted({str(t).strip().upper() for t in tickers if str(t or "").strip()})
+    if not wanted:
+        return []
+    return _rows("bond", f"SELECT * FROM bond WHERE ticker IN ({', '.join('?' * len(wanted))}) "
+                         "ORDER BY ticker, maturity NULLS LAST, cusip", wanted)
+
+
+def bond_days(tickers: Iterable[str], start=None, end=None) -> list[dict]:
+    """``bond_day`` rows of ``tickers`` from ``start`` to ``end``, by company, bond and day: the high, low and closing price
+    (per 100 of face value) and yield (in percent, NULL where TRACE gives none) of each day a bond traded, the newest 504
+    trading days of the table (#3456). **A history one to two months behind, not a quote**, and with no volume."""
+    wanted = sorted({str(t).strip().upper() for t in tickers if str(t or "").strip()})
+    if not wanted:
+        return []
+    params: list = list(wanted)
+    sql = _bounded(f"SELECT * FROM bond_day WHERE ticker IN ({', '.join('?' * len(wanted))})", params,
+                   "trade_date", start, end)
+    return _rows("bond_day", sql + " ORDER BY ticker, cusip, trade_date", params)
 
 
 def estimates(tickers: Iterable[str]) -> list[dict]:

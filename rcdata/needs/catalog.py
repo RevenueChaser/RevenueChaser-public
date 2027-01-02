@@ -155,6 +155,13 @@ _NEEDS = (
     # reports every quarter: 120 days, as the transcripts.
     Need("fundamentals.earnings_releases", "earnings_releases", "earnings_release", "filing_date", "cik", 120,
          max_lag_unit=DAYS, ask_param="ciks", providers=("sec",)),
+    # ── Our companies' bonds and their daily prices (WRDS TRACE, #3456). Pulled once a month: 45 days, as the other
+    # monthly pulls. TRACE's summary is two months behind the day it is pulled (17 September on 20 November 2026), so the
+    # newest trading day may be three months old, and a week of grace: 100 days.
+    Need("fundamentals.bonds", "bonds", "bond", "source_as_of", "ticker", 45, max_lag_unit=DAYS,
+         ask_param="tickers", normalize=TICKER, providers=("wrds",)),
+    Need("fundamentals.bond_days", "bond_days", "bond_day", "trade_date", "ticker", 100, max_lag_unit=DAYS,
+         ask_param="tickers", normalize=TICKER, providers=("wrds",)),
     # ── The macro series the boards read (three needs over one table: each has its own age) ──────────────────────
     # The numbers are the Earnings board's own, measured there: FRED posts the yield a day late, so a normal night
     # reads 1 or 2 sessions and 3 covers one missed night; the volatility indices are daily too; the CFTC published
@@ -288,8 +295,8 @@ _NEEDS = (
     # 95 days like ``earnings_reported``: the newest row is a quarter end, so it is up to a quarter old by design.
     Need("fundamentals.report_history", "earnings_report_history", "earnings_report_history", "period_end", "cik",
          95, providers=("wrds", "sec", "alphavantage")),
-    # Audit Analytics' restatements, late filings and officer changes (#1181 step C). The feeds end about two
-    # months before the monthly pull, so the newest row is up to a quarter old by design: 95, as the two above.
+    # Audit Analytics' restatements, late filings, officer changes and auditor opinions (#1181 step C, #3457). WRDS renews them
+    # once a quarter, so the newest row can be more than three months old by design: 95 sessions, as the two above.
     Need("fundamentals.audit_flags", "audit_flags", "audit_flag", "file_date", "cik", 95, providers=("wrds",)),
     # The words spoken on the last reported earnings call (#1214). The table carries no call date -- the provider
     # sends a fiscal quarter label and no date -- so the day is the fetch day, and the bound is a quarter and a

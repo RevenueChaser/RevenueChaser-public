@@ -109,7 +109,7 @@ SERVING_SCHEMA_VERSION = {"market": 10, "spine": 13, "ownership": 14}
 # PR 7 (G2): ``prices.duckdb``, the daily bars, corporate actions, shares and market cap (``build/prices/``).
 SERVING_SCHEMA_VERSION["prices"] = 1
 # PR 12 (G5): ``fundamentals.duckdb``, the facts, filings, earnings, estimates and checks (``build/fundamentals/``).
-SERVING_SCHEMA_VERSION["fundamentals"] = 14
+SERVING_SCHEMA_VERSION["fundamentals"] = 15
 # fundamentals 2: ``earnings_reported``, the EPS a company reported as UW serves it, in a table of its own
 #                 (``build/fundamentals/uw_earnings.py``, avo's decision of 5 Nov 2026). Bumped before the kind's
 #                 first build, so no live file had to be checkpointed for it.
@@ -157,6 +157,10 @@ SERVING_SCHEMA_VERSION["fundamentals"] = 14
 #                 ``earnings_release``, when every company released its results, the ones that left included
 #                 (``sec/earnings_releases``); #3449, avo 31 Dec 2026. Every other table is built as before. Its own PR,
 #                 with a fundamentals backup.
+# fundamentals 15: ``bond`` and ``bond_day``, our companies' bonds and their daily prices (``wrds/bonds``, #3456), and
+#                 ``audit_flag`` takes a fourth ``kind``, ``audit_opinion``, for the going-concern warnings (#3457); avo
+#                 31 Dec 2026. The CHECK of a live table cannot be altered, so the file is built whole once. Every other
+#                 table is built as before. Its own PR, with a fundamentals backup.
 # PR 18 (G8): ``options.duckdb``, the option chains, exposures, prints and IV (``build/options/``).
 SERVING_SCHEMA_VERSION["options"] = 2
 # options 2: the calendar item's fields on ``option_screener_daily`` (and the screener's ``realized_volatility``,
@@ -247,13 +251,16 @@ SERVING_SCHEMA_VERSION["delisted"] = 2
 #   ``sec13f_corrected``: one row per filer's corrected 13F lines, so it shrinks when a filer amends or a rule gets
 #     better (#3167).
 #   ``etf_class``: one row per ETF of ``my_universe`` (``build/spine/etf_class.py``, #1031), so it shrinks with it.
+#   ``bond``, ``bond_day``: the bonds of the companies on avo's list, named again by every build
+#     (``build/fundamentals/wrds_bonds.py``, #3456). One bank off the list takes thousands of notes with it. A cut
+#     answer is refused before it is stored (``MIN_ROWS_KEPT``), and the window check still holds for ``bond_day``.
 #   ``report_option_day``, ``report_option_cover``: a corrected pair of finished files replaces every row, by hand only
 #     (``build/options/report_option_days.py``, #2963).
 # Kept here and not in ``serving.py`` since #1031: that file is in every kind's rules fingerprint, so a table added
 # to this list there was a whole build of all six kinds (the second reviewer's finding, 17 Nov 2026).
 SHRINKS_BY_CHOICE = ("my_universe", "economic_event", "fda_event", "ai_debt", "ipo_event", "market_news",
                      "company_news", "etf_class", "source_difference", "prediction_market", "sec13f_corrected",
-                     "gleif_isin_lei", "report_option_day", "report_option_cover")
+                      "gleif_isin_lei", "report_option_day", "report_option_cover", "bond", "bond_day")
 # The tables of ``SHRINKS_BY_CHOICE`` that may also **empty**: a window of the last days of one feed, so a feed
 # stopped for the whole window leaves it with no row, and that one table must not hold back the rest of its kind.
 # From 19 to 21 Dec 2026 a stopped Finnhub fetch emptied the 7-day news windows and the refused swap kept every

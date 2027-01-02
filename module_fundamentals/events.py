@@ -152,7 +152,8 @@ def corporate_events(tickers, *, today=None, stats: dict | None = None) -> dict[
 
 
 def _audit_counts(row: dict) -> bool:
-    """Whether one ``audit_flag`` row is a badge event under ``config``'s rules."""
+    """Whether one ``audit_flag`` row is a badge event under ``config``'s rules. An auditor's opinion
+    (``audit_opinion``, #3457) is none: it is Credit Report's, and this board shows no badge for it."""
     kind, flags = row.get("kind"), set(row.get("flags") or ())
     if kind == "late_filing":
         return str(row.get("form") or "") in config.AUDIT_LATE_FORMS

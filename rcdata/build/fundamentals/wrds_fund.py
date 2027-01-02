@@ -613,15 +613,26 @@ class WrdsExrt(WrdsFund):
 
 
 class WrdsAudit(WrdsFund):
-    """``wrds/audit``: Audit Analytics' three event feeds, whole, one snapshot a month: financial restatements
-    (``feed39_financial_restatements``), late-filing notices (``feed20_nt``, the NT 10-K / NT 10-Q forms) and
-    director and officer changes (``feed17_director_and_officer_chan``).
+    """``wrds/audit``: four Audit Analytics feeds, whole, one snapshot a month: financial restatements
+    (``feed39_financial_restatements``), late-filing notices (``feed20_nt``, the NT 10-K / NT 10-Q forms),
+    director and officer changes (``feed17_director_and_officer_chan``) and auditors' opinions with their
+    going-concern warning (``feed34_revised_audit_opinions``, #3457).
 
     **Measured on homesrv, 20 Nov 2026 (#1181, step C of the WRDS plan):** ``company_fkey`` is the SEC's CIK (all
     digits, largest 2,108,359; 5,078 of our 5,292 CIKs are in the officer feed, 2,833 in the restatements, 2,166 in
     the late filings, against 35 to 53 expected by chance), so the rows need no link table. All three ended in the
     second half of September 2026, about two months behind the day they were read: a flag built from them is a
     history, and the fresh signal stays the 8-K's own item (``filing_item``).
+
+    **WRDS renews them once a quarter** (its own page, read 1 January 2027: last on 29 September 2026). So the newest
+    event is days old right after that and more than three months old right before: the opinions ended on 24 September
+    2026 in the pull of 1 January 2027, with the same 549,863 rows as on 2 November. Not a fault of the pull.
+
+    **The opinions** joined on 31 December 2026 (avo): one row per opinion, ``going_concern`` 1 when the auditor doubts
+    that the company can go on, 0 when not. Both are kept, so a warning that was lifted can be seen. By WRDS's catalog
+    549,863 rows, signed 1996 to December 2026; ``going_concern`` is 0 or 1 on every row and no key comes twice
+    (1 January 2027); the match with our CIKs is not measured yet. A snapshot
+    taken before then has no opinions and stays the current one until the next (``REQUIRED``).
 
     Of each feed's 219 to 249 columns only the event's own are asked: its key, the company, the filing day and
     form, and the columns that say what happened. No person's name and no disclosure text is asked. The flag
@@ -658,9 +669,20 @@ class WrdsAudit(WrdsFund):
             ("is_president", "TEXT"), ("is_chair", "TEXT"), ("is_c_level", "TEXT"), ("is_bdmem_pers", "TEXT"),
             ("interim", "TEXT")],
             "do_change_key"),
+        "feed34_revised_audit_opinions": ("auditor opinions", [
+            ("audit_op_key", "TEXT"), ("company_fkey", "TEXT"), ("file_date", "DATE"), ("form_fkey", "TEXT"),
+            ("sig_date_of_op", "DATE"), ("fiscal_year_of_op", "INTEGER"), ("fiscal_year_end_op", "DATE"),
+            ("going_concern", "TEXT"), ("is_nth_add_op", "TEXT"), ("op_aud_pcaob", "TEXT"),
+            ("integrated_audit", "TEXT"), ("auditor_fkey", "TEXT")],
+            "audit_op_key"),
     }
     STAGING = {"feed39_financial_restatements": "stg_wrds_restatements", "feed20_nt": "stg_wrds_late_filings",
-               "feed17_director_and_officer_chan": "stg_wrds_officer_changes"}
+               "feed17_director_and_officer_chan": "stg_wrds_officer_changes",
+               "feed34_revised_audit_opinions": "stg_wrds_audit_opinions"}
+    #: The feeds a snapshot must hold. One without the opinions was taken before they were asked (#3457): it is served
+    #: with none of them until the next snapshot. A later pull types the opinions first, so one that stopped halfway never
+    #: looks like such a snapshot.
+    REQUIRED = ("feed39_financial_restatements", "feed20_nt", "feed17_director_and_officer_chan")
     FIRST = "feed39_financial_restatements"
     #: What ``audit_flag`` serves of each feed: its ``kind``, the 0/1 columns that become a label in ``flags``
     #: (column -> label, the labels in alphabetical order), and the SQL of the columns only some feeds have.
@@ -680,6 +702,9 @@ class WrdsAudit(WrdsFund):
             "action": "action",
             "flags": {"is_bdmem_pers": "board_member", "is_c_level": "c_level", "is_ceo": "ceo", "is_cfo": "cfo",
                       "is_chair": "chair", "is_coo": "coo", "interim": "interim", "is_president": "president"}},
+        "feed34_revised_audit_opinions": {
+            "kind": "audit_opinion", "effective_date": "sig_date_of_op", "period_end": "fiscal_year_end_op",
+            "flags": {"going_concern": "going_concern"}},
     }
     KINDS = tuple(spec["kind"] for spec in SERVED.values())
 
@@ -704,7 +729,7 @@ class WrdsAudit(WrdsFund):
         if not folder.is_dir():
             return []
         return sorted(d.name.split("=", 1)[1] for d in folder.iterdir()
-                      if d.name.startswith("snapshot=") and all((d / f"{p}.parquet").is_file() for p in self.PARTS))
+                      if d.name.startswith("snapshot=") and all((d / f"{p}.parquet").is_file() for p in self.REQUIRED))
 
     def sql(self, part: str = FIRST, as_of=None, library: str | None = None) -> str:
         cols = ", ".join(c for c, _ in self.PARTS[part][1])
@@ -720,8 +745,11 @@ class WrdsAudit(WrdsFund):
 
     def to_parquet_all(self, ctx: base.RunContext, raws: list[Path]) -> list[Path]:
         out = []
-        for raw in raws:
-            part = raw.name[: -len(wrds_session.RAW_SUFFIX)]
+        def part_of(raw: Path) -> str:
+            return raw.name[: -len(wrds_session.RAW_SUFFIX)]
+
+        for raw in sorted(raws, key=lambda raw: part_of(raw) in self.REQUIRED):         # the opinions first
+            part = part_of(raw)
             _, schema, _ = self.PARTS[part]
             meta = base.read_raw_json(common.meta_path(raw))
             as_of = meta["as_of"]
