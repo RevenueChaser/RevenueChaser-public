@@ -67,8 +67,7 @@ PERIODS = ("Q1", "Q2", "Q3", "FY")      # ``dei:DocumentFiscalPeriodFocus`` of a
 #: Akanda would lose right older values.
 #: shortcut: a list, not a rule; each issue removes its own, with a higher ``EXTRACT_VERSION`` so they are typed again.
 LEFT_OUT = {"1888014": "older values would go (#2981)",
-            "24545": "71 quarters of equity would move to another tag (#3337)",            # Molson Coors, 31 Dec 2026
-            "39092": "the debt of a year end would read 0 (#3371)"}                        # Friedman, 31 Dec 2026
+            "24545": "71 quarters of equity would move to another tag (#3337)"}            # Molson Coors, 31 Dec 2026
 #: The us-gaap tag of the minority owners' part of the profit (``sec_edgar._net_income`` takes it out of the group's).
 _MINORITY = frozenset({sec_edgar._MINORITY_PART})
 #: The tags the served fields are read from, per taxonomy; the last three make a bank's top line (``facts``).

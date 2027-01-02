@@ -640,6 +640,12 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 # 30: a yearly report the SEC's answer holds only notes of, a 40-F whose XBRL came with its amendment and a company the SEC
 #    has no answer of are read from the report's own file (``own_xbrl.py``, #3473; DAVI 2025). The proofs of a wrong unit
 #    and of a rounded copy are stricter (#3362), and so are two of ``facts.py`` no company needs today (#3363).
+#    Total debt: the large line where a small one answered for the whole, a bank's borrowings that close its balance
+#    sheet (#3371; Friedman, Medallion), debts of several kinds that the balance sheet proves apart (#3471; Lumentum 2019:
+#    845.8 m, not 483.1 m), a quarter's paydown that the cash flow statement shows (#3479; XPEL, June 2023), no credit line
+#    that is only its size (#3491; Taylor Devices) and no zero beside debt in a court's hands (#3324; Wolfspeed).
+#    A small tax gets its sign from the report's own lines (#3400; IMAX 2017), a share count is no figure per share
+#    (#3324), and a bank's year restated within 2 % is the newest one (#3376).
 EXTRACT_VERSION = 30
 
 

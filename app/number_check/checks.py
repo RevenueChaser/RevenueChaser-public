@@ -112,12 +112,14 @@ def _market_cap(con):
 _YEARS = """
 WITH mine AS (SELECT c.cik, min(c.ticker) AS ticker FROM fundamentals.fundamental_company c JOIN spine.my_universe u USING (ticker)
               WHERE u.kind = 'stock' AND u.stock_filter_pass GROUP BY 1),
-     f AS (SELECT cik, field, period_type, period_start, period_end, value, derived FROM fundamentals.fundamental_fact JOIN mine USING (cik)
+     f AS (SELECT cik, field, period_type, period_start, period_end, value, derived, filed, first_value, first_filed
+           FROM fundamentals.fundamental_fact JOIN mine USING (cik)
            WHERE field IN ('revenue', 'net_income') AND period_type IN ('annual', 'quarterly')
            QUALIFY row_number() OVER (PARTITION BY cik, field, period_type, period_end ORDER BY filed DESC NULLS LAST) = 1),
      y AS (SELECT * FROM f WHERE period_type = 'annual' AND period_end >= current_date - INTERVAL 1200 DAY
            QUALIFY row_number() OVER (PARTITION BY cik, field ORDER BY period_end DESC) = 1)
-SELECT m.ticker, y.field, y.value, sum(q.value), arg_max(q.derived, q.period_end)
+SELECT m.ticker, y.field, y.value, sum(q.value), arg_max(q.derived, q.period_end),
+       sum(CASE WHEN q.filed > y.filed AND q.first_filed <= y.filed THEN q.first_value ELSE q.value END)
 FROM y JOIN mine m USING (cik) JOIN f q ON q.cik = y.cik AND q.field = y.field AND q.period_type = 'quarterly'
      AND q.period_end > y.period_end - INTERVAL 350 DAY AND q.period_end <= y.period_end + INTERVAL 7 DAY
 WHERE coalesce(y.period_end - y.period_start BETWEEN 350 AND 380, true)
@@ -132,9 +134,17 @@ def _year(con):
     the quarter before its year (#3139, counted 28 Dec 2026).
 
     Most fourth quarters are stored as the year less nine months, so their fit is hollow. Their misfit is not: it says that
-    the year and the quarters come from different tags or filings (68 of the 82 names of 27 Dec 2026 hold a derived quarter)."""
-    return None, [Row(f"{ticker} {field.replace('_', ' ')}", _usd(whole), _usd(parts), abs(parts / whole - 1), hollow)
-                  for ticker, field, whole, parts, hollow in con.execute(_YEARS).fetchall() if whole]
+    the year and the quarters come from different tags or filings (68 of the 82 names of 27 Dec 2026 hold a derived quarter).
+
+    A quarter that a report after the year's gave anew counts as first reported too, and the sum nearer to the year is the
+    one judged: a 10-Q that leaves out a business sold since is no fault of the year, which only the next 10-K renews
+    (#3442)."""
+    rows = []
+    for ticker, field, whole, parts, hollow, stood in con.execute(_YEARS).fetchall():
+        if whole:
+            near = min(parts, stood, key=lambda total: abs(total / whole - 1))
+            rows.append(Row(f"{ticker} {field.replace('_', ' ')}", _usd(whole), _usd(near), abs(near / whole - 1), hollow))
+    return None, rows
 
 
 #: The price is the median of at least this many filers. A sum follows one filer that writes thousands for dollars: FLQM's

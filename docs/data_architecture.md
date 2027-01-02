@@ -2190,21 +2190,35 @@ a second-pass total of 0 is never served; a current line alone is still not the 
 line, which is then a single issue. `NotesAndLoansPayableCurrent` is its current part where the other current lines
 are smaller or missing (SWBI), instead of them and never on top, and is read beside no other line. Neither is read beside `Deposits`, because a bank tags the loans it
 gave with them.
+Before the next checks, two large lines of a US GAAP filer that takes no deposits are read where a small one answered
+(#3371: Friedman Industries' note of 3.5 m for 105 m). A whole `LongTermDebt` more than 10 % above the total stands in
+for the long-term and current lines where the difference is another debt line of the sheet, or where it is more than half
+as large again; not where the difference is a discount the filer names or where it is the sum of a table of payments with
+the interest in it. A larger long-term credit line is added. Neither may bring the debt above all the filer owes.
+Debts of several kinds (convertible notes, secured loans, notes, a credit line: `LATER_MAIN`, `LATER_DEBT`) are added only
+where the filer's own sheet proves that they stand beside each other (#3471, Lumentum 2019): they and some of its other
+lines are, to the dollar, all it owes beyond the year, and no other set of them is. The nearest sheet within 400 days that
+proves the same lines speaks for a day whose own does not close. Their parts due within the year are added.
+A bank has no line for its whole debt, so before all of this its balance sheet is asked (#3371): the total is the sum of
+its borrowing tags (`BANK_BORROWINGS`: overnight funds, repurchase agreements, Federal Home Loan Bank advances, notes,
+subordinated debt) that equals, to the thousand, its liabilities less its deposits less some of its other liabilities
+(`BANK_OTHER`), when only one such sum exists. Else the lines answer as for every filer. That deposits are no debt and
+overnight money is, is our own choice.
 A total that another debt line of the same balance sheet exceeds by more than 10 % is only a part (#2658): the filer's
-own `DebtLongtermAndShorttermCombinedAmount` is then the total (GS), and beside a larger `NotesAndLoansPayable`,
+own `DebtLongtermAndShorttermCombinedAmount` is then the total (GS; not where the difference is its `Deposits`, #3371), and beside a larger `NotesAndLoansPayable`,
 `UnsecuredDebt` or `DebtCurrent` it stays unknown (DE), unless the report of that `LongTermDebt` and `DebtCurrent` gives a
 current portion of 0: then the two are added (CTVA, #2733). A quarter's second-pass total gives way to the yearly
 balance sheet (#2857): on the same day it is the year's where that is larger, and it is unknown when the newest yearly total of the last 400
-days is at least twice as large (ORCL's one note issue). A year's second-pass total is unknown in that case only
+days is at least twice as large (ORCL's one note issue), but not where its repayments less its new loans are that fall within 5 % (#3479: XPEL). A year's second-pass total is unknown in that case only
 where a US GAAP filer's repayments, its debt turned into shares and the fall of its liabilities all leave no room for the
-drop (#3318: InterGroup). An IFRS filer's `Borrowings` holds its short-term ones, so the
+drop (#3318: InterGroup). A yearly total that is itself too large judges neither: a quarterly sheet of that day does (#3376: CISO). An IFRS filer's `Borrowings` holds its short-term ones, so the
 larger of the two is served, never the sum (#2853). A line the pick left out (an IFRS filer's bonds or current portion)
 is added, and a current portion two US GAAP lines both hold is taken out, only where the filer's own figures prove it:
 `Borrowings`, the liabilities from financing, or the combined amount, with `LongTermNotesAndLoans`
 as a proof of the long-term part (#3119, #3154). Last, a total above everything the filer owes on that day (its
 liabilities, or its assets less its equity, the largest any report gives) counts a debt that stands under two tags once
 (NEOGEN), and is unknown, never 0, in every other case (#3187: the limit of a credit line under a debt tag); the lines keep
-their own fields. A year's figures that a later annual report copied from the year beside it are left out, so the earlier report
+their own fields. A total of 0 beside liabilities subject to compromise is unknown too (#3324: Wolfspeed). A year's figures that a later annual report copied from the year beside it are left out, so the earlier report
 serves that year again (#3246); where another figure of that year is right, only the copied ones go (#3358). Before any of this a quarter that a filer tagged with another period's flow or the wrong sign is
 replaced by the difference of its cumulative figures, or left out (#3120; with the whole table of a report that dates
 three such quarters a year off, #3248: the newest figure of another report under any tag of the field takes the place), and `Revenues` gives way to the whole revenue
@@ -2219,6 +2233,8 @@ total where that says the same; a small tag or a total that still holds the inte
 has no gross profit (`bank_revenue.py`, #3222; it reverses option B of #54). A bank is a company with an SIC code of
 6000 to 6199, or with deposits of at least a tenth of its balance sheet (Goldman Sachs). The tags of
 `facts.WRONG_TAGS`, which one report put on another line, are not read (#3185).
+A `LineOfCredit` that never moves while the filer pays no interest is the size of the line, no debt, and is not read
+(#3491: Taylor Devices).
 Measured over the board's 2,131 anchor years on 13 Nov 2026: 157 years gain a total, 0 change value
 and 0 are lost (#737). A tag that is a schedule or a contra item
 (`FinanceLeaseLiabilityUndiscountedExcessAmount`, `DebtInstrumentCarryingAmount`, `LongTermDebtMaturities...`) is

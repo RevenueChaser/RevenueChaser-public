@@ -7,6 +7,9 @@ is that number, and no profit line of the period has the sign of the figure. The
 A negative figure on a profit can be true (GCM Grosvenor's diluted loss beside a basic profit), or the profit is the
 wrong one of the two (Kustom). It is turned only where the filer turns its losses too, and has hardly a sign right:
 Ivanhoe Electric's one profit, of March 2026, is filed as -0.26.
+
+A figure that is the report's own share count is no figure per share and is left out (#3324): Cheniere's 10-Q of March
+2013 files 215,634,000 shares under the tag.
 """
 from __future__ import annotations
 
@@ -22,6 +25,8 @@ IFRS_SHARES = ("AdjustedWeightedAverageShares", "WeightedAverageShares")
 FUND = "InvestmentCompanyInvestmentIncomeLossPerShare"
 #: Half a cent of rounding, and a preferred dividend beside the net income (DarioHealth: 3.4 %).
 HALF_CENT, NEAR = 0.0051, 0.05
+#: A figure per share of at least this much, and equal to a share count of its report, is that count.
+COUNT = 1000
 
 
 def right_signs(facts: dict, as_filed: dict) -> dict:
@@ -49,9 +54,13 @@ def right_signs(facts: dict, as_filed: dict) -> dict:
         for f in of(tag, "shares", side):
             counts[f["accn"], f["start"], f["end"]] |= {f["val"] * by for by in (1, *sec_edgar.SHARE_SCALES)}
 
+    copied = {id(f) for tag in EPS for f in of(tag, "USD/shares")
+              if abs(f["val"]) >= COUNT and abs(f["val"]) in counts[f["accn"], f["start"], f["end"]]}
     against, proven, right = [], [], []      # the figures no profit line agrees with, those of them the shares prove
     for tag in EPS:
         for f in of(tag, "USD/shares"):
+            if id(f) in copied:
+                continue
             span = (f["accn"], f["start"], f["end"])
             said = lines.get(span, {})
             each = [value / count for line, value in said.items() if line in PROFITS for count in counts[span]]
@@ -69,11 +78,11 @@ def right_signs(facts: dict, as_filed: dict) -> dict:
     turned = against if len(losses) > len(right) * 10 else [
         (tag, f) for tag, f in against if f["val"] > 0 and (f["accn"] in turning or (tag, f) in losses)]
     wrong = {id(f): tag for tag, f in turned}
-    if not wrong:
+    if not wrong and not copied:
         return facts
     computed = {(tag, f["accn"], f["start"], f["end"], -f["val"]) for tag, f in turned}
     changed = {tag: {**gaap[tag], "units": {**gaap[tag]["units"], "USD/shares": [
-        {**f, "val": -f["val"]} if id(f) in wrong else f for f in gaap[tag]["units"]["USD/shares"]]}}
-        for tag in set(wrong.values())}
+        {**f, "val": -f["val"]} if id(f) in wrong else f for f in gaap[tag]["units"]["USD/shares"] if id(f) not in copied]}}
+        for tag in EPS if (gaap.get(tag) or {}).get("units", {}).get("USD/shares")}
     return {**facts, "facts": {**facts["facts"], "us-gaap": {**gaap, **changed}},
             "computed_quarters": computed | set(facts.get("computed_quarters") or ())}

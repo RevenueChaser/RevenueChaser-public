@@ -32,6 +32,10 @@ DEPOSITS = 0.1
 #: not less than a line it must hold (Community Financial's 0.3 m of 2022). ``NET_TOTAL`` must be the sum itself: it can
 #: be the total of the segments, before what they charge each other (Community Financial, 750.5 m for 746.3 m in 2024).
 NEAR, OWN = 0.02, 0.75
+#: Two figures of a report in another currency are one with this much to spare: each was converted by itself (#3376).
+CONVERTED = 1e-9
+#: The reports whose total speaks for a later one without it; a proxy statement's does not (#3376).
+STATEMENTS = ("10-K", "10-Q", "20-F", "40-F")
 
 
 def _usd(gaap: dict, tag: str) -> list[dict]:
@@ -67,22 +71,29 @@ def with_revenue(facts: dict, tags: list[str], sic: str | None = None) -> dict:
         return facts
 
     def says(k: tuple, f: dict, near: float) -> bool:
-        return abs(f["val"] - whole[k]) <= near * abs(whole[k])
+        return abs(f["val"] - whole[k]) <= max(near, CONVERTED) * abs(whole[k])
+
+    def gross(k: tuple, f: dict) -> bool:
+        """The total still holds the interest the bank pays (#3376)."""
+        return k in paid and abs(f["val"] - whole[k] - paid[k]["val"]) <= NEAR * abs(f["val"])
     found: dict[tuple, dict] = {}
     totals = [(_flows(gaap, t), NEAR) for t in tags] + [(_flows(gaap, NET_TOTAL), 0)]
     for total, near in totals:
         told = [says(k, f, near) for k, f in total.items() if k in whole]
         if told and sum(told) >= OWN * len(told):
             found = {**{k: f for k, f in total.items() if k not in whole or says(k, f, near)
-                        or f["val"] >= max(net[k]["val"], other[k]["val"])}, **found}
+                        or f["val"] >= max(net[k]["val"], other[k]["val"]) and not gross(k, f)}, **found}
     made = {key[1:] for key in facts.get("computed_quarters") or ()}
     computed = {(TOTAL, *k, f["val"]) for k, f in found.items() if (*k, f["val"]) in made}
-    newest = {k[1:]: f for k, f in sorted(found.items(), key=lambda kf: kf[1].get("filed") or "")}
+    newest = {k[1:]: (k, f) for k, f in sorted(found.items(), key=lambda kf: kf[1].get("filed") or "")
+              if str(f.get("form")).startswith(STATEMENTS)}
     for k in whole.keys() - found.keys():
-        if k[1:] in newest and says(k, newest[k[1:]], NEAR):
-            continue                                    # a later report without the total says no other revenue
-        own = next((t[k] for t, _ in totals if k in t and t[k]["val"] == whole[k]), None)
         line = max(net[k], other[k], key=lambda f: f.get("filed") or "")
+        said, total = newest.get(k[1:], (None, None))
+        if total and (line.get("filed") or "") >= (total.get("filed") or "") and says(
+                k, total, NEAR) and (said not in whole or abs(whole[said] - whole[k]) <= CONVERTED * abs(whole[k])):
+            continue                                    # a later report without the total says no other revenue
+        own = next((t[k] for t, _ in totals if k in t and says(k, t[k], 0)), None)
         found[k] = own or {**{key: v for key, v in line.items() if key != "frame"}, "val": whole[k]}
         if not own or (*k, own["val"]) in made:
             computed.add((TOTAL, *k, found[k]["val"]))
