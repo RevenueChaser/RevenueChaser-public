@@ -87,12 +87,44 @@ def _close_check(c: dict) -> dict:
          "note": c["close_check"]["note"]}]}
 
 
-def _glance(c: dict) -> dict:
+def _iv30(snapshot: dict) -> float | None:
+    """The 30-day IV of the board's own chain, by the rule of every other name's (``iv_at_30``)."""
+    from ..rcdata.build.options.thetadata_option_chain import IV_MIN_DTE, iv_at_30
+
+    return iv_at_30([(r["dte"], r["volatility"]) for r in snapshot.get("vol_term") or []
+                     if r.get("volatility") and r.get("dte") is not None and r["dte"] >= IV_MIN_DTE])
+
+
+def _expires(front: dict, rows: list[dict]) -> str:
+    """"Expires tonight" of the nearest expiry, unless a weekend or a holiday stands before it."""
+    dte = next((r.get("dte") for r in rows if r.get("expiry") == front["expiry"]), None)
+    return "Expires tonight" if dte is not None and dte <= 1 else "Expires next"
+
+
+def _chain_tiles(snapshot: dict, c: dict) -> dict[str, dict]:
+    """What a day of the ThetaData chain shows in the three tiles v1 has no figure for there (#3264), by v1's name of the
+    tile. The chain holds no quotes, so the move is the one its volatility implies; nothing stands in for the net premium."""
+    em, iv, front = expected_move.shown(snapshot), _iv30(snapshot), c["front_share"]
+    out = {}
+    if iv is not None:
+        out["IV30"] = {"label": "IV30", "value": f"{iv:.1%}", "note": "at the money, from the chain", "tone": ""}
+    if em:
+        out["Straddle"] = {"label": "Expected move", "value": f"±{em['points']:,.1f}", "note": "one session, from IV", "tone": ""}
+    if front:
+        share = snapshot["front_expiry_share"]["share_pct"]
+        out["Net premium"] = {
+            "label": _expires(front, snapshot["expiry_distribution"]), "value": front["front"], "tone": _sign(snapshot["front_expiry_share"]["front_net_gex"]),
+            "note": f"{front['expiry']}, " + (f"{share:.0f}% of net gamma" if 0 <= share <= 100 else f"all expiries {front['total']}")}
+    return out
+
+
+def _glance(snapshot: dict, c: dict) -> dict:
     g, h = c["glance"], c["header_strip"]
+    tiles = [{"label": x["label"], "value": x["value"], "note": x["note"], "tone": _tone(x.get("tone"))} for x in g["cells"]]
+    own = _chain_tiles(snapshot, c) if c["from_chain"] else {}
     return {"id": "g2", "title": "At a glance", "label": "", "blocks": [
         {"kind": "hero", "label": "SPX", "value": g["spot"], "note": g["to_flip"]},
-        {"kind": "tiles", "tiles": [{"label": x["label"], "value": x["value"], "note": x["note"], "tone": _tone(x.get("tone"))}
-                                    for x in g["cells"]]},
+        {"kind": "tiles", "tiles": [own.get(x["label"], x) for x in tiles]},
         _pairs(("Regime", h["regime"], ""),
                ("Net GEX (OI, UW units) · 1D / 1W", h["net_gex"], _tone(h["net_gex_tone"]),
                 f" · {h['net_gex_delta_1d']} / {h['net_gex_delta_1w']}"),
@@ -562,7 +594,7 @@ def page(snapshot: dict, prev_snapshot: dict | None = None) -> dict:
     """v1's page of ``snapshot``: every sentence and number it prints, in its order."""
     c = render.build_context(snapshot, prev_snapshot, data_root=run.DATA_ROOT)
     head = c["header"]
-    groups = [_close_check(c), _glance(c), _regime(c), _scenarios(c), _week(c), _structures(c), _map_group(snapshot, c), _greeks(c),
+    groups = [_close_check(c), _glance(snapshot, c), _regime(c), _scenarios(c), _week(c), _structures(c), _map_group(snapshot, c), _greeks(c),
               _volatility(c), _flow(c), _positioning(c), _reference(c)]
     return {
         "day": head["report_date"], "from_chain": c["from_chain"],

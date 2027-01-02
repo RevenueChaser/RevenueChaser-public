@@ -71,10 +71,46 @@ def test_every_text_of_v1s_page_stands_in_v1s_order(served, name):
     said, at = _tight(_words(body)), 0
     texts = _v1_texts(served[day], run._load_prev_snapshot(None, day, run.day_source(served[day])))
     assert len(texts) > 600
+    if body["from_chain"]:                  # v2 has a figure of its own in three of these tiles (#3264)
+        texts = texts[:texts.index("IV30")] + texts[texts.index("Put/call volume"):]
     for text in texts:
         found = said.find(_tight(text), at)
         assert found >= 0, f"v1 prints {text!r} here"
         at = found + len(_tight(text))
+
+
+def test_a_day_of_the_chain_has_a_figure_in_every_tile(served):
+    """#3264: three of the eight read "n/a" there. The chain holds no quotes, so the move comes from its volatility."""
+    snapshot, body = served[rows.CHAIN_DAY.isoformat()], _get(f"?day={rows.CHAIN_DAY}")
+    tiles = [t for b in _blocks(body, "tiles") for t in b["tiles"]]
+    assert not [t["label"] for t in tiles if t["value"].startswith("n/a")]
+    said = {t["label"]: (t["value"], t["note"], t["tone"]) for t in tiles}
+    assert said["Expected move"] == (f"±{snapshot['expected_move']['points']:,.1f}", "one session, from IV", "")
+    assert said["IV30"] == ("21.0%", "at the money, from the chain", "")
+    assert said["Expires tonight"] == ("+350.0K", "2026-12-11, 50% of net gamma", "pos")
+    assert not {"Straddle", "Net premium"} & set(said), "no figure stands under a name it is not"
+    # A day of Unusual Whales keeps its own figures, and a figure from a later session its "n/a (historical)".
+    kept = {name: [t["label"] for b in _blocks(_get(f"?day={rows.DAYS[name][0]}"), "tiles") for t in b["tiles"]] for name in ("uw", "later")}
+    assert all({"Straddle", "Net premium"} <= set(labels) for labels in kept.values())
+
+
+@pytest.mark.parametrize(("front", "label", "note"), [
+    ({"dte": 1.0, "share_pct": 50.0}, "Expires tonight", "2026-12-11, 50% of net gamma"),
+    ({"dte": 3.0, "share_pct": 50.0}, "Expires next", "2026-12-11, 50% of net gamma"),        # a Friday's chain: Monday is next
+    ({"dte": 1.0, "share_pct": -40.0}, "Expires tonight", "2026-12-11, all expiries +700.0K"),    # the two have opposite signs: no share
+])
+def test_what_expires_next_is_called_tonight_only_when_it_is(front, label, note):
+    snapshot = {**rows.chain_snapshot()}
+    snapshot["expiry_distribution"] = [{**r, "dte": front["dte"]} if r["expiry"] == "2026-12-11" else r for r in snapshot["expiry_distribution"]]
+    snapshot["front_expiry_share"] = {**snapshot["front_expiry_share"], "share_pct": front["share_pct"]}
+    tile = v2_split._chain_tiles(snapshot, {"front_share": render._front_share(snapshot)})["Net premium"]
+    assert (tile["label"], tile["note"]) == (label, note)
+
+
+def test_the_30_day_volatility_is_between_the_two_expiries_around_it():
+    terms = [{"dte": 1.0, "volatility": 0.9}, {"dte": 20.0, "volatility": 0.10}, {"dte": 40.0, "volatility": 0.20}]
+    assert v2_split._iv30({"vol_term": terms}) == pytest.approx(((0.5 * 0.01 * 20 + 0.5 * 0.04 * 40) / 30) ** 0.5)
+    assert v2_split._iv30({"vol_term": terms[:1]}) is None, "tomorrow's expiry is no 30-day figure"
 
 
 def test_the_flip_scale_and_the_help_say_what_v1s_say(served):
