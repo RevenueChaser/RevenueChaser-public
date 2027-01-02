@@ -2,6 +2,7 @@
 answers for a value that is none."""
 from __future__ import annotations
 
+from revenuechaser.module_fundamentals import events
 from revenuechaser.rcdata import read
 from revenuechaser.rcdata.build import cik_history
 
@@ -23,3 +24,9 @@ def test_a_read_of_what_is_no_cik_finds_nothing_and_does_not_raise():
     assert [read._cik(v) for v in ("0000789019", 789019, "²", "n/a", "", None)] == [
         "789019", "789019", "²", "n/a", "", ""]
     assert read.statements("²") == []
+
+
+def test_the_event_rule_reads_a_cik_as_the_builders_do_and_a_zero_as_none():
+    """``int`` also takes ``1_000`` and ``+5``, which are no CIK: they would name another company's events."""
+    assert [events._norm_cik(v) for v in ("0001234", 1234, "1_000", "+5", "0000", 0, None)] == [
+        "1234", "1234", None, None, None, None, None]
