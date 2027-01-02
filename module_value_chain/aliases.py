@@ -274,7 +274,7 @@ SUBSIDIARY_REFUSED_FORMS: dict[str, frozenset[str]] = {
 
 
 # ``(filer, strict name)`` -> what one filer means by a name that is another company at other filers; None is a company
-# without a ticker here (#3359). HPK's 10-K defines "Delek" as DK Trading & Supply, LLC, a unit of Delek US; Devon's "Delek"
+# without a ticker here (#3359, #3521). HPK's 10-K defines "Delek" as DK Trading & Supply, LLC, a unit of Delek US; Devon's "Delek"
 # is Delek Logistics. Allison's "Daimler AG" buys truck transmissions and Kirby's "Daimler" makes truck engines: that is
 # Daimler Truck, a company of its own since December 2021, and not the car maker (MBGAF).
 FILER_NAMES: dict[tuple[str, str], str | None] = {

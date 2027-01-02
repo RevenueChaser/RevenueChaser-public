@@ -149,15 +149,16 @@ def test_a_filers_own_short_name_is_the_company_it_defines_3359():
     assert tickers("DVN", "DK Trading & Supply, LLC", "Delek") == ["", "DK"]
 
 
-def test_allisons_daimler_is_the_truck_maker_3359():
-    """Allison's tag says "Daimler Ag" and means Daimler Truck, which has no line here; Magna's is the car maker."""
+def test_allisons_daimler_is_the_truck_maker_3521():
+    """Allison's tag says "Daimler Ag" and means Daimler Truck, which has no line here: the row keeps its share and
+    has no ticker. Magna's is the car maker."""
     names = engine.aliases.spine_names([{"ticker": "MBGAF", "name": "DAIMLER AG", "tier": "C", "security_type": "common"}])
     tag = {"customer": "Daimler Ag", "share": 0.18, "period_end": "2025-12-31", "source": "sec/filings"}
-    profile = {"customers": [{"name": "Daimler AG", "share": 0.18}]}
+    profile = {"customers": [{"name": "Daimler AG"}]}           # no confirmed share: the 18 % is the tag's
     for filer, ticker in (("ALSN", ""), ("MGA", "MBGAF")):
         (edge,) = engine._one_per_pair(engine.merge_profile(engine.filing_edges(filer, "", "2026-02-20", [tag], names),
                                                             engine.profile_edges(filer, profile, "2026-02-20", names)))
-        assert (edge["dst_ticker"], edge["share_pct"]) == (ticker, 18.0)
+        assert (edge["dst_ticker"], edge["share_pct"], edge["source"]) == (ticker, 18.0, "xbrl")
 
 
 def test_tens_petco_is_not_the_pet_shop_3198():

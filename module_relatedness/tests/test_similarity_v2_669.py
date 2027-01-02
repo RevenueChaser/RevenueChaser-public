@@ -78,7 +78,7 @@ def test_two_spellings_of_one_party_are_one_company():
     assert parties("Retailers", "distributors") == set()        # a kind of customer is no shared company
 
 
-def test_a_truck_suppliers_daimler_is_not_the_car_maker_3359():
+def test_a_truck_suppliers_daimler_is_not_the_car_maker_3521():
     """Allison sells transmissions to Daimler Truck and calls it "Daimler AG"; Cooper-Standard sells to the car maker. The two
     share no customer, and Kirby's truck engines are not the car maker's either."""
     names = aliases.spine_names([{"ticker": "MBGAF", "name": "DAIMLER AG", "security_type": "common", "tier": "C"}])

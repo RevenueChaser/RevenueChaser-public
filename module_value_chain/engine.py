@@ -426,7 +426,10 @@ def _xbrl_customer_edges(ticker: str, customers: list[dict], names: dict | None 
         kind = str(c.get("customer_type") or "").strip().upper()
         if kind and kind != "COMPANY":
             continue
-        hit = aliases.resolve(c.get("customer") or "", names, ticker)
+        name = c.get("customer") or ""
+        hit = aliases.resolve(name, names, ticker)
+        if hit is None and aliases.FILER_NAMES.get((ticker, aliases.strict(name)), "") is None:
+            hit = {"name": name, "ticker": ""}      # a known customer without a line here keeps its share (ALSN, #3521)
         pct, compustat = round(float(c["share"]) * 100, 2), c.get("source") == _COMPUSTAT
         if hit is None or pct <= 0 or aliases.issuer(hit["ticker"]) == me or hit["ticker"] in out or (
                 compustat and (ticker, hit["ticker"]) in _NOT_THE_CUSTOMER):
@@ -572,7 +575,7 @@ def _confirmed_shares(rows: list[dict]) -> dict[str, list[dict]]:
     return out
 
 
-def _with_shares(profile: dict, shares: list[dict], names: dict | None = None) -> dict:
+def _with_shares(profile: dict, shares: list[dict], names: dict | None = None, filer: str = "") -> dict:
     """``profile`` with the confirmed share, and the sentence that states it, on each customer it names, and no other share:
     about a third of the shares the profile itself states were wrong (#2928). A share goes to one customer, the one of the
     same key first (``_counterparty``), then a longer or shorter form of the name, then the only one the profile gives that
@@ -581,7 +584,7 @@ def _with_shares(profile: dict, shares: list[dict], names: dict | None = None) -
     from revenuechaser.rcdata.customer_shares import one_figure, same_name
 
     def key(name: str) -> str:
-        hit = aliases.resolve(name, names)
+        hit = aliases.resolve(name, names, filer)
         return _counterparty({"dst_name": name, "dst_ticker": hit["ticker"] if hit else ""})
 
     stated = [{"name": c} if isinstance(c, str) else c for c in profile.get("customers") or [] if isinstance(c, (str, dict))]
@@ -901,7 +904,7 @@ def build_edges(info: dict | None = None) -> list[dict]:
                 unnamed[t] = list(max(anon.items(), key=lambda a: (len(a[1]), not a[0]))[1].values())
             found = filing_edges(t, text, filed, customers.get(t), names, f.get("form") or "")
             if t in profiles:
-                profile = _with_shares(profiles[t], shares.get(t) or [], names)
+                profile = _with_shares(profiles[t], shares.get(t) or [], names, t)
                 named = profile_edges(t, profile, filed, names, accessions.get(t), refused)
                 found = merge_profile(_agreed_government(found, named, profiles[t], f.get("form") or ""), named)
             edges.extend(_one_per_pair(found))
