@@ -22,6 +22,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -101,7 +105,7 @@ fun RcTitle(text: String, modifier: Modifier = Modifier, maxLines: Int = Int.MAX
 
 /** A banner that stays in view (contract §8: warnings are never folded away). */
 @Composable
-fun RcBanner(text: String, tone: Color, soft: Color) {
+fun RcBanner(text: String, tone: Color, soft: Color, error: String? = null) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).clip(RoundedCornerShape(6.dp))
             .background(soft).padding(horizontal = 10.dp, vertical = 8.dp),
@@ -109,7 +113,23 @@ fun RcBanner(text: String, tone: Color, soft: Color) {
     ) {
         Box(Modifier.size(8.dp).clip(CircleShape).background(tone))
         Spacer(Modifier.width(8.dp))
-        Text(text, color = LocalRc.current.fg, fontSize = 12.5.sp)
+        Column {
+            Text(text, color = LocalRc.current.fg, fontSize = 12.5.sp)
+            if (error != null) RcRawError("Error text", error, LocalRc.current.fg)
+        }
+    }
+}
+
+/** A plain sentence that opens the error's own words on a press (#3452): a class name and its message are for the one who mends it. */
+@Composable
+fun RcRawError(words: String, error: String, color: Color = LocalRc.current.muted) {
+    var open by rememberSaveable(error) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        Box(
+            Modifier.fillMaxWidth().heightIn(min = 28.dp).clickable(onClickLabel = if (open) "Hide the error text" else "Show the error text") { open = !open },
+            contentAlignment = Alignment.CenterStart,
+        ) { Text("${if (open) "▾" else "▸"} $words", color = color, fontSize = 11.5.sp, lineHeight = 15.sp) }
+        if (open) Text(error, color = LocalRc.current.fg, fontSize = 11.5.sp, lineHeight = 15.sp, modifier = Modifier.padding(start = 12.dp, bottom = 6.dp))
     }
 }
 

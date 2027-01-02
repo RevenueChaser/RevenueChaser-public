@@ -5,7 +5,7 @@
  * browser (v1's keys) and rides with each press; the server keeps no copy (#860). */
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { Notice, SkeletonRows } from '../components';
+import { Notice, RawError, SkeletonRows } from '../components';
 import { readPart, whenWords } from './more';
 import { useReads } from './part';
 import {
@@ -106,7 +106,12 @@ function usePress(): [PressState, (dataset: string, body: unknown) => void, bool
 
 function PressNote({ state }: { state: PressState }) {
   if (!state) return null;
-  return <span className="rc-fx-press" data-tone={state.tone} role="status">{state.text}</span>;
+  return (
+    <>
+      <span className="rc-fx-press" data-tone={state.tone} role="status">{state.text}</span>
+      {state.raw !== undefined && <RawError words="Error text">{state.raw}</RawError>}
+    </>
+  );
 }
 
 // ── The universe ─────────────────────────────────────────────────────────────────────────────────────────────────

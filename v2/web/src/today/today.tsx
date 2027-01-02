@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { readLive } from '../board/live';
-import { Notice, Panel, SkeletonRows, Sparkline } from '../components';
+import { Notice, Panel, RawError, SkeletonRows, Sparkline } from '../components';
 import { openBoard } from '../components/boards';
 import { plainDays } from '../format/format';
 import { linkOf } from '../news/data';
@@ -169,7 +169,7 @@ function Files({ files: f }: Answer) {
       <ul className="rc-day-list">
         {f.rows.map((r) => (
           <li key={r.name}>
-            <div className="rc-day-grow"><p>{r.name}</p>{r.error !== '' && <Quiet>{r.error}</Quiet>}</div>
+            <div className="rc-day-grow"><p>{r.name}</p>{r.error !== '' && <RawError words={r.tone === 'bad' ? 'The last build did not finish' : 'An earlier build did not finish'}>{r.error}</RawError>}</div>
             <span className="rc-day-state" data-tone={r.tone}>{r.state}</span>
             <span className="rc-day-quiet">{r.ago}</span>
           </li>

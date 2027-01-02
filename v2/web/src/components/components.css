@@ -116,6 +116,13 @@
 .rc-notice-text { margin: 0; color: var(--fg); font-size: var(--fs-sm); }
 .rc-notice-detail { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-xs); }
 
+.rc-raw { color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; }
+.rc-raw > summary { display: flex; align-items: center; gap: var(--sp-1); min-height: 28px; cursor: pointer; list-style: none; }
+.rc-raw > summary::-webkit-details-marker { display: none; }
+.rc-raw > summary::before { content: '\25B8'; }
+.rc-raw[open] > summary::before { content: '\25BE'; }
+.rc-raw > code { display: block; max-width: 80ch; margin-bottom: var(--sp-2); color: var(--fg); font-size: var(--fs-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
+
 .rc-banner {
   display: flex;
   flex-wrap: wrap;
@@ -130,6 +137,7 @@
 .rc-banner[data-tone='neg'] { background: var(--neg-soft); border-color: var(--neg); }
 .rc-banner[data-tone='sky'] { background: var(--accent-soft); border-color: var(--sky); }
 .rc-banner-wait { color: var(--muted); }
+.rc-banner > .rc-raw { flex-basis: 100%; color: inherit; }
 
 .rc-skeleton { display: flex; flex-direction: column; gap: var(--sp-2); }
 .rc-skeleton-running { color: var(--muted); font-size: var(--fs-xs); }

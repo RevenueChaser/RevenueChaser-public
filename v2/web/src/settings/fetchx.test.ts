@@ -162,7 +162,7 @@ describe('a press', () => {
     const q = { active: [{ id: 7, status: 'running' }, { id: 42, status: 'queued' }], finished: [{ id: 3, status: 'failed', note: 'HTTP 500' }] };
     expect(queueState(q, '42')).toEqual({ state: { tone: 'q', text: 'queued · 2nd in line' }, again: true });
     expect(queueState(q, '7').again).toBe(true);
-    expect(queueState(q, '3')).toEqual({ state: { tone: 'f', text: 'failed · HTTP 500' }, again: false });
+    expect(queueState(q, '3')).toEqual({ state: { tone: 'f', text: 'failed', raw: 'HTTP 500' }, again: false });
     expect(queueState(q, '9').again).toBe(false);
   });
 });

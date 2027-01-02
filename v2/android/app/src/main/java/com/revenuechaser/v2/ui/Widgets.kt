@@ -185,6 +185,7 @@ private fun <T> topBy(items: List<T>, n: Int = TOP, key: (T) -> Double?): List<T
 
 private val DAY_ONLY = Regex("""^\d{4}-\d{2}-\d{2}$""")
 private val HHMM = DateTimeFormatter.ofPattern("HH:mm", Locale.UK)
+private val DATED = DateTimeFormatter.ofPattern("d MMM HH:mm", Locale.US)
 private val WHEN = DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK)
 
 internal fun parseAsofMs(asof: String?): Long? {
@@ -212,6 +213,12 @@ internal fun asofText(asof: String?, nowMs: Long): String {
     val day = "${d.dayOfMonth} ${d.month.getDisplayName(TextStyle.SHORT, Locale.US)}"
     val year = Instant.ofEpochMilli(nowMs).atZone(ZoneOffset.UTC).year
     return if (d.year == year) day else "$day ${d.year}"
+}
+
+/** [asofText] with the day a timestamp is of: `20 Dec 22:20` Amsterdam (format.ts asofWords), for a run that can be days old. */
+internal fun asofDated(asof: String?, nowMs: Long): String {
+    val ms = parseAsofMs(asof)
+    return if (ms == null || DAY_ONLY.matches(asof!!)) asofText(asof, nowMs) else Instant.ofEpochMilli(ms).atZone(AMS).format(DATED)
 }
 
 /** `day()` in widgets.ts: a slice's own date, said on the slice itself. */
