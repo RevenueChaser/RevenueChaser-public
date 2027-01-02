@@ -15,7 +15,7 @@ or removed (``calculates``). Such a pull request passes when its body has one of
 A file that SEC figures are read with (``reads_sec``) has its own line, and ``n/a`` does not do: on 28 Dec 2026 a change to
 one, passed with ``n/a``, doubled Calumet's quarters on the live site (#3279; avo, 28 Dec 2026 23:59 Amsterdam).
 
-  Live check: <commit>, <N> companies counted, <N> changed, <N> lost, <N> marked
+  Live check: <commit>, <N> companies counted, <N> changed, <N> new, <N> lost, <N> marked
         printed by ``scripts/sec_count.py``. No SEC-reading file differs between the commit and the head, one that came in
         with a merge of main included, and main holds no change to one that the pull request has not taken in.
 
@@ -82,7 +82,7 @@ RULES = (".yaml", ".yml", ".json")
 
 READ = re.compile(r"^`?([0-9a-f]{7,40})`?\s*,\s*\d[\d,.]*\s+names? changed\s*,\s*\d[\d,.]*\s+above\b", re.I)
 COUNT = re.compile(r"^`?([0-9a-f]{7,40})`?\s*,\s*[1-9][\d,.]*\s+companies counted\s*,\s*\d[\d,.]*\s+changed\s*,"
-                   r"\s*\d[\d,.]*\s+lost\s*,\s*\d[\d,.]*\s+marked\b", re.I)
+                   r"\s*\d[\d,.]*\s+new\s*,\s*\d[\d,.]*\s+lost\s*,\s*\d[\d,.]*\s+marked\b", re.I)
 BACK = re.compile(r"^take-back to `?([0-9a-f]{7,40})\b", re.I)
 
 
@@ -147,7 +147,7 @@ def sec_verdict(files: list[str], body: str, unchanged_since, goes_back_to, not_
             problem = f"{back[1]} was never main's own state, or a file of the head is not as it was there, or main changed one since"
     return {"live": "fail", "note": (
         f"a file that SEC figures are read with changed ({', '.join(files)}): {problem}. Run scripts/sec_count.py and add its last "
-        "line, 'Live check: <commit>, <N> companies counted, <N> changed, <N> lost, <N> marked'; or 'Live check: take-back to <commit>' for an exact way back to an earlier main.")}
+        "line, 'Live check: <commit>, <N> companies counted, <N> changed, <N> new, <N> lost, <N> marked'; or 'Live check: take-back to <commit>' for an exact way back to an earlier main.")}
 
 
 def _git(*args: str) -> subprocess.CompletedProcess:
