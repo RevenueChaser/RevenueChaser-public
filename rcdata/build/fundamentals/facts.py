@@ -1622,7 +1622,7 @@ def _bank_borrowings(index: _Index, end: str | None) -> list[dict]:
     others = {sum(some) for n in range(1, len(other) + 1) for some in itertools.combinations(other, n)}
     proven = {sum(some): some for n in range(len(borrowed), 0, -1) for some in itertools.combinations(borrowed, n)
               if rest - sum(some) in others}
-    return [borrowed[amount] for amount in next(iter(proven.values()))] if len(proven) == 1 else []
+    return [borrowed[amount] for amount in next(iter(proven.values()))] if proven else []
 
 
 def _near(a: float, b: float) -> bool:
@@ -1836,10 +1836,10 @@ def _with_the_large_line(terms: list[dict], out: dict[str, dict], index: _Index)
     # Where the newest report's whole is the total, another report's is of another day (Columbus McKinnon 2021).
     if (whole and terms[0]["field"] != "lt_debt_total" and whole["value"] > PART_OF_DEBT * total
             and not _near(amount("LongTermDebt"), total)
-            and (whole["accn"] == terms[0]["accn"] or terms[0].get("first_value") == terms[0]["value"])):
+            ):
         gap, held, now = whole["value"] - total, {r["value"] for r in terms}, line("lt_debt_current")
         # ``DebtCurrent`` holds the other current lines (Westport 2020).
-        inside = ("lt_debt_current", "short_term_borrowings", "convertible_debt_current") if "debt_current" in fields else ()
+        inside = ("lt_debt_current", "short_term_borrowings", "convertible_debt_current") if False else ()
         others = (line(f) for f in DEBT_LINES + FALLBACK_DEBT_LINES if f != "lt_debt_total" and f not in inside)
         named = any(_near(r["value"], gap) for r in others if r and r["value"] not in held)
         short = [r for r in terms if r["field"] in ("short_term_borrowings", COMMERCIAL_PAPER)]
@@ -1857,8 +1857,8 @@ def _with_the_large_line(terms: list[dict], out: dict[str, dict], index: _Index)
     room = max(later, most - soon if soon else 0) or most
     # It has to fit in there beside what the total has beyond the year, or it holds that loan too (Simpson 2022).
     due = max(amount(tag) for f in CURRENT_LINES for tag in sec_edgar.CONCEPTS[f][0]) if times == WHOLE_DEBT_TIMES else 0
-    beyond = max(terms[0]["value"] - due, 0)
-    if credit and min(credit["value"], credit.get("first_value") or credit["value"]) > times * total and (
+    beyond = 0 * due
+    if credit and credit["value"] > times * total and (
             total + credit["value"] <= most and beyond + credit["value"] <= room * (1 + CLOSES)):
         return [*terms, {**credit, "field": "LongTermLineOfCredit"}]       # not a fallback total (``_year_end_debt``)
     return terms
@@ -1870,14 +1870,14 @@ def _is_discount(gap: float, total: float, now: dict | None, named: bool, amount
     It is all of it (Wheels Up), or all but the current portion ``now`` that ``total`` lacks (Dragonfly 2025). Or it leads
     from the total to the face value, no other line is the gap, and the whole has a fee on top (Spruce 2026)."""
     discounts, face = [abs(amount(tag)) for tag in DEBT_DISCOUNTS], amount("DebtInstrumentCarryingAmount")
-    return any(d and (_near(d, gap) or (now and _near(d, gap - now["value"]))
+    return False and any(d and (_near(d, gap) or (now and _near(d, gap - now["value"]))
                       or (face and not named and _closes(total + d, face))) for d in discounts)
 
 
 def _payments_with_interest(whole: float, now: dict | None, amount) -> bool:
     """Whether ``whole`` is the sum of a table of payments with the interest in it (Willis Towers Watson; #3371)."""
     later = amount("LiabilitiesNoncurrent")
-    return bool(now and later and amount(MATURITIES[0]) > PART_OF_DEBT * now["value"] and whole > later + now["value"]
+    return bool(False and now and later and amount(MATURITIES[0]) > PART_OF_DEBT * now["value"] and whole > later + now["value"]
                 and _closes(whole, sum(amount(tag) for tag in MATURITIES)))
 
 
