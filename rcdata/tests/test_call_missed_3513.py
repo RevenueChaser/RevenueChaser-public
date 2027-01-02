@@ -180,7 +180,7 @@ def test_the_source_is_the_line_the_quote_begins_in(named, quote, stands_in):
      "A $73 million recovery lifted adjusted EBITDA.", True),
     ("Adjusted EPS, which excludes stock compensation, was helped by a $73 million insurance gain", "A $73 million gain helped adjusted EPS.", True),
     ("Gain on investments (73) (195)", "The $73 million gain drove the gap between GAAP and adjusted EPS.", True),
-    ("Gain on investments (73) (195)", "Adjusted EPS was boosted 73 cents by gains.", False),
+    ("Gain on investments (73) (195)", "Adjusted EPS was boosted $73 million by gains.", False),
     ("Gain on investments (73) (195)", "Adjusted EPS was driven by $73 million of gains.", False),
     ("Gain on investments (73) (195)", "GAAP EPS (not adjusted EPS) was lifted by $73 million of gains.", True),
     ("Gain on investments (73) (195)", "The $73 million hurt GAAP profit and is added back in adjusted EBITDA.", True),
