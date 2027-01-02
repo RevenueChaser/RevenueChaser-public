@@ -1696,7 +1696,7 @@ def _compute_return_since_er(hist: list[dict], closes: list[float], ohlc: list[d
                              ed_str: str = "", timing: str = "") -> tuple[str, str, str]:
     """Since ER chart: pre-close vs current price. N/A if not yet released.
     BMO (AM): anchor = previous trading day close. Released from the 09:30 ET open.
-    AMC (PM): anchor = same trading day close. Released from the 16:00 ET close.
+    AMC (PM): anchor = same trading day close. Released from that day's close (13:00 ET on a half day, #3490).
     A future event, or one today that has not been released yet, returns blanks.
     The clock is New York time (``core.calendar``), not the machine's local time."""
     import json
@@ -1715,7 +1715,7 @@ def _compute_return_since_er(hist: list[dict], closes: list[float], ohlc: list[d
                 is_pm = not is_am  # anything not AM is PM (afterhours, amc, pm, etc.)
                 if is_am and now_hour < 9.5:
                     return "", "", ""
-                if is_pm and now_hour < 16.0:
+                if is_pm and now < calendar.day_close(today):
                     return "", "", ""
         except ValueError:
             pass
