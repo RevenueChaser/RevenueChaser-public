@@ -263,10 +263,10 @@ def merged(folder: Path, body: dict) -> dict:
 
 # ── The search ────────────────────────────────────────────────────────────────────────────────────────────────
 
-def listed(companies: list[str], as_of: date) -> dict[str, dict[str, date]]:
-    """``{cik: {accession: filed}}``: the 10-Q and 10-K reports of ``companies`` on their stored filing lists, filed
-    in the last ``GAP_DAYS`` + ``RETRY_DAYS`` days. Those older than ``GAP_DAYS`` are not searched: the caller closes
-    their issues."""
+def listed(companies: list[str], as_of: date, forms: tuple[str, ...] = FORMS) -> dict[str, dict[str, date]]:
+    """``{cik: {accession: filed}}``: the reports of ``companies`` on one of ``forms`` in their stored filing lists,
+    filed in the last ``GAP_DAYS`` + ``RETRY_DAYS`` days. Those older than ``GAP_DAYS`` are not searched: the caller
+    closes their issues."""
     folder = common.parquet_dir("sec/filings")
     if not (folder.is_dir() and next(folder.glob("cik=*/filings.parquet"), None)):
         return {}
@@ -275,7 +275,7 @@ def listed(companies: list[str], as_of: date) -> dict[str, dict[str, date]]:
         rows = con.execute(
             f"SELECT DISTINCT cik, accession, filing_date FROM read_parquet({base.sql_path(folder / 'cik=*' / 'filings.parquet')}, "
             "union_by_name = true) WHERE form IN (SELECT unnest(?)) AND filing_date BETWEEN ? AND ?",
-            [list(FORMS), as_of - timedelta(days=GAP_DAYS + RETRY_DAYS), as_of]).fetchall()
+            [list(forms), as_of - timedelta(days=GAP_DAYS + RETRY_DAYS), as_of]).fetchall()
     finally:
         con.close()
     wanted, out = set(companies), {}

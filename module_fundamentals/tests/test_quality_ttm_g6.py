@@ -195,6 +195,18 @@ def test_the_layer_takes_the_filers_year_to_date_only_where_a_quarter_is_missing
     assert quarters[3]["ytd"]["revenue"] == {"start": "2025-01-01", "months": 6, "val": 79.0}
 
 
+def test_a_half_year_counts_without_a_first_quarter_3438():
+    # AstraZeneca files the half year and the second quarter: in a year no annual report covers yet, the half year's own
+    # first day is the year's, when it is the day after the last year ended. A longer or shorter span gives nothing.
+    from revenuechaser.core import fundamentals_layer
+    annual_rows = [{"field": "revenue", "period_start": "2025-01-01", "period_end": "2025-12-31"}]
+    for start, ytd in (("2026-01-01", {"start": "2026-01-01", "months": 6, "val": 30_672.0}), ("2025-12-01", None)):
+        quarters = [{"period": "2026-06-30", "revenue": 15_384.0, "period_starts": {"revenue": "2026-04-01"}}]
+        fundamentals_layer._add_ytd(quarters, annual_rows, {"revenue"}, [
+            {"field": "revenue", "period_start": start, "period_end": "2026-06-30", "value": 30_672.0}])
+        assert quarters[0].get("ytd", {}).get("revenue") == ytd
+
+
 def test_a_balance_figure_dated_a_day_after_the_year_is_no_second_year_end_3391():
     # Fortune Brands' 10-K dates its debt maturities 28 December 2025, the first day of the next quarter; its year ended
     # on the 27th. A year only the balance sheet gives, with no flow year near it, still says when the next one starts.
