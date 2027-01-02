@@ -40,6 +40,10 @@ def test_which_files_build_a_store(path, counts):
     (f"{GOOD}\nShrinks: my_universe 900 -> 700", "pass"),
     (f"{GOOD}.", "pass"),
     (f"{GOOD} rows", "pass"),
+    ("Shrinks: fund_debt_holding 55,619 rows -> 42,531 rows", "pass"),
+    (f"{GOOD} (-24 %)", "pass"),
+    (f"{GOOD} (fund_holding 900 -> 700)", "fail"),
+    ("Shrinks: none - compared old -> new build over the same Parquet, all table counts equal", "pass"),
     ("Shrinks: `fund_debt_holding` 55,619 -> 42,531", "pass"),
     ("Shrinks: **fund_debt_holding** 55,619 -> **42,531**", "pass"),
     ("Shrinks: fund_debt_holding 42,531 -> 55,619", "fail"),        # the wrong way round
