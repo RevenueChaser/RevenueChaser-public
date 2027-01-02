@@ -27,7 +27,6 @@ import json
 import logging
 import math
 import os
-import re
 import threading
 import time
 import uuid
@@ -41,6 +40,7 @@ import duckdb
 import httpx
 
 from ...core import calendar, config, job_lock, rawstore
+from ...core.identity.cik import norm_cik  # noqa: F401 - the builders' name for it is ``base.norm_cik``
 from .. import caps, ops, serving
 from . import measure
 
@@ -876,17 +876,6 @@ def json_body(r: httpx.Response, label: str | None = None) -> Any:
         return json.loads(r.content.decode("utf-8-sig"))
     except ValueError as e:
         raise SourceError(f"{label or r.url}: not JSON ({e})") from e
-
-
-# ── Small rules ────────────────────────────────────────────────────────────────────────────────────────────────
-
-_CIK = re.compile(r"^\d{1,10}$")
-
-
-def norm_cik(value) -> str | None:
-    """A CIK as the spine writes it (``789019``), from ``0000789019``, ``789019`` or an int; None otherwise."""
-    text = str(value if value is not None else "").strip()
-    return str(int(text)) if _CIK.match(text) else None
 
 
 # ── Raw files ──────────────────────────────────────────────────────────────────────────────────────────────────

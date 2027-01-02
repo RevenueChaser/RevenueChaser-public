@@ -31,16 +31,13 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Iterable
 
+from ...core.identity.cik import norm_cik
+
 SEED_FILE = Path(__file__).with_name("successor_ciks.csv")
 #: Where the seed's rows come from, named wherever the pairs are used (#749).
 SEED_SOURCE = "edgartools successor_registrants.csv @479d350 (MIT)"
 #: A chain longer than this is a loop or a mistake in the seed, and is cut.
 MAX_CHAIN = 8
-
-
-def _cik(value) -> str | None:
-    text = str(value if value is not None else "").strip()
-    return str(int(text)) if text.isdigit() else None
 
 
 def _rows() -> list[tuple[str, str, bool, str]]:
@@ -50,7 +47,7 @@ def _rows() -> list[tuple[str, str, bool, str]]:
     out = []
     with SEED_FILE.open(newline="", encoding="utf-8") as fh:
         for row in csv.DictReader(fh):
-            pre, suc = _cik(row.get("predecessor_cik")), _cik(row.get("successor_cik"))
+            pre, suc = norm_cik(row.get("predecessor_cik")), norm_cik(row.get("successor_cik"))
             if pre and suc and pre != suc:
                 out.append((pre, suc, (row.get("join") or "").strip().lower() != "no",
                             (row.get("effective_date") or "").strip()))
