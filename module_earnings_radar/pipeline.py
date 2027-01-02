@@ -1869,10 +1869,14 @@ def compute_nrc_score(growth: float = None, quality: float = None, beat: float =
 
 #: The sessions IV rank looks back over: one trading year, as UW's screener field (#1640).
 IV_RANK_SESSIONS = 252
+#: A name's newest stored volatility may be this many sessions old, one trading week: a thin name has evenings without a
+#: quote. Older is no volatility of today (#3527: 139 names, last priced by a source that ended, some in February 2025).
+IV_MAX_LAG = 5
 
 
-def iv_summary(rows: list[dict]) -> dict:
-    """``{"iv30", "iv_rank", "iv_source"}`` of one name's 30-day ``iv_daily`` rows, or ``{}`` without any.
+def iv_summary(rows: list[dict], today: date | None = None) -> dict:
+    """``{"iv30", "iv_rank", "iv_source"}`` of one name's 30-day ``iv_daily`` rows, or ``{}`` without any
+    from the last ``IV_MAX_LAG`` sessions before ``today`` (New York's when None).
 
     The source whose newest session is the latest wins (a tie goes to ``uw``, whose back-filled history is the
     longer); IV rank is UW's definition, ``100 * (today - low) / (high - low)`` over the last ``IV_RANK_SESSIONS``
@@ -1887,6 +1891,9 @@ def iv_summary(rows: list[dict]) -> dict:
     if not by:
         return {}
     source = max(by, key=lambda s: (max(d for d, _ in by[s]), s == "uw"))
+    lag = store_reads._sessions_after(max(d for d, _ in by[source]), today or today_ny())
+    if lag is None or lag > IV_MAX_LAG:                     # None: more sessions back than that count goes
+        return {}
     series = [v for _, v in sorted(by[source])][-IV_RANK_SESSIONS:]
     lo, hi, now = min(series), max(series), series[-1]
     rank = 100.0 * (now - lo) / (hi - lo) if hi > lo else None
