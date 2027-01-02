@@ -179,3 +179,36 @@ def test_a_year_takes_its_quarters_line_where_a_later_report_restated_it():
            _span(800.0, 2017, 12), _span(500.0, 2017, 12, report=(2018, 12))]
     other = [_span(810.0, 2017, 12), _span(650.0, 2017, 12, report=(2018, 12))]
     assert _served({SHORT: own, "DepreciationAndAmortization": other})[("annual", "2017-12-31")] == 500.0
+
+
+def test_a_year_of_two_lines_takes_both_from_one_report_3550():
+    """Filed figures of the SEC's company facts. The sum of one tag's restated figure and the other's of the year before is no
+    company's: AT&T's 17,634 m of the 2023 report and 4,288 m of the 2022 one."""
+    def year(quarters: list[dict], depreciation: dict[int, float], amortization: dict[int, float], whole: dict[int, float]) -> float:
+        def given(by_report: dict[int, float]) -> list[dict]:
+            return [_span(v, 2021, 12, report=(y, 12)) for y, v in by_report.items()]
+        return _served({SHORT: [*quarters, *given(whole)], "Depreciation": given(depreciation),
+                        "AmortizationOfIntangibleAssets": given(amortization)})[("annual", "2021-12-31")]
+
+    def quarters(first: tuple, restated: tuple) -> list[dict]:
+        return [_span(v, 2021, m, m - 2, report=(y, m)) for y, three in ((2021, first), (2022, restated)) for m, v in zip((3, 6, 9), three)] + [
+            _span(sum(three), 2021, 9, report=(y, 9)) for y, three in ((2021, first), (2022, restated))]
+    at_t = quarters((5_809.0, 5_761.0, 5_619.0), (5_809.0, 4_429.0, 4_457.0))
+    assert year(at_t, {2021: 18_629.0, 2022: 17_634.0}, {2021: 4_288.0}, {2021: 22_862.0, 2022: 17_852.0}) == 17_852.0
+    # Forward Air, its year moved to 2021: here the later report no longer gives the depreciation.
+    forward = quarters((10.827, 10.681, 10.528), (10.827, 9.227, 9.016))
+    assert year(forward, {2021: 30.896}, {2021: 11.213, 2022: 10.183}, {2021: 42.109, 2022: 36.394}) == 36.394
+    # One report that gives both still lifts the year, the newest of them (invented).
+    assert year([_span(v, 2021, m, m - 2) for m, v in zip((3, 6, 9, 12), (25.0, 25.0, 25.0, 26.0))], {2021: 30.0, 2022: 31.0},
+                {2021: 70.0, 2022: 70.0}, {2022: 31.0}) == 101.0
+
+
+def test_a_year_whose_wide_tag_holds_the_depreciation_alone_takes_the_amortization_beside_it_3550():
+    """National CineMedia's year 2017: 37.6 m in two reports, then 11.0 m of depreciation under the same tag and 26.6 m of
+    amortization."""
+    wide = [*(_span(9.4, 2017, m, m - 2) for m in (3, 6, 9, 12)), *(_span(v, 2017, 12, report=(y, 12)) for y, v in
+                                                                    ((2017, 37.6), (2018, 37.6), (2019, 11.0)))]
+    amortization = [_span(v, 2017, 12, report=(y, 12)) for y, v in ((2017, 26.5), (2018, 26.5), (2019, 26.6))]
+    depreciation = [_span(10.9, 2017, 12, report=(y, 12)) for y in (2017, 2018)]
+    assert _served({"DepreciationAndAmortization": wide, "Depreciation": depreciation,
+                    "AmortizationOfIntangibleAssets": amortization})[("annual", "2017-12-31")] == 37.6
