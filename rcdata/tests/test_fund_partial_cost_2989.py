@@ -228,8 +228,10 @@ def test_a_reported_gross_profit_that_is_not_what_the_line_leaves_clears_no_othe
 
 
 def test_a_reported_gross_profit_without_a_cost_line_clears_no_other_year():
-    lines = {t: (*v, v[1]) for t, v in UNH.items()} | {COST: (*UNH[COST], None), "GrossProfit": (None, None, 90_000)}
-    assert _served(lines) == {("gross_profit", "annual", "2026-12-31"): 90_000}
+    # It stood between the two years of the part, so that neither had a neighbour.
+    lines = {t: (v[0], v[1], v[1]) for t, v in UNH.items()} | {COST: (UNH[COST][0], None, UNH[COST][1]),
+                                                               "GrossProfit": (None, 90_000, None)}
+    assert _served(lines) == {("gross_profit", "annual", "2025-12-31"): 90_000}
 
 
 @pytest.mark.parametrize("depreciation", ["inside", "beside"])
