@@ -21,6 +21,11 @@ def test_to_float():
     assert to_float(float("nan")) is None
 
 
+@pytest.mark.parametrize("value", [float("inf"), float("-inf"), "inf", "-Infinity", "1e999", 10 ** 400])
+def test_an_infinite_value_is_no_value(value):
+    assert to_float(value) is None                       # #3492: it went on as a number and a sum kept it
+
+
 def test_net_sum():
     assert net_sum("100", "-40") == 60.0
     assert net_sum(None, None) is None
