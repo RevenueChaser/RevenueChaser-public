@@ -2195,6 +2195,10 @@ Before the next checks, two large lines of a US GAAP filer that takes no deposit
 for the long-term and current lines where the difference is another debt line of the sheet, or where it is more than half
 as large again; not where the difference is a discount the filer names or where it is the sum of a table of payments with
 the interest in it. A larger long-term credit line is added. Neither may bring the debt above all the filer owes.
+Debts of several kinds (convertible notes, secured loans, notes, a credit line: `LATER_MAIN`, `LATER_DEBT`) are added only
+where the filer's own sheet proves that they stand beside each other (#3471, Lumentum 2019): they and some of its other
+lines are, to the dollar, all it owes beyond the year, and no other set of them is. The nearest sheet within 400 days that
+proves the same lines speaks for a day whose own does not close. Their parts due within the year are added.
 A bank has no line for its whole debt, so before all of this its balance sheet is asked (#3371): the total is the sum of
 its borrowing tags (`BANK_BORROWINGS`: overnight funds, repurchase agreements, Federal Home Loan Bank advances, notes,
 subordinated debt) that equals, to the thousand, its liabilities less its deposits less some of its other liabilities

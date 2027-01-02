@@ -30,7 +30,8 @@ today. What this layer adds:
   reads the balances a filer may tag instead (``FALLBACK_*``, ``_debt_lines``): a whole or noncurrent line of its
   own ladder, plus a current and a short-term line. The second pass never runs for a company the first one answers.
   **A total that its own sheet contradicts is not served** (#2658, ``_not_a_part``). **Nor is a quarter's fallback
-  total that its yearly balance sheet contradicts** (#2857, ``_year_end_debt``). Measured on the real-data check of 2026-10-28 (PR 249): the earlier
+  total that its yearly balance sheet contradicts** (#2857, ``_year_end_debt``). **Debts of several kinds are added
+  only where the filer's own balance sheet proves that they stand beside each other** (#3471, ``_kinds_apart``). Measured on the real-data check of 2026-10-28 (PR 249): the earlier
   three-term sum served HEI 3.4 million instead of 2.17 billion (its long-term line is
   ``LongTermDebtAndCapitalLeaseObligations``), no total for ORCL (``LongTermNotesPayable`` + ``DebtCurrent``), AAPL
   without its 7.98 billion of commercial paper, and JPM its 72 billion of short-term borrowings alone (its 461
@@ -153,6 +154,33 @@ BANK_BORROWINGS = (
 BANK_OTHER = ("OtherLiabilities", "AccruedLiabilitiesAndOtherLiabilities", "InterestPayableAndOtherLiabilities",
               "AccountsPayableAndAccruedLiabilitiesCurrentAndNoncurrent", "InterestPayableCurrentAndNoncurrent",
               "OperatingLeaseLiability", "FinanceLeaseLiability")
+# #3471: borrowed money due beyond the year, each kind with the tags of its part due within it, and the other lines that
+# stand between the current liabilities and all liabilities (``_kinds_apart``).
+LATER_MAIN = ("LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations", "LongTermNotesPayable", "LongTermDebt")
+OTHER_DEBT = "OtherLongTermDebtNoncurrent"
+LATER_NOTES = {"LongTermNotesPayable": ("NotesPayableCurrent",)}       # the current part of a main tag that has its own
+LATER_DEBT = {"ConvertibleDebtNoncurrent": ("ConvertibleDebtCurrent", "ConvertibleNotesPayableCurrent"),
+              "ConvertibleLongTermNotesPayable": ("ConvertibleNotesPayableCurrent", "ConvertibleDebtCurrent"),
+              "SeniorLongTermNotes": ("SeniorNotesCurrent",), "SecuredLongTermDebt": ("SecuredDebtCurrent",),
+              "UnsecuredLongTermDebt": ("UnsecuredDebtCurrent",), "LongTermLoansPayable": ("LoansPayableCurrent",),
+              "LongTermLoansFromBank": ("LoansPayableToBankCurrent",), "LongTermLineOfCredit": ("LinesOfCreditCurrent",),
+              OTHER_DEBT: ("OtherLongTermDebtCurrent",),
+              "SubordinatedLongTermDebt": ("SubordinatedDebtCurrent",),
+              "LongTermNotesAndLoans": ("NotesAndLoansPayableCurrent",)}
+LATER_OTHER = (
+    "OtherLiabilitiesNoncurrent", "OperatingLeaseLiabilityNoncurrent", "FinanceLeaseLiabilityNoncurrent",
+    "CapitalLeaseObligationsNoncurrent", "DeferredIncomeTaxLiabilitiesNet", "DeferredTaxLiabilitiesNoncurrent",
+    "DeferredIncomeTaxesAndOtherTaxLiabilitiesNoncurrent", "AccruedIncomeTaxesNoncurrent",
+    "LiabilityForUncertainTaxPositionsNoncurrent", "PensionAndOtherPostretirementDefinedBenefitPlansLiabilitiesNoncurrent",
+    "DefinedBenefitPensionPlanLiabilitiesNoncurrent", "OtherPostretirementDefinedBenefitPlanLiabilitiesNoncurrent",
+    "DeferredCompensationLiabilityClassifiedNoncurrent", "ContractWithCustomerLiabilityNoncurrent",
+    "DeferredRevenueNoncurrent", "DeferredRentCreditNoncurrent", "DeferredCreditsAndOtherLiabilitiesNoncurrent",
+    "OtherDeferredCreditsNoncurrent", "DerivativeLiabilitiesNoncurrent", "AssetRetirementObligationsNoncurrent",
+    "AccruedEnvironmentalLossContingenciesNoncurrent", "OtherAccruedLiabilitiesNoncurrent",
+    "AccountsPayableAndAccruedLiabilitiesNoncurrent", "BusinessCombinationContingentConsiderationLiabilityNoncurrent",
+    "RestructuringReserveNoncurrent", "ProductWarrantyAccrualNoncurrent", "SelfInsuranceReserveNoncurrent",
+    "RegulatoryLiabilityNoncurrent", "LiabilitiesOfDisposalGroupIncludingDiscontinuedOperationNoncurrent",
+    "DueToRelatedPartiesNoncurrent", "NotesPayableRelatedPartiesNoncurrent")
 # #2902: the tags whose older-day balance is checked for a wrong date (``_drop_misdated_debt``).
 DEBT_TAGS = tuple(sorted({c for f in DEBT_LINES + FALLBACK_DEBT_LINES + PROOF_LINES + (COMBINED_DEBT,)
                           for c in sec_edgar.CONCEPTS[f][0]} | {COMMERCIAL_PAPER, WHOLE_LONG_TERM_DEBT}
@@ -1351,7 +1379,8 @@ class _Index:
     balance sheet can all end on one day, so a lookup asks for its own span first (the Opus review's N5). Per
     ``(concept, start, end, unit)`` also the oldest ``(filed, accn, value)``: the first-reported value (#277 A2).
     ``basis``: ``(accn, end, value)`` to the ``basis`` ``_in_usd`` gave the fact (#2840). ``owed``: ``_most_owed``.
-    ``da_in_reports``: what each annual report gave a D&A line (``DA_LINES``) on a span, in USD (#3344). ``due``: ``_falling_due``."""
+    ``da_in_reports``: what each annual report gave a D&A line (``DA_LINES``) on a span, in USD (#3344). ``due``: ``_falling_due``.
+    ``sheets``: the days with a balance sheet that parts the current liabilities (``_kinds_apart``)."""
 
     def __init__(self, facts: dict):
         self.form: dict[str, str] = {}
@@ -1364,6 +1393,7 @@ class _Index:
         da_tags = {c for line in DA_LINES for c in line}
         self.owed = _most_owed(facts)
         self.due = _falling_due(facts)
+        self.sheets: set[str] = set()
         computed = facts.get("computed_quarters") or ()      # #3120: no filing gave these, so none is a first report
         for taxonomy in (facts.get("facts") or {}).values():
             for concept, body in (taxonomy or {}).items():
@@ -1374,6 +1404,8 @@ class _Index:
                             self.form.setdefault(accn, f["form"])
                         if not (accn and filed and end):
                             continue
+                        if concept == "LiabilitiesCurrent":
+                            self.sheets.add(end)
                         if (filed, accn) > self.at_end.get((concept, end), ("", "")):
                             self.at_end[(concept, end)] = (filed, accn)
                         if f.get("basis"):
@@ -1828,13 +1860,18 @@ def _debt_lines(out: dict[str, dict], index: _Index, balance_end: str | None, if
     if not ifrs and (bank := _bank_borrowings(index, balance_end)):
         return bank
     first = _lines_on_one_sheet(out, index, balance_end, DEBT_LINES, fallback=False, ifrs=ifrs)
+    kinds = [] if ifrs else _kinds_apart(index, balance_end)
     if first:
-        first = _not_a_part(first if ifrs else _with_the_large_line(first, out, index), out, index)
+        if not ifrs:
+            large, several = _with_the_large_line(first, out, index), _all_kinds(first, kinds, out, index, balance_end)
+            first = several if several and sum(r["value"] for r in several) > sum(r["value"] for r in large) else large
+        first = _not_a_part(first, out, index)
         return _with_parts_left_out(first, index) if ifrs else _without_overlap(first, out)
     second = _lines_on_one_sheet(out, index, balance_end, DEBT_LINES + FALLBACK_DEBT_LINES, fallback=True,
                                  ifrs=ifrs)
     # A second-pass total of 0 would say "debt-free", which these tags cannot support: no line of the first pass
     # was tagged, so a zero here is the absence of a reading, not a filer's own zero. The total stays unknown.
+    second = _all_kinds(second, kinds, out, index, balance_end) or second
     return _not_a_part(second, out, index) if sum(r["value"] for r in second) > 0 else []
 
 
@@ -1858,6 +1895,93 @@ def _bank_borrowings(index: _Index, end: str | None) -> list[dict]:
     proven = {sum(some): some for n in range(len(borrowed), 0, -1) for some in itertools.combinations(borrowed, n)
               if rest - sum(some) in others}
     return [borrowed[amount] for amount in next(iter(proven.values()))] if len(proven) == 1 else []
+
+
+def _later_debt(index: _Index, end: str) -> dict[float, dict]:
+    """The lines of borrowed money due beyond the year on ``end``, one per amount; of the main tags the first alone, they
+    hold each other (Cummins, June 2014). ``OTHER_DEBT`` counts only beside a line of other liabilities and no main
+    tag: Ethan Allen, Balchem and Wabtec file those liabilities under it."""
+    main = next((tag for tag in LATER_MAIN if (row := _tagged(index, tag, end)) and row["value"] > 0), None)
+    found = [row for tag in [*filter(None, [main]), *LATER_DEBT] if (row := _tagged(index, tag, end)) and row["value"] > 0]
+    rest = _tagged(index, "OtherLiabilitiesNoncurrent", end)
+    return {row["value"]: row for row in reversed(found)
+            if row["field"] != OTHER_DEBT or not main and rest and rest["value"] not in (0, row["value"])}
+
+
+def _closing_debt(index: _Index, end: str) -> list[dict]:
+    """The lines of ``_later_debt`` that are, together, all the filer borrowed beyond the year, where its own balance
+    sheet proves it (#3471): with lines of ``LATER_OTHER`` they are to the dollar what it owes beyond the year, and no
+    other set of them is. Two amounts within ``PART_OF_DEBT`` of each other can be one loan all the same."""
+    later, owed, soon = (_tagged(index, tag, end) for tag in ("LiabilitiesNoncurrent", "Liabilities", "LiabilitiesCurrent"))
+    if not (later or owed and soon):
+        return []
+    rest, sums = later["value"] if later else owed["value"] - soon["value"], [0.0]
+    for amount in {row["value"] for tag in LATER_OTHER if (row := _tagged(index, tag, end)) and row["value"] > 0}:
+        sums += [amount + other for other in sums if amount + other <= rest + 1]
+    sums.sort()
+
+    def closes(amount: float) -> bool:
+        at = bisect.bisect_left(sums, rest - amount - 1)
+        return at < len(sums) and sums[at] <= rest - amount + 1
+    borrowed = _later_debt(index, end)
+    proven = {round(sum(some)): some for n in range(len(borrowed), 0, -1)
+              for some in itertools.combinations(borrowed, n) if closes(sum(some))}
+    amounts = sorted(next(iter(proven.values()))) if len(proven) == 1 else []
+    return [] if any(b <= PART_OF_DEBT * a for a, b in itertools.pairwise(amounts)) else [borrowed[a] for a in amounts]
+
+
+def _kinds_apart(index: _Index, end: str | None) -> list[dict]:
+    """The debts beyond the year that stand beside each other on ``end``, by the filer's own balance sheet
+    (``_closing_debt``), or by its nearest one within ``YEAR_DEBT_DAYS`` that proves the same tags, of two as near the
+    earlier (AMN Healthcare, September 2016: by December its credit line was paid). Two tags can be one loan (#737), so
+    nothing less tells two loans from one named twice."""
+    borrowed = _later_debt(index, end) if end and not _tagged(index, "Deposits", end) else {}
+    if len(borrowed) < 2:
+        return []
+    found = _closing_debt(index, end)
+    if not found:
+        days = [day for day in index.sheets if day != end and abs(_gap(day, end)) <= YEAR_DEBT_DAYS]
+        for day in sorted(days, key=lambda day: (abs(_gap(day, end)), day)):
+            if proof := _closing_debt(index, day):
+                tags = {row["field"] for row in proof}
+                found = [row for row in borrowed.values() if row["field"] in tags]
+                if len(found) < len(tags) or sum(row["value"] for row in found) > _beyond_the_year(index, end):
+                    return []
+                break
+    return found
+
+
+def _beyond_the_year(index: _Index, end: str) -> float:
+    """The most the filer can owe beyond the year on ``end``."""
+    later, soon = (_tagged(index, tag, end) for tag in ("LiabilitiesNoncurrent", "LiabilitiesCurrent"))
+    return later["value"] if later else index.owed.get(end, 0) - (soon["value"] if soon else 0)
+
+
+def _all_kinds(terms: list[dict], kinds: list[dict], out: dict[str, dict], index: _Index, end: str | None) -> list[dict]:
+    """``kinds`` (``_kinds_apart``) with their parts due within the year, where that is more than ``terms``; else nothing.
+
+    Lumentum, 28 Sep 2019: a secured loan of 483.1 m was served, beside convertible notes of 356.5 m and 6.2 m of the loan
+    due within the year. A line of the first pass must be one of them. ``DebtCurrent`` or ``LongTermDebtCurrent``
+    answers for every kind, as in ``_lines_on_one_sheet``; without them each kind has a tag of its own."""
+    fields = {r["field"] for r in terms}
+    if len(kinds) < 2 or fields & set(DEBT_LINES[:4]) and terms[0]["value"] not in {r["value"] for r in kinds}:
+        return []
+    day = _day(end)
+
+    def line(*names: str) -> dict | None:
+        """The first of ``names``, fields or tags, with an amount; a field a record lacks is read from its tags."""
+        rows = ((out.get(f), *(_tagged(index, tag, end) for tag in sec_edgar.CONCEPTS.get(f, ((f,),))[0])) for f in names)
+        return next((r for r in itertools.chain.from_iterable(rows) if r and r["period_end"] == day and r["value"] > 0), None)
+    every, portion = line("debt_current"), line("lt_debt_current")
+    parts = [every] if every else [*([portion] if portion else [line(*{**LATER_NOTES, **LATER_DEBT}.get(r["field"], ())) for r in kinds]),
+                                   line("short_term_borrowings", COMMERCIAL_PAPER, "short_term_bank_loans")]
+    soon = list({r["value"]: r for r in parts if r}.values())       # one amount is one debt (#2978)
+    other = _best_of({f: r for f, r in out.items() if r["period_end"] == day}, ("convertible_debt_current", *FALLBACK_CURRENT_DEBT))
+    if not every and other and other["value"] not in {r["value"] for r in kinds} and other["value"] > sum(r["value"] for r in soon):
+        soon = [other]
+    answered = terms[0]["field"] if terms else FALLBACK_LONG_TERM_DEBT[0]      # tells ``_year_end_debt`` which pass it was
+    lines = [{**r, "field": answered} for r in kinds + soon]
+    return lines if sum(r["value"] for r in lines) > sum(r["value"] for r in terms) * (1 + CLOSES) else []
 
 
 def _near(a: float, b: float) -> bool:
