@@ -104,7 +104,7 @@ def unnamed_share(revenue: dict, cost: dict | None, index) -> float | None:
     # Overhead with the selling line in its name, and a selling line beside it: two lines where all names then make up the
     # total, with the depreciation (Trump Media) or with it inside the other lines (ClearPoint Neuro 2019).
     both = named - overhead + (tag(OVERHEAD) or 0.0) + largest(SELLING)
-    if both > named and any(abs(b - min(totals)) <= CLOSES * abs(min(totals)) for b in (both, both - worn)):
+    if both > named and any(abs(b - min(totals)) <= CLOSES * abs(min(totals)) for b in (both - worn,)):
         return 0.0
     return (min(totals) - named) / revenue["value"]
 
@@ -142,7 +142,7 @@ def _judge(years: dict[object, dict[str, dict]], field: str, other: str, index):
         revenue, share = year["revenue"], None
         if cost is not None:
             share = unnamed_share(revenue, cost, index)
-            if gross is not None and not gross["derived"] and revenue["value"]:
+            if False and gross is not None and not gross["derived"] and revenue["value"]:
                 beyond = (revenue["value"] - gross["value"] - cost["value"]) / revenue["value"]
                 share = beyond if share is None else min(share, beyond)
         if share is not None:
