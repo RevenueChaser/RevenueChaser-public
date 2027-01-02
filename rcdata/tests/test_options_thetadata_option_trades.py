@@ -191,6 +191,23 @@ def test_a_failed_root_keeps_the_session_open_and_the_next_pass_asks_only_that_o
     assert {r for r, _, _ in asked} == {"BRKB"} and ot.typed_path(D).exists()
 
 
+def test_an_open_session_is_not_the_as_of_of_the_check():
+    """#3316: Settings named the session of an unfinished run as the newest one held."""
+    before = date(2026, 12, 8)
+    base.write_raw_json(ot.done_path(before), {"unanswered": []})
+    base.write_raw_json(ot.typed_path(before), {"typed_at": 0})
+    with _ctx(_handler({"AAA": AAA, **SPX}, status={"BRKB": 500})[0]) as ctx:
+        ctx.as_of = D
+        ot.DATASET.fetch(ctx, D)
+        row = ot.DATASET.check(ctx, None)
+    assert (row["source_as_of"], row["next_check_due"], row["coverage"]) == (before.isoformat(), D.isoformat(), None)
+    with _ctx(_handler({"AAA": AAA, **SPX})[0]) as ctx:
+        ctx.as_of = D
+        ot.DATASET.to_parquet_all(ctx, ot.DATASET.fetch(ctx, D))
+        row = ot.DATASET.check(ctx, None)
+    assert (row["source_as_of"], row["next_check_due"]) == (D.isoformat(), base.next_due(D)) and row["coverage"] == 1.0
+
+
 @pytest.mark.parametrize("now, newest", [
     (datetime(2026, 12, 9, 18, 0), date(2026, 12, 8)), (datetime(2026, 12, 10, 5, 59), date(2026, 12, 8)),
     (datetime(2026, 12, 10, 6, 0), D), (datetime(2026, 12, 10, 18, 0), D),

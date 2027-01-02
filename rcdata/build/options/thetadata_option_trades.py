@@ -271,6 +271,7 @@ class ThetaDataOptionTrades:
     tables = OWNED
     starts_by_hand = True
     long_read = True                  # minutes of calls a session: a pass stages it under its own fetch lock
+    due_from_ny = timedelta(days=1, hours=ASK_FROM.hour)     # Settings' and Grafana's next run, as ``default_as_of`` below
 
     def default_as_of(self) -> date:
         """The newest session that may be asked now (:func:`may_ask`)."""
@@ -447,9 +448,10 @@ class ThetaDataOptionTrades:
                 for d in self._days("done") for root, why in base.read_raw_json(done_path(d))["unanswered"]
                 if not answer_path(d, root).exists()]
         ops.sync_issues(NAME, [UNANSWERED], lost, run_id=ctx.run_id)
+        held = max((d for d in self._days("done") if d <= as_of), default=as_of)     # an open session is not held yet (#3316)
         note = [f"{as_of}: {'done' if done else 'not done'}", volume_check(as_of), *(detail for _, _, detail in lost)]
         return {"dataset": NAME, "result": "changed" if state.get("written") else "unchanged",
-                "source_as_of": as_of.isoformat(), "rows": None, "added": state.get("calls", 0), "removed": 0,
+                "source_as_of": held.isoformat(), "rows": None, "added": state.get("calls", 0), "removed": 0,
                 "coverage": 1.0 if done else None,
                 "next_check_due": base.next_due(as_of) if done else as_of.isoformat(), "note": "; ".join(note)}
 
