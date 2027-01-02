@@ -1851,11 +1851,15 @@ def _with_the_large_line(terms: list[dict], out: dict[str, dict], index: _Index)
             terms, total = lines, sum(r["value"] for r in lines)
     times, later = WHOLE_DEBT_TIMES if terms[0]["field"] == "lt_debt_total" else PART_OF_DEBT, amount("LiabilitiesNoncurrent")
     # A long-term line above all that is owed beyond the year is the limit, not the loan (Applied Materials 2010: 1 bn). A
-    # later report may have moved the loan to the current ones: the smaller figure counts (Optical Cable 2023).
+    # later report may have moved the loan to the current ones: the smaller figure counts (Optical Cable 2023). A first
+    # figure of 0 says nothing: the loan stood under another tag (Balchem 2017).
     soon = (row := tagged("LiabilitiesCurrent")) and min(row["value"], row.get("first_value") or row["value"])
     room = max(later, most - soon if soon else 0) or most
+    # It has to fit in there beside what the total has beyond the year, or it holds that loan too (Simpson 2022).
+    due = max(amount(tag) for f in CURRENT_LINES for tag in sec_edgar.CONCEPTS[f][0]) if times == WHOLE_DEBT_TIMES else 0
+    beyond = max(terms[0]["value"] - due, 0)
     if credit and min(credit["value"], credit.get("first_value") or credit["value"]) > times * total and (
-            total + credit["value"] <= most and credit["value"] <= room * (1 + CLOSES)):
+            total + credit["value"] <= most and beyond + credit["value"] <= room * (1 + CLOSES)):
         return [*terms, {**credit, "field": "LongTermLineOfCredit"}]       # not a fallback total (``_year_end_debt``)
     return terms
 

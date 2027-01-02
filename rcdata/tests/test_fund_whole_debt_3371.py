@@ -46,9 +46,31 @@ def test_a_credit_line_above_what_is_owed_beyond_the_year_is_the_limit():
     sheet = {"Assets": 10_943_000, "Liabilities": 3_407_000, "LiabilitiesCurrent": 2_888_000, "LongTermDebtNoncurrent": 204_000}
     assert _debt(**sheet, LongTermLineOfCredit=1_000_000) == 204_000
     assert _debt(**sheet, LongTermLineOfCredit=300_000) == 504_000
-    # Autoliv 2011 tags the noncurrent liabilities themselves.
-    sheet = {"Assets": 6_117_300, "Liabilities": 2_783_900, "LiabilitiesNoncurrent": 682_400, "LongTermDebtNoncurrent": 364_000}
-    assert (_debt(**sheet, LongTermLineOfCredit=1_400_000), _debt(**sheet, LongTermLineOfCredit=500_000)) == (364_000, 864_000)
+    # Autoliv 2011 tags the noncurrent liabilities themselves. A line that fits there alone, and not beside the notes, is no
+    # second debt either.
+    sheet = {"Assets": 6_117_300, "Liabilities": 2_783_900, "LiabilitiesNoncurrent": 682_400}
+    for line, notes, debt in ((1_400_000, 364_000, 364_000), (500_000, 364_000, 364_000), (500_000, 164_000, 664_000)):
+        assert _debt(**sheet, LongTermDebtNoncurrent=notes, LongTermLineOfCredit=line) == debt
+
+
+def test_a_credit_line_that_holds_the_whole_debt_is_not_added_to_it():
+    # Simpson Manufacturing 2022: the term loan of 438.75 m is in the line of 660 m; 820.5 m are owed beyond the year.
+    sheet = {"Assets": 2_504_258, "Liabilities": 1_166_703, "LiabilitiesCurrent": 346_166, "LongTermDebtCurrent": 22_500}
+    assert _debt(**sheet, LongTermDebt=438_750, LongTermLineOfCredit=660_164) == 438_750
+    # Ironwood 2025: the whole is the convertible notes due within the year, so the line beyond it is another debt.
+    sheet = {"Assets": 342_946, "Liabilities": 651_108, "LiabilitiesCurrent": 232_525, "ConvertibleDebtCurrent": 199_332}
+    assert _debt(**sheet, LongTermDebt=199_332, LongTermLineOfCredit=385_000) == 584_332
+
+
+def test_a_credit_line_first_reported_as_0_had_another_name():
+    # Balchem 2017: the next 10-K moves the loan from the long-term debt to the credit line, and the first one says 0 there.
+    def year(accn, filed, **lines):
+        return {tag: _at(val, "2017-12-31", accn, filed, "10-K", "FY") for tag, val in lines.items()}
+    first = year("K17", "2018-03-01", Assets=963_636, Liabilities=346_755, LongTermDebtCurrent=35_000,
+                 LongTermDebtNoncurrent=183_964, LongTermLineOfCredit=0)
+    then = year("K18", "2019-03-01", LongTermDebtNoncurrent=0, LongTermLineOfCredit=183_964)
+    tags = {tag: [lines[tag] for lines in (first, then) if tag in lines] for tag in first}
+    assert _value(_rows(tags), "annual", "2017-12-31") == 218_964
 
 
 def test_the_whole_debt_answers_where_the_line_it_has_more_is_on_the_sheet():
