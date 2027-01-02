@@ -1146,3 +1146,145 @@ def test_a_restated_year_that_equals_its_neighbour_by_chance_stays():
                    GrossProfit={2019: {2019: 90}, 2020: {2019: 100, 2020: 60}}) == 382
     # A new figure that no other year has is a restatement too.
     assert _reports(Revenues={**OLD, 2017: {2015: 170, 2016: 198, 2017: 231}})[("revenue", "annual", "2015-12-31")]["value"] == 170
+
+
+# ── #3471: loans and bonds on two lines ───────────────────────────────────────────────────────────────────────
+
+THIRD, SECOND, FOURTH = "2026-09-30", "2026-06-30", "2026-12-31"
+# Lumentum, 28 September 2019: 989.7 m owed beyond the year are the two debts, the leases, the taxes and the rest.
+LUMENTUM = {"Assets": 2_867_800, "Liabilities": 1_306_500, "LiabilitiesCurrent": 316_800, "ConvertibleDebtNoncurrent": 356_500,
+            "SecuredLongTermDebt": 483_100, "SecuredDebtCurrent": 6_200, "DeferredIncomeTaxLiabilitiesNet": 52_700,
+            "OperatingLeaseLiabilityNoncurrent": 65_300, "OtherLiabilitiesNoncurrent": 32_100}
+
+
+def _lumentum(*sheets: dict[str, float | None], day: str = THIRD) -> float | None:
+    """The total debt of ``day``; the sheets are of ``THIRD``, ``SECOND`` and ``FOURTH``."""
+    tags: dict[str, list[dict]] = {}
+    for lines, (end, accn, filed, fp) in zip(sheets, ((THIRD, "Q3", "2026-11-10", "Q3"), (SECOND, "Q2", "2026-08-10", "Q2"),
+                                                      (FOURTH, "Q1", "2027-02-10", "Q1"))):
+        for tag, val in lines.items():
+            if val is not None:
+                tags.setdefault(tag, []).append(fx._fact(val * 1_000, end, accn, filed, "10-Q", fp, 2026))
+    body = {"cik": 5, "entityName": "X", "facts": {"us-gaap": {t: {"units": {"USD": found}} for t, found in tags.items()}}}
+    return next((r["value"] / 1_000 for r in facts.fact_rows(body, "5")[0]
+                 if (r["field"], r["period_type"], str(r["period_end"])) == ("total_debt", "quarterly", day)), None)
+
+
+def test_debts_of_two_kinds_are_added_where_the_balance_sheet_closes_with_both():
+    assert _lumentum(LUMENTUM) == 845_800
+    # The filer gives what it owes beyond the year itself.
+    assert _lumentum({**LUMENTUM, "LiabilitiesCurrent": None, "LiabilitiesNoncurrent": 989_700}) == 845_800
+    # One current line for all of the debt is the part of both that is due.
+    assert _lumentum({**LUMENTUM, "SecuredDebtCurrent": None, "DebtCurrent": 9_000}) == 848_600
+
+
+def test_two_names_of_one_loan_are_not_added():
+    assert _lumentum(LUMENTUM) == 845_800
+    for other, why in (({"Liabilities": 1_306_400}, "nothing closes, so nothing says that they are two"),
+                       ({"Liabilities": 950_000}, "the secured loan alone closes: the notes are a part of it"),
+                       ({"Deposits": 10}, "a bank has its own rule")):
+        assert _lumentum({**LUMENTUM, **other}) == 483_100, why
+    # Cummins, June 2014: two main tags hold each other, whatever sum they give.
+    main = {"Assets": 9_000, "Liabilities": 5_000, "LiabilitiesCurrent": 1_000, "LongTermDebtAndCapitalLeaseObligations": 1_500,
+            "LongTermDebt": 1_900, "OtherLiabilitiesNoncurrent": 600}
+    assert _lumentum(main) == 1_500
+    # 3 % apart: the face value and the carrying amount of one debt.
+    near = {"Assets": 9_000, "Liabilities": 3_930, "LiabilitiesCurrent": 1_000, "ConvertibleDebtNoncurrent": 1_030,
+            "SecuredLongTermDebt": 1_000, "OtherLiabilitiesNoncurrent": 900}
+    assert _lumentum(near) == 1_030
+
+
+def test_the_sheet_beside_it_speaks_for_one_that_does_not_close():
+    # The taxes are not tagged on this day, so the sheet does not close; the one before proves the same two debts.
+    now = {**LUMENTUM, "DeferredIncomeTaxLiabilitiesNet": None, "SecuredLongTermDebt": 481_900}
+    assert _lumentum(now, LUMENTUM) == 844_600
+    assert _lumentum(now) == 481_900
+    # Of two sheets as near, the earlier: by the later one the secured loan was paid.
+    assert _lumentum(now, LUMENTUM, {**LUMENTUM, "SecuredLongTermDebt": None, "SecuredDebtCurrent": None, "Liabilities": 823_400}) == 844_600
+    # Not where both are more than is owed beyond the year, or where one of them is gone.
+    assert _lumentum({**now, "LiabilitiesCurrent": 600_000}, LUMENTUM) == 481_900
+    assert _lumentum({**now, "ConvertibleDebtNoncurrent": None}, LUMENTUM) == 481_900
+
+
+def test_a_line_for_other_debt_is_one_only_beside_the_other_liabilities():
+    # Berkshire Hathaway Energy, 2024: the bonds of its companies stand under the tag for other debt, in round figures.
+    energy = {"Assets": 130_000_000, "Liabilities": 73_000_000, "LiabilitiesCurrent": 10_000_000, "SeniorLongTermNotes": 11_457_000,
+              "OtherLongTermDebtNoncurrent": 41_154_000, "DeferredIncomeTaxLiabilitiesNet": 4_500_000}
+    assert _lumentum({**energy, "OtherLiabilitiesNoncurrent": 5_889_000}) == 52_611_000
+    # Ethan Allen and Wabtec file their other liabilities under it: no line of that name, or a main line for the debt.
+    assert _lumentum({**energy, "DeferredCompensationLiabilityClassifiedNoncurrent": 5_889_000}) == 41_154_000
+    assert _lumentum({"Assets": 2_351_542, "Liabilities": 1_069_525, "LiabilitiesCurrent": 553_059, "LongTermDebtNoncurrent": 317_853,
+                  "OtherLongTermDebtNoncurrent": 198_613, "OtherLiabilitiesNoncurrent": 21_459}) == 317_853
+
+
+def test_each_debt_brings_its_own_part_due_and_none_twice():
+    # Rekor, June 2022, in round figures: 3.5 m by the filer's own sum. The credit line of CPI Aerostructures (2018) stands
+    # under two tags, and is no part of itself that is due.
+    rekor = {"Assets": 136_984, "Liabilities": 37_635, "LiabilitiesCurrent": 17_907, "OtherLiabilitiesNoncurrent": 17_349,
+             "LongTermNotesPayable": 2_000, "NotesPayableCurrent": 1_000, "LongTermLoansPayable": 379, "LoansPayableCurrent": 100}
+    assert _lumentum(rekor) == 3_479
+    cpi = {"Assets": 47_438, "Liabilities": 51_372, "LiabilitiesCurrent": 22_926, "OtherLiabilitiesNoncurrent": 531,
+           "LongTermDebtNoncurrent": 3_876, "LongTermDebtCurrent": 2_435, "LongTermLineOfCredit": 24_039, "LineOfCredit": 24_039}
+    assert _lumentum(cpi) == 30_350
+
+
+# ── #3479, #3491, #3324, #3376: a figure beside the sheet ─────────────────────────────────────────────────────
+
+_k = fx.thousands
+YEAR, JUNE = ("2025-12-31", "K25", "2026-02-28", "10-K", "FY"), ("2026-06-30", "Q26", "2026-08-09", "10-Q", "Q2")
+
+
+def _quarter(*, owed: float = 63_353, **flows: float) -> float | None:
+    """The debt of June beside XPEL's year end: 26 m of the credit line then, 13 m now."""
+    tags = {"Assets": [_k(193_362, *YEAR), _k(216_661, *JUNE)], "Liabilities": [_k(68_640, *YEAR), _k(owed, *JUNE)],
+            "LongTermDebtNoncurrent": [_k(26_000, *YEAR)], "LongTermLineOfCredit": [_k(13_000, *JUNE)]}
+    tags.update({tag: [_k(val, *JUNE, "2026-01-01")] for tag, val in flows.items()})
+    return fx.total_debt(tags, "quarterly", "2026-06-30")
+
+
+def test_a_quarters_fall_that_was_paid_back_is_the_debt():
+    assert _quarter(ProceedsFromRepaymentsOfLinesOfCredit=-13_000) == 13_000
+    assert _quarter(RepaymentsOfLinesOfCredit=20_000, ProceedsFromLinesOfCredit=7_000) == 13_000
+    for why, flows in (("nothing says that it was paid", {}),
+                       ("more was paid than the line fell: another debt took its place", {"RepaymentsOfLinesOfCredit": 20_000}),
+                       ("as much was borrowed anew", {"RepaymentsOfLinesOfCredit": 13_000, "ProceedsFromIssuanceOfDebt": 13_000}),
+                       ("all that is owed rose by the old debt", {"RepaymentsOfLinesOfCredit": 13_000, "owed": 94_640})):
+        assert _quarter(**flows) is None, why
+
+
+def test_a_credit_line_that_was_never_drawn_is_no_debt():
+    # Taylor Devices: a demand line of 10 m in every 10-K, and no interest paid.
+    def debt(interest, last=10_000, years=(2023, 2024, 2025)):
+        tags: dict[str, list[dict]] = {}
+        for y in years:
+            report = f"{y}-05-31", f"K{y}", f"{y}-08-15", "10-K", "FY"
+            for tag, val in {"Assets": 71_618, "LiabilitiesCurrent": 9_574, "LineOfCredit": last if y == years[-1] else 10_000}.items():
+                tags.setdefault(tag, []).append(_k(val, *report))
+            if interest is not None:
+                tags.setdefault("InterestPaid", []).append(_k(interest, *report, f"{y - 1}-06-01"))
+        return fx.total_debt(tags, "annual", f"{years[-1]}-05-31")
+    assert debt(0) is None
+    assert debt(12) == 10_000               # it pays for the line
+    assert debt(None) == 10_000             # it does not say that it pays nothing
+    assert debt(0, last=9_000) == 9_000     # a balance moves, a limit does not
+    assert debt(0, years=(2024, 2025)) == 10_000
+
+
+def test_a_debt_of_0_beside_liabilities_subject_to_compromise_is_unknown():
+    # Wolfspeed, 28 September 2025: the long-term debt is 0 because 7.3 bn stand with the court.
+    def debt(now, court):
+        return fx.total_debt({"Assets": [_k(6_642_000, *JUNE)], "Liabilities": [_k(7_990_000, *JUNE)], "LongTermDebt": [_k(now, *JUNE)],
+                              "LiabilitiesSubjectToCompromise": [_k(court, *JUNE)]}, "quarterly", "2026-06-30")
+    assert debt(0, 7_315_300) is None
+    assert debt(0, 0) == 0                  # after the plan
+    assert debt(300_000, 7_315_300) == 300_000
+
+
+def test_a_quarter_is_held_against_last_years_quarterly_sheet_where_the_year_is_too_large():
+    # CISO, June 2022: 5.6 m. Its 10-K gave 14.6 m for 2021, above all it owed, and a later 10-Q's sheet of that day 6.3 m.
+    later = "2025-12-31", "Q1", "2026-05-10", "10-Q", "Q1"
+    tags = {"Assets": [_k(30_000, *YEAR), _k(30_000, *later), _k(40_000, *JUNE)],
+            "Liabilities": [_k(12_000, *YEAR), _k(12_000, *later), _k(20_000, *JUNE)],
+            "LongTermDebt": [_k(14_600, *YEAR)], "LongTermDebtNoncurrent": [_k(6_300, *later)],
+            "NotesPayable": [_k(5_600, *JUNE)]}
+    assert fx.total_debt(tags, "quarterly", "2026-06-30") == 5_600
