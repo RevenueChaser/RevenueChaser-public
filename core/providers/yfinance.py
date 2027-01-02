@@ -257,6 +257,83 @@ def get_earnings_dates(ticker: str, limit: int = 60) -> ProviderResult:
                          "surprise_pct": to_float(rec.get("Surprise(%)"))})
     return ProviderResult("ok", rows, None, endpoint)
 
+
+#: yfinance's words for "Yahoo answered, and lists no analyst action" (``scrapers/quote.py``, 1.7.0 to 1.9.0). It raises
+#: them like a failure; every other exception and an empty frame (a refusal it swallowed) is no answer.
+NO_UPGRADES = "No upgrade/downgrade history found"
+#: Yahoo's own words, in the HTTP 404 yfinance only logs, for a symbol it holds no company data of (554 of 3,515 asked on
+#: 31 Dec 2026): an answer too, and the same one.
+NOT_COVERED = "No fundamentals data found"
+
+
+class _Said(logging.Handler):
+    """What this thread's reads said on the ``yfinance`` logger (warnings and errors) while the block runs."""
+
+    def __init__(self):
+        super().__init__(logging.WARNING)
+        self.messages: list[str] = []
+        self._thread = threading.get_ident()
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if record.thread == self._thread:               # another board's read may fail at the same moment
+            self.messages.append(record.getMessage())
+
+    def __enter__(self) -> "_Said":
+        logging.getLogger("yfinance").addHandler(self)
+        return self
+
+    def __exit__(self, *exc) -> None:
+        logging.getLogger("yfinance").removeHandler(self)
+
+
+def get_upgrades_downgrades(ticker: str) -> ProviderResult:
+    """A ticker's dated analyst actions (#3449), oldest first: ``[{graded_at, firm, to_grade, from_grade, action,
+    target_action, target, prior_target}]``, ``graded_at`` UTC as ``YYYY-MM-DDTHH:MM:SS``. A price target Yahoo has none
+    of comes as 0 and is None here.
+
+    One quoteSummary ``upgradeDowngradeHistory`` request. ``ok`` with no rows when Yahoo says it lists none or does not
+    cover the symbol, ``failed`` when the read raised or came back empty, which yfinance does with an HTTP error: then the
+    text is what yfinance logged."""
+    import yfinance as yf
+
+    endpoint = f"{ticker}.upgrades_downgrades"
+
+    said: list[str] = []
+
+    def ask():
+        with _Said() as log:
+            try:
+                got = yf.Ticker(ticker).get_upgrades_downgrades()
+            except Exception as exc:  # noqa: BLE001 - only the one that is an answer stays here
+                if NO_UPGRADES in str(exc):
+                    return []
+                raise
+        said[:] = log.messages
+        if (got is None or getattr(got, "empty", False)) and any(NOT_COVERED in m for m in said):
+            return []
+        return got
+
+    frame, error = attempt(ask, endpoint=endpoint, empty=lambda f: f is None or getattr(f, "empty", False))
+    if error is None and (frame is None or getattr(frame, "empty", False)):
+        error = "an empty answer, which is how yfinance gives an HTTP error" + (f": {said[-1][:200]}" if said else "")
+    if error is not None:
+        return ProviderResult("failed", [], {"error": error, "attempts": 1}, endpoint)
+
+    def text(value) -> str | None:
+        return str(value).strip() or None if isinstance(value, str) else None
+
+    rows = []
+    for stamp, rec in (frame.iterrows() if len(frame) else ()):
+        ts = pd.Timestamp(stamp)
+        rows.append({"graded_at": None if pd.isna(ts) else ts.strftime("%Y-%m-%dT%H:%M:%S"),
+                     "firm": text(rec.get("Firm")), "to_grade": text(rec.get("ToGrade")),
+                     "from_grade": text(rec.get("FromGrade")), "action": text(rec.get("Action")),
+                     "target_action": text(rec.get("priceTargetAction")),
+                     "target": to_float(rec.get("currentPriceTarget")) or None,
+                     "prior_target": to_float(rec.get("priorPriceTarget")) or None})
+    return ProviderResult("ok", sorted(rows, key=lambda r: r["graded_at"] or ""), None, endpoint)
+
+
 def get_fx_history(currency: str, start: str | None = None) -> ProviderResult:
     """Yahoo's daily close of ``<currency>USD=X`` (#535): ``{day: usd_per_unit}``, the whole history when ``start`` is
     None, else from ``start`` (ISO day). A NaN close is left out. ``ok`` with an empty dict when Yahoo has no rows,

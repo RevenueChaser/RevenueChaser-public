@@ -113,6 +113,8 @@ def test_every_dataset_either_honours_the_scope_or_is_named_here():
         "nasdaq/earnings_calendar": "a calendar, asked by day",
         "finra/short_interest": "one file a settlement cycle for the whole market",
         "finra/short_volume": "one file a session for the whole market",
+        "sec/earnings_releases": "one file of every filer the SEC has",
+        "yfinance/upgrades": "the companies due by their own newest answer, a week each",
         "fundamentals/tables": "no fetch",
         "funds/index_holdings": "the index funds' own holdings files",
         "ibkr/iv_history": "the options universe, from the option list",

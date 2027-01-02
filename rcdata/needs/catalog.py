@@ -148,6 +148,13 @@ _NEEDS = (
     # daily runs, so the newest row of a company may be 45 calendar days old before it is late.
     Need("fundamentals.recommendation_trend", "recommendation_trend", "recommendation_trend", "source_as_of",
          "ticker", 45, max_lag_unit=DAYS, ask_param="tickers", normalize=TICKER, providers=("finnhub",)),
+    # ── The dated analyst actions (#3449). The day is the action's own, and a small company may have none for a year.
+    Need("fundamentals.analyst_actions", "analyst_actions", "analyst_action", "graded_on", "ticker", 365,
+         max_lag_unit=DAYS, ask_param="tickers", normalize=TICKER, providers=("yfinance",)),
+    # ── When each results 8-K was public (#3449), by CIK, because a company that left has no ticker of ours. A company
+    # reports every quarter: 120 days, as the transcripts.
+    Need("fundamentals.earnings_releases", "earnings_releases", "earnings_release", "filing_date", "cik", 120,
+         max_lag_unit=DAYS, ask_param="ciks", providers=("sec",)),
     # ── The macro series the boards read (three needs over one table: each has its own age) ──────────────────────
     # The numbers are the Earnings board's own, measured there: FRED posts the yield a day late, so a normal night
     # reads 1 or 2 sessions and 3 covers one missed night; the volatility indices are daily too; the CFTC published

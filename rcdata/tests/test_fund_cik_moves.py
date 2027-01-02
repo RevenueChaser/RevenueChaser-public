@@ -84,6 +84,27 @@ def test_with_no_successor_form_it_is_named_and_never_joined():
     assert kind == "cik_needs_a_look" and "no 8-K12B" in detail and "no annual figures now" in detail
 
 
+def test_a_successor_whose_ticker_changed_the_same_day_is_named_3383(pairs):
+    """VBNK became VRSA: no ticker's number changed, so there is no pair, and nothing said that its years are missing."""
+    joined, denied = pairs
+    fx.spine(rows=[SYY])
+    filed(NEW, ("8-K", DAY), ("8-K12B", DAY))
+    [(kind, key, detail)] = cik_moves.issues(common.universe(), without_figures=[NEW])
+    assert (kind, key) == ("cik_needs_a_look", f"?>{NEW}") and "SYY" in detail and f"{NEW}-1 on {DAY}" in detail
+    assert cik_moves.issues(common.universe()) == []                                      # it has figures
+    denied.add((OLD, NEW))
+    assert cik_moves.issues(common.universe(), without_figures=[NEW]) == []               # settled, no
+    denied.clear()
+    joined[OLD] = NEW
+    assert cik_moves.issues(common.universe(), without_figures=[NEW]) == []               # settled, joined
+
+
+def test_a_company_without_figures_and_without_a_successor_form_is_not_named_3383():
+    fx.spine(rows=[SYY])
+    filed(NEW, ("8-K", DAY))
+    assert cik_moves.issues(common.universe(), without_figures=[NEW]) == []
+
+
 @pytest.mark.parametrize("left, status", [(date(2026, 12, 11), "joined"), (date(2026, 12, 10), "look"),
                                           (date(2027, 1, 15), "joined"), (date(2027, 1, 16), "look")])
 def test_the_successor_form_has_to_be_of_the_days_the_ticker_moved(left, status):

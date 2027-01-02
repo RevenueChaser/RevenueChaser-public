@@ -17,6 +17,7 @@ FINNHUB, AV = stored_inputs.FINNHUB_CALENDAR_SOURCE, stored_inputs.AV_CALENDAR_S
 TODAY = date(2026, 12, 24)                                          # Thursday, before the open
 TUE, WED, THU, FRI, TUE2 = (date(2026, 12, d) for d in (15, 16, 17, 18, 22))
 LAST_QUARTER = datetime(2026, 9, 17, 7, 0)
+FRI_NOV = date(2026, 11, 20)
 PAGE = [date(2026, 12, d) for d in (14, 15, 16, 17, 18, 21, 22, 23, 24)]
 
 
@@ -207,6 +208,56 @@ def test_a_10q_of_another_quarter_does_not_stand_by_an_old_result(monkeypatch):
     assert (seen["earnings_date"], seen["day_state"]) == (out, "out") and "The 10-Q was filed on 2026-12-16" in seen["day_note"]
     assert _is(event(spring, late, awaited=None)) == (day, "AMC", "unconfirmed")
     assert _is(event(spring, ("10-Q", stored, september), awaited=None)) == (day, "AMC", ""), "the paper of its own quarter stands by the result"
+
+
+# ── signs from long before the calendar's day, and reports long after it (#3497) ──────────────────────
+
+def test_the_quarter_before_does_not_hold_the_card(monkeypatch):
+    """CIIT: the 10-K of July and its 8-K came days after October's quarter ended, and a result was stored under October for that day."""
+    day, july, october = date(2026, 12, 10), date(2026, 7, 31), date(2026, 10, 31)
+    old, new = datetime(2026, 11, 5, 17, 10), datetime(2026, 12, 14, 17, 17)
+    filed = [("10-K", date(2026, 11, 4), july), ("10-Q", date(2026, 12, 14), october)]
+
+    def event(**more):
+        Store(monkeypatch, day, "post-market", **{"accepted": [LAST_QUARTER, old, new], "filed": filed, "results": [date(2026, 11, 4)],
+                                                  "ended": october, "awaited": october, **more})
+        return _event([day, *PAGE])
+    assert _is(event()) == (date(2026, 12, 14), "AMC", "out") and "accepted on 2026-12-14 at 17:17" in event()["day_note"]
+    assert _is(event(awaited=None)) == (day, "AMC", ""), "no calendar says which period it awaits"
+    nothing = {"accepted": [LAST_QUARTER, old], "filed": filed[:1]}
+    assert _is(event(**nothing, second=date(2027, 1, 6))) == (day, "AMC", "unconfirmed"), "nothing came since"
+    assert _is(event(**nothing, results=[date(2026, 11, 4), date(2026, 12, 22)])) == (day, "AMC", ""), "a result is stored since"
+
+
+def test_an_early_8k_does_not_say_that_the_report_is_out(monkeypatch):
+    """DRVN: early figures on 3 November, a notice that the 10-Q is late, and nothing since."""
+    early, second = datetime(2026, 11, 3, 8, 8), date(2027, 1, 6)
+
+    def event(*accepted, **more):
+        Store(monkeypatch, TUE, "pre-market", accepted=[LAST_QUARTER, *accepted], awaited=date(2026, 9, 30), **more)
+        return _event()
+    seen = event(early, second=second)
+    assert _is(seen) == (TUE, "BMO", "unconfirmed"), "and no move to the second calendar's day"
+    assert seen["day_note"].endswith("The 8-K with results of 2026-11-03 can be an early estimate.")
+    assert _is(event(early, datetime(2026, 12, 7, 8, 0))) == (TUE, "BMO", ""), "eight days before the day it is the report's"
+    assert _is(event(early, filed=[("10-Q", FRI, date(2026, 9, 30))])) == (TUE, "BMO", ""), "the 10-Q alone: either can be the report"
+    for awaited in (None, date(2026, 10, 31)):        # its 10-Q came with the 8-K: the report is out, under a month's wrong label too
+        Store(monkeypatch, FRI_NOV, "pre-market", accepted=[LAST_QUARTER, early], filed=[("10-Q", date(2026, 11, 4), date(2026, 9, 30))], awaited=awaited)
+        assert _is(_event([FRI_NOV])) == (FRI_NOV, "BMO", ""), awaited
+
+
+@pytest.mark.parametrize("early", [[], [datetime(2026, 11, 3, 8, 8)]])
+def test_a_report_filed_long_after_the_calendars_day_gives_its_own(monkeypatch, early):
+    """JOB: its 10-K came 14 days after the calendar's day. The 8-K beside it took the word "unconfirmed" away and gave no day."""
+    day, year, out = date(2026, 12, 8), date(2026, 9, 30), date(2026, 12, 21)
+
+    def event(eight, ten_k=out, **more):
+        Store(monkeypatch, day, "post-market", accepted=[LAST_QUARTER, *early, eight], filed=[("10-K", ten_k, year)], **{"awaited": year, **more})
+        return _event([day, *PAGE])
+    assert _is(event(datetime(2026, 12, 21, 16, 30))) == (out, "AMC", "out")
+    later = event(datetime(2026, 12, 22, 8, 0))
+    assert _is(later) == (out, "Other", "out") and "The 10-K was filed on 2026-12-21, and its 8-K with results came on 2026-12-22." in later["day_note"]
+    assert _is(event(datetime(2026, 12, 21, 16, 30), awaited=None)) == (day, "AMC", ""), "no calendar says which period it awaits"
 
 
 def test_a_quiet_companys_old_list_is_as_fresh_as_the_last_run(monkeypatch):
