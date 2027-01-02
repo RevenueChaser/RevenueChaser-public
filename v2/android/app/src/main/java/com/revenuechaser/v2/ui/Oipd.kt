@@ -91,6 +91,9 @@ class OipdMove(o: JsonObject) {
 /** The figures above the charts (`app/option_figures.py` `beside_a_fit`); [words] says why some could not be read. */
 class OipdOptions(private val o: JsonObject) {
     val words = o.str("words")
+    /** The reads that failed, `move` or `volatility`. */
+    private val parts = o.texts("unread")
+    fun unread(part: String) = part in parts
     val moves = o.objects("moves").map(::OipdMove)
     fun figure(key: String) = o.obj(key)?.num("value")
     fun day(key: String) = o.obj(key)?.str("as_of")
@@ -164,16 +167,16 @@ fun oipdExpects(d: OipdAnswer, e: OipdExpiry): String? {
     val options = d.options ?: return null
     val m = options.moves.firstOrNull { it.date == e.date }
     return m?.move?.let { "Options price a move of about ±${fixed(it, 1)}% by ${plainDays(e.date)}, from $${oipdNum(m.low)} to $${oipdNum(m.high)}." }
-        ?: if (options.words == null) "No expected move by ${plainDays(e.date)}: no two quotes at the money." else null
+        ?: if (!options.unread("move")) "No expected move by ${plainDays(e.date)}: no two quotes at the money." else null
 }
 /** The move of the expiry picked, then the name's 30-day volatility; each says the close it is of. */
 fun oipdTiles(d: OipdAnswer, e: OipdExpiry): List<RelTile> {
     val options = d.options ?: return d.boxes
     val move = options.moves.firstOrNull { it.date == e.date }?.move
-    fun of(day: String?, missing: String) = if (day != null) "close of ${plainDays(day)}" else if (options.words == null) missing else "could not be read"
+    fun of(day: String?, missing: String, part: String = "volatility") = if (day != null) "close of ${plainDays(day)}" else if (options.unread(part)) "could not be read" else missing
     fun tile(key: String, label: String, missing: String, say: (Double) -> String) = RelTile(label, options.figure(key)?.let(say) ?: DASH, listOf(of(options.day(key), missing)))
     return listOf(
-        RelTile("Expected move", move?.let { "±${fixed(it, 1)}%" } ?: DASH, listOf(if (move == null) of(null, "no two quotes at the money") else "by ${plainDays(e.date)} · ${of(d.asof, "")}")),
+        RelTile("Expected move", move?.let { "±${fixed(it, 1)}%" } ?: DASH, listOf(if (move == null) of(null, "no two quotes at the money", "move") else "by ${plainDays(e.date)} · ${of(d.asof, "")}")),
         tile("iv30", "IV30", "not stored") { "${fixed(it, 1)}%" },
         tile("iv_rank", "IV rank", "needs a year of history") { fixed(it, 0) },
         tile("iv_rv", "IV30 less realized", "not stored") { "${signed(it, 1)} pts" },

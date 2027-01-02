@@ -366,6 +366,7 @@
   ],
   "options": {
    "words": null,
+   "unread": [],
    "moves": [
     {"date": "2026-12-31", "move": 4.3, "low": 98.9729, "high": 107.8671},
     {"date": "2027-03-20", "move": 10.9, "low": 92.1472, "high": 114.6928},
@@ -540,6 +541,7 @@
   "skew": [],
   "options": {
    "words": null,
+   "unread": [],
    "moves": [],
    "iv30": {"value": null, "as_of": null},
    "iv_rank": {"value": null, "as_of": null},
@@ -721,6 +723,7 @@
   "skew": [],
   "options": {
    "words": null,
+   "unread": [],
    "moves": [],
    "iv30": {"value": null, "as_of": null},
    "iv_rank": {"value": null, "as_of": null},
@@ -809,6 +812,7 @@
   "skew": [],
   "options": {
    "words": null,
+   "unread": [],
    "moves": [],
    "iv30": {"value": null, "as_of": null},
    "iv_rank": {"value": null, "as_of": null},

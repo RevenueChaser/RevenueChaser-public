@@ -1,9 +1,10 @@
 """The option figures of one company, for v2's ticker page (#3255) and its Implied Probability screen (#3267, #3260).
 
-Every formula is another module's own: IV rank is Earnings Radar's ``pipeline.iv_summary``, realized volatility
-``core.vol_metrics.yang_zhang``, the expected move Earnings Radar's ``_straddle_move``, the levels are the ones the
-nightly chain stores and their "partial" mark follows SPX Gamma's single-stock page's rule. Here they are only asked for one
-name, each with the session it is of. Nothing is fetched or written, and a store that cannot be read raises.
+Every formula is another module's own: IV rank is Earnings Radar's ``pipeline.iv_summary`` (``volatility`` says what it
+asks beside it), realized volatility ``core.vol_metrics.yang_zhang``, the expected move Earnings Radar's ``_straddle_move``,
+the levels are the ones the nightly chain stores and their "partial" mark follows SPX Gamma's single-stock page's rule. Here
+they are only asked for one name, each with the session it is of. Nothing is fetched or written, and a store that cannot be
+read raises.
 """
 from __future__ import annotations
 
@@ -28,7 +29,10 @@ RV_DAYS = 75
 def volatility(ticker: str, today: date) -> dict:
     """``{"session", "iv30", "iv_rank", "iv_rv"}`` in percent and points, or ``{}`` without a stored volatility. ``iv_rank``
     is None without about a year of the same source's sessions; ``iv_rv`` is the 30-day implied less the realized volatility of
-    the last 30 sessions up to the same one, None when the bars do not reach it."""
+    the last 30 sessions up to the same one, None when the bars do not reach it.
+
+    The formula of the rank is Radar's, what goes into it is not quite: Radar also ranks a shorter history and counts a
+    volatility over ``IV_MAX``, so a young name can have a rank there and none here, and one bad evening can part the two."""
     from revenuechaser.rcdata.build.options.thetadata_spx_chain import IV_MAX
     rows = [r for r in read.iv_history([ticker], start=today - timedelta(days=IV_DAYS))
             if r["volatility"] is not None and r["volatility"] <= IV_MAX]                   # #2993: no volatility at all
@@ -89,15 +93,16 @@ def levels(ticker: str, today: date) -> dict:
 
 def beside_a_fit(answer: dict) -> dict:
     """What v2's Implied Probability screen says above its charts (#3267, #3260): the move each fitted expiry's straddle prices
-    on the chain's own session and the range that is of the close, and the volatility figures, each with its session. A store
-    that cannot be read is said in ``words`` and leaves the fit standing."""
+    on the chain's own session and the range that is of the close, and the volatility figures, each with its session. Of the two
+    reads, one that fails is named in ``unread`` and said in ``words``; the other and the fit stand."""
     dates = [e["date"] for e in answer["expiries"]]
-    out = {"words": None, "moves": [{"date": d, "move": None, "low": None, "high": None} for d in dates],
+    out = {"words": None, "unread": [], "moves": [{"date": d, "move": None, "low": None, "high": None} for d in dates],
            **{k: {"value": None, "as_of": None} for k in ("iv30", "iv_rank", "iv_rv")}}
     if not dates:
         return out
-    try:
-        ticker, session = answer["ticker"], date.fromisoformat(answer["asof"])
+    ticker, session = answer["ticker"], date.fromisoformat(answer["asof"])
+
+    def moves():
         # the session strictly before the day after it: the chain's own, or none
         rows = {str(r["expiry"])[:10]: r for r in read.straddles_before({ticker: session + timedelta(days=1)}, 1)}
         for m in out["moves"]:
@@ -106,11 +111,20 @@ def beside_a_fit(answer: dict) -> dict:
             if found:
                 share = found[0] / 100
                 m.update(move=found[0], low=row["spot"] * (1 - share), high=row["spot"] * (1 + share))
+
+    def volatilities():
         iv = volatility(ticker, calendar.today_ny())
         for k in ("iv30", "iv_rank", "iv_rv"):
             if iv.get(k) is not None:
                 out[k] = {"value": iv[k], "as_of": iv["session"].isoformat()}
-    except Exception as exc:  # noqa: BLE001 - the fit took seconds and does not hang on these figures
-        logger.warning("implied probability: the option figures could not be read for %s", answer["ticker"], exc_info=True)
-        out["words"] = f"The expected move and the volatility figures could not all be read ({type(exc).__name__}: {exc})"[:300]
+
+    said = []
+    for part, name, ask in (("move", "expected move", moves), ("volatility", "volatility figures", volatilities)):
+        try:
+            ask()
+        except Exception as exc:  # noqa: BLE001 - the fit took seconds and does not hang on these figures
+            logger.warning("implied probability: the %s could not be read for %s", name, ticker, exc_info=True)
+            out["unread"].append(part)
+            said.append(f"The {name} could not be read ({type(exc).__name__}: {exc})"[:300] + ".")
+    out["words"] = " ".join(said) or None
     return out

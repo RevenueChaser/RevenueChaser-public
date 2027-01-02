@@ -115,9 +115,12 @@ class OipdTest {
     @Test fun aStoreThatCouldNotBeReadIsNoMissingQuoteAndAnOlderAnswerKeepsItsBoxes() {
         fun with(options: String?) = JsonObject(SAMPLE.obj("aldr")!!.let { o -> if (options == null) o - "options" - "skew" else o + ("options" to Json.parseToJsonElement(options)) })
             .let { parseOipd(it.toString().encodeToByteArray()) }
-        val unread = with("""{"words":"gone","moves":[{"date":"2026-12-31","move":null,"low":null,"high":null}],"iv30":{"value":null,"as_of":null}}""")
+        val unread = with("""{"words":"gone","unread":["move","volatility"],"moves":[{"date":"2026-12-31","move":null,"low":null,"high":null}],"iv30":{"value":null,"as_of":null}}""")
         assertNull(oipdExpects(unread, unread.expiries[0]))
         assertEquals(listOf(listOf("Expected move", "—", "could not be read"), listOf("IV30", "—", "could not be read")), tiles(unread).take(2))
+        val half = with("""{"words":"gone","unread":["volatility"],"moves":[{"date":"2026-12-31","move":null,"low":null,"high":null}],"iv30":{"value":null,"as_of":null}}""")
+        assertEquals("No expected move by 31 Dec 2026: no two quotes at the money.", oipdExpects(half, half.expiries[0]))
+        assertEquals(listOf(listOf("Expected move", "—", "no two quotes at the money"), listOf("IV30", "—", "could not be read")), tiles(half).take(2))
         val old = with(null)
         assertEquals(listOf("Ticker", "Share price", "Expiries fitted", "Horizon (days)"), tiles(old).map { it[0] })
         assertNull(oipdExpects(old, old.expiries[0]))

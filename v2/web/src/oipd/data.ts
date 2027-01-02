@@ -31,8 +31,9 @@ export type Move = { date: string; move: number | null; low: number | null; high
 /** Put and call volatility at 25 delta of a fitted expiry, and the first less the second. */
 export type Skew = { date: string; put: number | null; call: number | null; skew: number | null };
 type Dated = { value: number | null; as_of: string | null };
-/** The figures above the charts (`app/option_figures.py` `beside_a_fit`); `words` says why some could not be read. */
-export type Options = { words: string | null; moves: Move[]; iv30: Dated; iv_rank: Dated; iv_rv: Dated };
+/** The figures above the charts (`app/option_figures.py` `beside_a_fit`); `words` says why some could not be read,
+ * `unread` which. */
+export type Options = { words: string | null; unread: Array<'move' | 'volatility'>; moves: Move[]; iv30: Dated; iv_rank: Dated; iv_rv: Dated };
 export type Name = FilterRow & { dim?: boolean };
 export type Answer = {
   ticker: string; asof: string | null; spot: number | null; source: string; generated_at: string;
@@ -81,15 +82,15 @@ const UNREAD = 'could not be read';
 export function expects(d: Answer, e: Expiry): string | null {
   const m = d.options.moves.find((x) => x.date === e.date);
   if (m?.move != null) return `Options price a move of about ±${num(m.move, 1)}% by ${plainDays(e.date)}, from $${num(m.low)} to $${num(m.high)}.`;
-  return d.options.words === null ? `No expected move by ${plainDays(e.date)}: no two quotes at the money.` : null;
+  return !d.options.unread.includes('move') ? `No expected move by ${plainDays(e.date)}: no two quotes at the money.` : null;
 }
 /** The four tiles: the move of the expiry picked, then the name's 30-day volatility; each says the close it is of. */
 export function tiles(d: Answer, e: Expiry): Array<{ label: string; value: string; line: string }> {
-  const { iv30, iv_rank, iv_rv, words } = d.options;
+  const { iv30, iv_rank, iv_rv, unread } = d.options;
   const move = d.options.moves.find((x) => x.date === e.date)?.move ?? null;
-  const of = (day: string | null, missing: string) => (day !== null ? `close of ${plainDays(day)}` : words === null ? missing : UNREAD);
+  const of = (day: string | null, missing: string, part: 'move' | 'volatility' = 'volatility') => (day !== null ? `close of ${plainDays(day)}` : unread.includes(part) ? UNREAD : missing);
   return [
-    { label: 'Expected move', value: move === null ? MISSING : `±${num(move, 1)}%`, line: move === null ? of(null, 'no two quotes at the money') : `by ${plainDays(e.date)} · ${of(d.asof, '')}` },
+    { label: 'Expected move', value: move === null ? MISSING : `±${num(move, 1)}%`, line: move === null ? of(null, 'no two quotes at the money', 'move') : `by ${plainDays(e.date)} · ${of(d.asof, '')}` },
     { label: 'IV30', value: iv30.value === null ? MISSING : `${num(iv30.value, 1)}%`, line: of(iv30.as_of, 'not stored') },
     { label: 'IV rank', value: num(iv_rank.value, 0), line: of(iv_rank.as_of, 'needs a year of history') },
     { label: 'IV30 less realized', value: iv_rv.value === null ? MISSING : `${iv_rv.value > 0 ? '+' : ''}${num(iv_rv.value, 1)} pts`, line: of(iv_rv.as_of, 'not stored') },

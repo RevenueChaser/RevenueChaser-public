@@ -137,9 +137,15 @@ def test_a_store_that_cannot_be_read_costs_its_figures_and_not_the_fit_and_the_a
     monkeypatch.setattr(read, "straddles_before", broken)
     body = _get()
     assert body["error"] is None and len(body["expiries"]) == len(body["options"]["moves"]) == 4
-    assert body["options"]["words"] == "The expected move and the volatility figures could not all be read (RuntimeError: the file is being replaced)"
+    assert body["options"]["words"] == "The expected move could not be read (RuntimeError: the file is being replaced)."
+    assert body["options"]["unread"] == ["move"]
     monkeypatch.setattr(read, "straddles_before", lambda *a: [])
-    assert _get()["options"]["words"] is None and served == ["TST", "TST"]
+    whole = read.iv_history
+    monkeypatch.setattr(read, "iv_history", broken)
+    options = _get()["options"]                                         # an expiry without quotes is no failed read
+    assert options["unread"] == ["volatility"] and options["words"].startswith("The volatility figures could not be read (")
+    monkeypatch.setattr(read, "iv_history", whole)
+    assert _get()["options"]["words"] is None and served == ["TST", "TST", "TST"]
 
 
 def test_put_minus_call_volatility_is_read_at_25_delta_of_each_expiry_on_the_root_that_was_fitted(served, monkeypatch):

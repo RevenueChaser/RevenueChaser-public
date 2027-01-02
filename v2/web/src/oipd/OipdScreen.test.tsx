@@ -124,7 +124,7 @@ it('a figure without a history is a dash that says why, and a store that could n
   const none = { value: null, as_of: null };
   const moves = raw.aldr.options.moves.map((m) => ({ ...m, move: null, low: null, high: null }));
   open('&ticker=ALDR', [[/\/api\/oipd\/v2\?ticker=ALDR$/, { ...raw.aldr, options: { ...raw.aldr.options, iv_rank: none } }],
-    [/ticker=ALDR&refresh=1$/, { ...raw.aldr, options: { words: 'The expected move could not be read (gone)', moves, iv30: none, iv_rank: none, iv_rv: none } }]]);
+    [/ticker=ALDR&refresh=1$/, { ...raw.aldr, options: { words: 'The expected move could not be read (gone).', unread: ['move', 'volatility'], moves, iv30: none, iv_rank: none, iv_rv: none } }]]);
   await settled('ALDR');
   expect(tiles()[2]).toEqual(['IV rank', '—', 'needs a year of history']);
   press('REFRESH');
@@ -132,6 +132,16 @@ it('a figure without a history is a dash that says why, and a store that could n
   expect(part('oipd-says')).toBeNull();
   expect(tiles().map(([, value, line]) => [value, line])).toEqual(Array(4).fill(['—', 'could not be read']));
   expect(part('oipd-expiry')).not.toBeNull();
+});
+
+it('a volatility that could not be read says nothing of an expiry without quotes (#3267)', async () => {
+  const none = { value: null, as_of: null };
+  const moves = raw.aldr.options.moves.map((m) => ({ ...m, move: null, low: null, high: null }));
+  open('&ticker=ALDR', [[/\/api\/oipd\/v2\?ticker=ALDR$/, { ...raw.aldr, options: { words: 'The volatility figures could not be read (gone).', unread: ['volatility'], moves, iv30: none, iv_rank: none, iv_rv: none } }]]);
+  await settled('ALDR');
+  expect(part('oipd-says')?.textContent).toBe('No expected move by 31 Dec 2026: no two quotes at the money.');
+  expect(tiles().map(([, , line]) => line)).toEqual(['no two quotes at the money', ...Array(3).fill('could not be read')]);
+  expect(notices()).toContain('The volatility figures could not be read (gone).');
 });
 
 it('put minus call volatility of each expiry, in points, with the picked one marked; no table without one (#3260)', async () => {
