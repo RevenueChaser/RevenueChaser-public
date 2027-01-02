@@ -140,7 +140,14 @@ def test_what_does_not_stand_is_dropped_with_its_reason(change, why):
     ("It fell for two reasons.", "It fell 2%.", False),
     ("It fell 1.4%.", "It fell 1%.", False),
     ("We have twenty-five plants.", "It has 5 plants.", False),
-    ("In 2026 it grew.", "It grew 20.3%.", False)])
+    ("In 2026 it grew.", "It grew 20.3%.", False),
+    ("The Phase 2b trial was delayed.", "It costs $2 billion.", False),
+    ("Spending fell in FY 25%.", "FY 25% cut.", True),
+    ("Spending fell.", "FY 25% cut.", False),
+    ("We closed 10 M&A deals.", "It closed 10 acquisitions.", True),
+    ("Margin fell 150 basis points.", "Margin fell 1.5 pp.", True),
+    ("It was a 150-basis-point decline.", "Margin fell 1.5%.", True),
+    ("Cost of goods sold $ 213 B Stock-based pay", "It cost $213 million.", True)])
 def test_a_figure_is_found_in_the_way_the_call_writes_it_and_no_other(said, point, stands):
     message = cr.build_user("ACME", "2026Q3", [{**TURNS[0], "content": said}], None)
     got = cm.check(cm.parse(json.dumps({"points": [{**SAID, "quote": said, "point": point}]})), cm.build_user(FIRST, message))
@@ -173,6 +180,10 @@ def test_the_source_is_the_line_the_quote_begins_in(named, quote, stands_in):
      "A $73 million recovery lifted adjusted EBITDA.", True),
     ("Adjusted EPS, which excludes stock compensation, was helped by a $73 million insurance gain", "A $73 million gain helped adjusted EPS.", True),
     ("Gain on investments (73) (195)", "The $73 million gain drove the gap between GAAP and adjusted EPS.", True),
+    ("Gain on investments (73) (195)", "Adjusted EPS was boosted 73 cents by gains.", False),
+    ("Gain on investments (73) (195)", "Adjusted EPS was driven by $73 million of gains.", False),
+    ("Gain on investments (73) (195)", "GAAP EPS (not adjusted EPS) was lifted by $73 million of gains.", True),
+    ("Gain on investments (73) (195)", "The $73 million hurt GAAP profit and is added back in adjusted EBITDA.", True),
     ("The gain of 73 added to adjusted EPS", "Gains of $73 million boosted adjusted EPS.", True),
     ("Gain on investments (73) (195)", "Gains of $73 million lifted GAAP EPS with no impact on non-GAAP EPS.", True),
     ("Gain on investments (73) (195)", "Gains of $73 million lifted GAAP EPS, to 195 vs 73 adjusted.", True)])

@@ -32,29 +32,30 @@ TOLD = "told already"
 OVER = "over MAX_POINTS"
 #: A point that says an item moved an adjusted figure: such a figure leaves one-time items out, so the quote has to say it too. On
 #: the trial's calls the model read the sign of a reconciliation table wrongly (Cisco's tax item and its investment gains).
-_MOVED = (r"\b(?:add(?:ed|s|ing)?|lift(?:ed|s|ing)?|boost(?:ed|s|ing)?|help(?:ed|s|ing)?|flatter(?:ed|s|ing)?|rais(?:ed|es|ing)|rose|"
+_MOVED = (r"\b(?:add(?:ed|s|ing)?(?! back)|lift(?:ed|s|ing)?|boost(?:ed|s|ing)?|help(?:ed|s|ing)?|flatter(?:ed|s|ing)?|rais(?:ed|es|ing)|rose|"
           r"increas(?:ed|es|ing)|dr(?:ove|ives|iving)|cut(?:s|ting)?|hurt(?:s|ing)?|reduc(?:ed|es|ing)|lower(?:ed|s|ing))\b")
 #: Words after which the sentence speaks of the other figure: "lifted GAAP EPS with no impact on non-GAAP EPS".
-_CONTRAST = (r"exclud|left out|remov|outside|\bwithout|\bnot?\b|\bvs\b|\bversus\b|\bagainst\b|\bcompared\b|\bwhile\b|\bbut\b|"
+_CONTRAST = (r"exclud|added back|left out|remov|outside|\bwithout|\bnot?\b|\bvs\b|\bversus\b|\bagainst\b|\bcompared\b|\bwhile\b|\bbut\b|"
              r"\bbetween\b")
 _ADJUSTED = r"\b(?:non-gaap|adjusted)\b"
 _IN_SENTENCE = r"(?:[^.;,]|[.,]\d)"
 _MOVED_ADJUSTED = re.compile(
-    rf"{_MOVED}(?:(?!{_CONTRAST}){_IN_SENTENCE}){{0,60}}?{_ADJUSTED}|{_ADJUSTED}{_IN_SENTENCE}{{0,30}}? (?:was|were|is|are) "
-    r"(?:\w+ly )?(?:lifted|boosted|helped|flattered|raised|increased|cut|hurt|reduced|lowered) by\b", re.I)
+    rf"{_MOVED}(?:(?!{_CONTRAST}){_IN_SENTENCE}){{0,60}}?{_ADJUSTED}|(?<!not ){_ADJUSTED}{_IN_SENTENCE}{{0,30}}? (?:was|were|is|are) "
+    rf"(?:\w+ly )?(?:lifted|boosted|helped|flattered|raised|increased|cut|hurt|reduced|lowered|driven){_IN_SENTENCE}{{0,20}}? by\b", re.I)
 #: Words by which a quote without a verb of :data:`_MOVED` names the adjusted figure as one that leaves the item out.
 _LEFT_OUT = re.compile(r"exclud|adjustments?\b|reconcil|not includ", re.I)
 
 _SCALE = {"thousand": 1e3, "k": 1e3, "million": 1e6, "mn": 1e6, "mm": 1e6, "m": 1e6, "billion": 1e9, "bn": 1e9, "b": 1e9, "trillion": 1e12}
-_UNIT = (r"[\s-]*(?:(?P<pct>%|percent|(?:percentage )?points?\b|pts?\b|ppts?\b)|(?P<bp>basis points?\b|bps?\b)|(?P<cent>cents?\b|¢)|"
-         rf"(?P<scale>{'|'.join(_SCALE)})(?:(?<=ion|and)s)?\b)")
+_UNIT = (r"[\s-]*(?:(?P<pct>%|percent|(?:percentage )?points?\b|pts?\b|ppt?s?\b)|(?P<bp>basis[ -]points?\b|bps?\b)|(?P<cent>cents?\b|¢)|"
+         rf"(?P<scale>{'|'.join(k for k in _SCALE if len(k) > 1)}|(?-i:[KkMB])(?!&))(?:(?<=ion|and)s)?\b)")
 #: A year, unless it carries a unit or a currency sign.
 _YEAR = re.compile(rf"(?<![$€£\d.,])\b(?:19|20)\d\d\b(?![.,]?\d|{_UNIT})", re.I)
 #: A period's name or a day, whose digits are no figure: "Q3'27", "2H27", "FY27", "September 30".
 _NO_FIGURE = re.compile(
     r"\b(?-i:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|"
     rf"Dec(?:ember)?)\.? \d{{1,2}}(?:st|nd|rd|th)?\b(?![.,]\d|{re.sub(r'[?]P<[a-z]+>', '?:', _UNIT)})|"
-    r"\b[QH][1-4](?:['’]\d\d)?\b|\b[1-4][QH](?:['’]?(?:20)?\d\d)?\b|\b(?:FY|CY)\s?['’]?(?:20)?\d\d\b|['’]\d\d\b", re.I)
+    r"\b[QH][1-4](?:['’]\d\d)?\b|\b[1-4][QH](?:['’]?(?:20)?\d\d)?\b|\b(?:FY|CY)\s?['’]?(?:20)?\d\d\b"
+    rf"(?![.,]\d|{re.sub(r'[?]P<[a-z]+>', '?:', _UNIT)})|['’]\d\d\b", re.I)
 _FIGURE = re.compile(rf"(?:(?<![A-Za-z\d.])|(?<=RMB|USD|EUR|GBP|CAD|CHF|JPY|INR))(?P<n>{call_read._NUMBER.pattern})\)?(?:{_UNIT})?", re.I)
 _NUMBER_WORDS = ("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen "
                  "eighteen nineteen twenty").split()
@@ -198,10 +199,10 @@ def _figures(text: str) -> list[tuple[str, float, float]]:
 
 def _written(text: str) -> list[tuple[str, float]]:
     """``(kind, value)`` of all ``text`` writes, in each way it can be read: a bare figure is ``cell`` too (a table's: percent,
-    thousands, millions); a number word and a year are a ``plain`` count and never an amount of millions."""
+    thousands, millions), and so is one before a loose letter, which may be a note's mark ("$ 213 B Stock-based"); a number word and a year are a ``plain`` count and never an amount of millions."""
     out = [(kind, value) for kind, value, _half in _figures(text)]
     for m in _FIGURE.finditer(_without_days(text)):
-        if not _unit(m):
+        if not _unit(m) or len(m["scale"] or "") == 1 and m[0][-2].isspace():
             out.append(("cell", float(m["n"].replace(",", ""))))
     for m in _NUMBER_WORD.finditer(text):
         kind, by = _unit(m) or ("plain", 1.0)
