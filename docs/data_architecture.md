@@ -2701,7 +2701,9 @@ and management's tone before and in its answers. The code, never the model, writ
 a reason only when it is confirmed and a direction only when both name the same one. `earnings.call_third` and
 `earnings.call_special` (#2719; `sec_reads/earnings_special.py`, prompts, parses and checks in `rcdata/call_special.py`) read the call
 without the release for what lifted or lowered the quarter and does not repeat, and look once more at each item found; `settle` gives
-the items both agree on. DeepSeek alone writes them, a paid writer, so they are asked only when a request's `reread` names them. No board shows them and they carry no weight. `earnings.against` (#1932;
+the items both agree on. DeepSeek alone writes them, a paid writer, so they are asked only when a request's `reread` names them. No board shows them and they carry no weight. `earnings.missed` (#3513; `sec_reads/earnings_missed.py`, prompt, parse and check in
+`rcdata/call_missed.py`) gives the whole call once more with the first reading's answer as a summary and asks what an owner must know and
+does not find there, for the watch lists' companies; no board shows it before ten calls are counted against their full text. `earnings.against` (#1932;
 `sec_reads/earnings_against.py`, prompt, parse and check in `rcdata/against_read.py`): the same call and release read
 for the evidence against the quarter only, each item quoted and checked the same way, never a score; no board shows it
 since #2889. Then the analysts' hard questions (#2889; `sec_reads/earnings_hard.py`, prompts, parse and check in
