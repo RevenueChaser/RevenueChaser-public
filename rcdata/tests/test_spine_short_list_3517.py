@@ -23,7 +23,7 @@ FULL_WEEK, SHORT_WEEK, NEXT_WEEK = "2026-10-27", "2026-11-03", "2026-11-10"
 @pytest.fixture(autouse=True)
 def env(monkeypatch, http_mock):
     monkeypatch.setattr(sec_edgar, "SEC_WWW_BASE", "https://sec.test")
-    monkeypatch.setattr(sec_tickers, "MAX_DROP", 2, raising=False)      # the fixture's file has 15 names, not 10,300
+    monkeypatch.setattr(serving, "MAX_SHRINK", 0.2)          # the fixture's file has 15 names: under 12 is too short
     return http_mock
 
 
@@ -86,11 +86,10 @@ def test_a_second_list_much_shorter_still_confirms_nothing(env):
     assert GONE <= _tickers() and [i["key"] for i in _short_issues()] == [NEXT_WEEK]
 
 
-def test_a_list_that_is_coming_back_confirms_nothing(env, monkeypatch):
-    monkeypatch.setattr(sec_tickers, "MAX_DROP", 1)
+def test_a_list_that_is_coming_back_confirms_nothing(env):
     _run(env, FULL_WEEK, ROWS)
-    _run(env, SHORT_WEEK, SHORT)
-    _run(env, NEXT_WEEK, [r for r in ROWS if r[2] not in {"OTCX", "NOEX"}])        # 13 names after 10: between the two
+    _run(env, SHORT_WEEK, SHORT[:8])
+    _run(env, NEXT_WEEK, SHORT + [[4000001, "NEW CO", "NEWC", "NYSE"]])            # 11 names after 8: between the two
     assert GONE <= _tickers() and [i["key"] for i in _short_issues()] == [NEXT_WEEK]
 
 
@@ -103,5 +102,16 @@ def test_a_full_list_after_a_short_one_is_used_and_closes_the_issue(env):
 
 def test_a_normal_weeks_loss_is_used_at_once(env):
     _run(env, FULL_WEEK, ROWS)
-    _run(env, SHORT_WEEK, [r for r in ROWS if r[2] not in {"OTCX", "NOEX"}], allow_shrink=True)
+    _run(env, SHORT_WEEK, [r for r in ROWS if r[2] not in {"OTCX", "NOEX"}])
     assert not {"OTCX", "NOEX"} & _tickers() and not _short_issues()
+
+
+def test_a_drop_is_used_exactly_as_far_as_the_swap_guard_lets_it_in(env, monkeypatch):
+    """B, 2 Jan 2027: a list that the rule uses and the guard refuses would stop every build. No run here has a shrink
+    allowed: one name of 100 goes in, one more than that waits, and neither build is refused."""
+    monkeypatch.setattr(serving, "MAX_SHRINK", 0.01)
+    names = [[5000000 + i, f"COMPANY {i} INC", f"Q{chr(65 + i // 26)}{chr(65 + i % 26)}", "NYSE"] for i in range(100)]
+    _run(env, FULL_WEEK, names)
+    assert _run(env, SHORT_WEEK, names[:99])["result"] == "changed" and len(_tickers()) == 99
+    assert _run(env, NEXT_WEEK, names[:97])["result"] != "failed" and len(_tickers()) == 99
+    assert [i["key"] for i in _short_issues()] == [NEXT_WEEK]

@@ -13,11 +13,11 @@ identity job does (``BRK.B`` -> ``BRK-B``); a repeated ticker keeps its first ro
 failed run, never an empty snapshot.
 
 **A list that lost many names at once waits for the next one** (#3517). The spine has one ``security`` row per ticker
-of this list, so one short list drops a company with all its identifiers. A list with over ``MAX_DROP`` names fewer
-than the one in use is kept in Parquet but not used, until a list fetched ``CONFIRM_AFTER`` or more later has about
-the same size; that later list is then used. Until then the list before the drop stays in use: the run's note gives
-its day and age, one ``sec_list_short`` issue its day. A name that left for a known reason (a Form 15, a new ticker)
-waits with the rest.
+of this list, so one short list drops a company with all its identifiers. A list that is shorter than the one in use
+by more than the swap guard lets a table shrink (``serving.MAX_SHRINK``) is kept in Parquet but not used, until a list
+fetched ``CONFIRM_AFTER`` or more later has about the same size; that later list is then used. Until then the list
+before the drop stays in use: the run's note gives its day and age, one ``sec_list_short`` issue its day. A name that
+left for a known reason (a Form 15, a new ticker) waits with the rest.
 
 Staging: ``stg_sec`` (the list in use) and ``stg_sec_all`` (every list that was used; one held back never counts).
 """
@@ -31,6 +31,7 @@ import duckdb
 
 from ....core import calendar
 from ....core.identity.sources import norm_ticker
+from ... import serving
 from .. import base
 from . import DERIVED, KIND, stage
 
@@ -40,10 +41,6 @@ PATH = "/files/company_tickers_exchange.json"
 SCHEMA = [("ticker", "TEXT"), ("cik", "TEXT"), ("name", "TEXT"), ("exchange", "TEXT"), ("source_as_of", "DATE"),
           ("last_modified", "TEXT"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
 
-# A list over this many names shorter than the one in use waits for the next list. The largest drop between two stored
-# lists from 28 Oct to 25 Dec 2026 was 62 of 10,400; the list of 1 Jan 2027 lost 924. Under 1 % of the list, a
-# shorter one of 9,390 included, where the swap guard (``serving.MAX_SHRINK``) would refuse every build instead.
-MAX_DROP = 90
 # How much later the list that confirms a short one is fetched: the next weekly run, never a second look by hand the
 # same week.
 CONFIRM_AFTER = timedelta(days=6)
@@ -89,6 +86,13 @@ def parse(body: dict) -> list[dict]:
     return list(rows.values())
 
 
+def too_short(rows: int, in_use: int) -> bool:
+    """Whether a list of ``rows`` names waits for the next one: where the swap guard would refuse ``security``, which
+    has one row per name, and nowhere else. The largest drop between two stored lists from 28 Oct to 25 Dec 2026 was
+    62 of 10,400 names (0.6 %); the list of 1 Jan 2027 lost 924 (9 %)."""
+    return rows < in_use * (1 - serving.MAX_SHRINK)
+
+
 def lists(con: duckdb.DuckDBPyConnection) -> tuple[list[tuple[date, Path, int]], list[tuple[date, Path, int]]]:
     """``(used, held)``, each ``[(day, file, rows)]`` by day: the stored lists the spine reads (the last one is the list
     in use) and the short ones after it that no later list has confirmed yet."""
@@ -96,8 +100,8 @@ def lists(con: duckdb.DuckDBPyConnection) -> tuple[list[tuple[date, Path, int]],
     held: list[tuple[date, Path, int]] = []
     for value, path in stage.partitions(parquet_dir(), "date"):
         day, rows = date.fromisoformat(value), stage.count(con, f"read_parquet({base.sql_path(path)})")
-        confirmed = any(day - d >= CONFIRM_AFTER and abs(rows - n) <= MAX_DROP for d, _, n in held)
-        if used and rows < used[-1][2] - MAX_DROP and not confirmed:
+        confirmed = any(day - d >= CONFIRM_AFTER and not too_short(min(rows, n), max(rows, n)) for d, _, n in held)
+        if used and too_short(rows, used[-1][2]) and not confirmed:
             held.append((day, path, rows))
         else:
             used.append((day, path, rows))
