@@ -164,7 +164,7 @@ class RotationTest {
     @Test fun roundsAsPythonDoes() {
         assertEquals(listOf("2.2", "2.8", "-0.2", "-0.8", "1.1", "100.2", "0.0", "12.3"), listOf(2.25, 2.75, -0.25, -0.75, 1.15, 100.25, 0.0, 12.34).map { rotFixed(it, 1) })
         assertEquals(listOf("1.12", "1.38", "61.50"), listOf(1.125, 1.375, 61.5).map { rotFixed(it, 2) })
-        assertEquals(listOf("+0.0%", "-1.2%", DASH), listOf(0.0, -1.25, null).map(::rotSigned))
+        assertEquals(listOf("0.0%", "0.0%", "-1.2%", DASH), listOf(0.0, -0.03, -1.25, null).map(::rotSigned))
     }
 
     @Test fun theMapStandsWhereTheWebDrawsIt() {

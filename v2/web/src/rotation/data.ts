@@ -62,7 +62,9 @@ export function fixed(v: number, digits: 1 | 2): string {
   const down = Math.floor(Math.abs(v) * 10 ** digits);
   return ((Math.sign(v) * (down + (down % 2))) / 10 ** digits).toFixed(digits);
 }
-export const signed = (v: number | null | undefined) => (v == null ? '—' : `${v < 0 ? '' : '+'}${fixed(v, 1)}%`);
+/** What a move reads as with one digit: -0.03 is no move, so it takes no sign and no tone. */
+export const read1 = (v: number) => Number(fixed(v, 1)) || 0;
+export const signed = (v: number | null | undefined) => (v == null ? '—' : read1(v) === 0 ? '0.0%' : `${v < 0 ? '' : '+'}${fixed(v, 1)}%`);
 export const title = (word: string) => word.charAt(0) + word.slice(1).toLowerCase();
 /** v1 `_ticker_label`. */
 export const labelOf = (n: Named) => (n.name === '' ? n.ticker : `${n.ticker} — ${n.name}`);
@@ -113,11 +115,11 @@ export function pathsOf(d: Board, p: Place): Path[] {
     .filter((f) => shows(f, d, p) && f.points !== null && f.points[f.points.length - 1] !== null)
     .map((f) => ({ ticker: f.ticker, label: f.ticker, quadrant: f.quadrant, differs: f.differs, points: (f.points ?? []).slice(-p.weeks), note: dotWords(f) }));
 }
-/** What v1's tooltip says of a dot (`rrgTip`). */
+/** What v1's tooltip says of a dot (`rrgTip`), but a move that reads as zero takes no sign, as in the table. */
 export function dotWords(f: Fund): string[] {
   const last = f.points?.[f.points.length - 1];
   // Written by v1's page script, not by its server: an exact half goes up here.
-  const move = (v: number | null) => (v === null ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(1)}%`);
+  const move = (v: number | null) => (v === null ? '—' : `${Number(v.toFixed(1)) > 0 ? '+' : ''}${v.toFixed(1).replace(/^-(?=0\.0$)/, '')}%`);
   return [
     `${f.ticker} ${f.name}`,
     ...(last == null ? [] : [`Ratio ${last[0].toFixed(1)} · Momentum ${last[1].toFixed(1)}`]),
@@ -186,8 +188,8 @@ export function cellOf(f: Fund, key: string): string {
 /** The sign a cell's number is coloured by; the axes turn at 100. */
 export function signOf(f: Fund, key: string): number | null {
   switch (key) {
-    case 'rs_1w': case 'rs_1m': case 'rs_3m': return f[key];
-    case 'ratio': case 'momentum': return f[key] === null ? null : f[key] - 100;
+    case 'rs_1w': case 'rs_1m': case 'rs_3m': return f[key] === null ? null : read1(f[key]);
+    case 'ratio': case 'momentum': return f[key] === null ? null : read1(f[key] - 100);
     case 'flow_1w': case 'flow_4w': return f[key].pct;
     default: return null;
   }

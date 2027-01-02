@@ -5,7 +5,7 @@ import { readLive } from '../board/live';
 import { Notice, Sparkline, SymbolTile } from '../components';
 import { plainDays } from '../format/format';
 import {
-  ABOUT, dotWords, fixed, labelOf, QUADRANTS, signed, title, type Board, type Fund, type Holding, type Holdings, type MacroRow, type Named, type Ranked, type UpVolume,
+  ABOUT, dotWords, fixed, labelOf, QUADRANTS, read1, signed, title, type Board, type Fund, type Holding, type Holdings, type MacroRow, type Named, type Ranked, type UpVolume,
 } from './data';
 
 export type Lists = { lists: (ticker: string) => number; onLists: (ticker: string) => void };
@@ -131,7 +131,7 @@ function HoldingsList({ h, lists, onLists }: { h: Holdings } & Lists) {
         <td className="rc-ro-name" title={r.name}>{r.name}</td>
       ) : (
         <>
-          {[r.rs_1w, r.rs_1m, r.rs_3m].map((v, n) => <td key={n} data-tone={tone(v)}>{signed(v)}</td>)}
+          {[r.rs_1w, r.rs_1m, r.rs_3m].map((v, n) => <td key={n} data-tone={tone(v == null ? v : read1(v))}>{signed(v)}</td>)}
           <td>{r.close == null ? '—' : `$${fixed(r.close, 2)}`}</td>
         </>
       )}

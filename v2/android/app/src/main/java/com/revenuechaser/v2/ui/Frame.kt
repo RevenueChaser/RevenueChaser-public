@@ -80,22 +80,22 @@ fun RcTopBar(
     val c = LocalRc.current
     var menu by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().height(48.dp).background(c.sidebar).padding(horizontal = 12.dp),
+        Modifier.fillMaxWidth().height(48.dp).background(c.shell).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("RevenueChaser", color = c.bright, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+        Text("RevenueChaser", color = c.shellFg, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
         Spacer(Modifier.width(8.dp))
         Box(Modifier.size(8.dp).clip(CircleShape).background(fresh))
         Spacer(Modifier.weight(1f))
         Box(
             Modifier.size(28.dp).clip(RoundedCornerShape(6.dp)).clickable(onClick = onSearch),
             contentAlignment = Alignment.Center,
-        ) { V1Icon(ICON_SEARCH, c.fg, 16.dp) }
+        ) { V1Icon(ICON_SEARCH, c.shellFg, 16.dp) }
         Box(contentAlignment = Alignment.Center) {
             Box(
                 Modifier.size(28.dp).clip(RoundedCornerShape(6.dp)).clickable { menu = true },
                 contentAlignment = Alignment.Center,
-            ) { Text("⋮", color = c.fg, fontSize = 18.sp) }
+            ) { Text("⋮", color = c.shellFg, fontSize = 18.sp) }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = c.card) {
                 DropdownMenuItem(
                     text = { Text("Theme: $themeLabel", color = c.fg, fontSize = 13.sp) },
@@ -359,7 +359,7 @@ fun RcBottomBar(
     // The board can change without the menu, by a notification: no menu stays open over the new one.
     LaunchedEffect(selected) { menu.open = null }
     // Above Android's own gesture strip, where a sideways swipe changes the app.
-    BoxWithConstraints(Modifier.fillMaxWidth().background(c.sidebar).navigationBarsPadding().height(56.dp)) {
+    BoxWithConstraints(Modifier.fillMaxWidth().background(c.shell).navigationBarsPadding().height(56.dp)) {
         // The six fit side by side at 411 dp; on a narrower screen or with a large system font the row scrolls.
         Row(
             Modifier.horizontalScroll(rememberScrollState()).widthIn(min = maxWidth).fillMaxHeight().padding(horizontal = 4.dp).selectableGroup(),
@@ -367,10 +367,10 @@ fun RcBottomBar(
         ) {
             groups.forEach { g ->
                 val on = g.boards.any { it.key == selected }
-                val tint = if (on) c.accent else c.muted
+                val tint = if (on) c.onAccent else c.shellMuted
                 Box {
                     Column(
-                        Modifier.fillMaxHeight().widthIn(min = 48.dp).clip(RoundedCornerShape(6.dp)).background(if (on) c.accentSoft else Color.Transparent)
+                        Modifier.fillMaxHeight().widthIn(min = 48.dp).clip(RoundedCornerShape(6.dp)).background(if (on) c.shellOn else Color.Transparent)
                             .selectable(selected = on, role = Role.DropdownList) { menu.open = g.label.takeIf { it != menu.open } }
                             // TalkBack says expanded or collapsed by which of the two there is.
                             .semantics { if (menu.open == g.label) collapse { menu.open = null; true } else expand { menu.open = g.label; true } }.padding(horizontal = 4.dp),
@@ -381,7 +381,7 @@ fun RcBottomBar(
                             V1Icon(g.icon, tint, 16.dp)
                             // A job writes one of the menu's boards; the menu says which.
                             jobs.firstOrNull { job -> g.boards.any { it.key in job.produces } }?.let { job ->
-                                Box(Modifier.align(Alignment.TopEnd).size(6.dp).clip(CircleShape).background(c.amber).semantics { contentDescription = jobWord(job) })
+                                Box(Modifier.align(Alignment.TopEnd).size(8.dp).clip(CircleShape).background(c.shellAmber).border(1.dp, c.shell, CircleShape).semantics { contentDescription = jobWord(job) })
                             }
                         }
                         Text(g.label, color = tint, fontSize = 11.sp, maxLines = 1)
@@ -420,7 +420,7 @@ fun RcBottomBar(
 fun PreviewFrame() {
     val c = LocalRc.current
     Column(Modifier.fillMaxSize().background(c.bg)) {
-        RcTopBar(c.pos, "Light", onSearch = {}, onTheme = {}, onAbout = {})
+        RcTopBar(c.shellPos, "Light", onSearch = {}, onTheme = {}, onAbout = {})
         RcScreenToolbar("Watch lists", state = null, count = null, refreshLabel = null, onRefresh = null)
         Box(Modifier.weight(1f))
         RcStatusLine("Door · checked just now")

@@ -58,109 +58,139 @@ data class RcColors(
     val c5: Color,
     val c6: Color,
     val grid: Color,
+    val onAccent: Color,
+    val shell: Color,
+    val shell2: Color,
+    val shellFg: Color,
+    val shellMuted: Color,
+    val shellLine: Color,
+    val shellPos: Color,
+    val shellNeg: Color,
+    val shellAmber: Color,
+    val shellOn: Color,
+    val heatPos: Color,
+    val heatNeg: Color,
+    val tint1: Color,
+    val tint2: Color,
+    val tint3: Color,
 )
 
 val RcDarkColors = RcColors(
-    bg = Color(0xFF11161D),  // #11161D
-    fg = Color(0xFFD5DBE3),  // #D5DBE3
-    bright = Color(0xFFF1F4F8),  // #F1F4F8
-    card = Color(0xFF192029),  // #192029
-    card2 = Color(0xFF1F2731),  // #1F2731
-    border = Color(0x1AD5DBE3),  // rgba(213,219,227,.10)
-    sidebar = Color(0xFF141A22),  // #141A22
-    pos = Color(0xFF6CC497),  // #6CC497
-    neg = Color(0xFFE98A7F),  // #E98A7F
-    amber = Color(0xFFE0B060),  // #E0B060
-    sky = Color(0xFF8DB8DA),  // #8DB8DA
-    muted = Color(0xFF98A2AF),  // #98A2AF
-    accent = Color(0xFF8DB8DA),  // #8DB8DA
-    accentSoft = Color(0x248DB8DA),  // rgba(141,184,218,.14)
-    posSoft = Color(0x1F6CC497),  // rgba(108,196,151,.12)
-    negSoft = Color(0x1FE98A7F),  // rgba(233,138,127,.12)
-    amberSoft = Color(0x1FE0B060),  // rgba(224,176,96,.12)
-    focus = Color(0xFF8DB8DA),  // #8DB8DA
-    inputBg = Color(0xFF1E2631),  // #1E2631
-    inputBorder = Color(0xFF323C49),  // #323C49
-    hover = Color(0xFF212A35),  // #212A35
-    topbar = Color(0xD911161D),  // rgba(17,22,29,.85)
-    navFg = Color(0xB8F1F4F8),  // rgba(241,244,248,.72)
-    navOn = Color(0xFF26303C),  // #26303C
-    hoverFaint = Color(0x08FFFFFF),  // rgba(255,255,255,.03)
-    frameBg = Color(0xFF11161D),  // #11161D
-    overlay = Color(0xB811161D),  // rgba(17,22,29,.72)
-    scrollThumb = Color(0xFF3C4655),  // #3C4655
-    scrollThumbHover = Color(0xFF4C5767),  // #4C5767
-    scrollTrack = Color(0xFF141A22),  // #141A22
+    bg = Color(0xFF0A0F16),  // #0A0F16
+    fg = Color(0xFFDCE3EC),  // #DCE3EC
+    bright = Color(0xFFFFFFFF),  // #FFFFFF
+    card = Color(0xFF1A2533),  // #1A2533
+    card2 = Color(0xFF233145),  // #233145
+    border = Color(0x2BC8D7EB),  // rgba(200,215,235,.17)
+    sidebar = Color(0xFF111A26),  // #111A26
+    pos = Color(0xFF45D795),  // #45D795
+    neg = Color(0xFFFF8F84),  // #FF8F84
+    amber = Color(0xFFFFBE4D),  // #FFBE4D
+    sky = Color(0xFF74B7FF),  // #74B7FF
+    muted = Color(0xFFA9B6C7),  // #A9B6C7
+    accent = Color(0xFF74B7FF),  // #74B7FF
+    accentSoft = Color(0x2B62AEFF),  // rgba(98,174,255,.17)
+    posSoft = Color(0x2645D795),  // rgba(69,215,149,.15)
+    negSoft = Color(0x24FF8377),  // rgba(255,131,119,.14)
+    amberSoft = Color(0x26FFBE4D),  // rgba(255,190,77,.15)
+    focus = Color(0xFF74B7FF),  // #74B7FF
+    inputBg = Color(0xFF1A2533),  // #1A2533
+    inputBorder = Color(0xFF657A96),  // #657A96
+    hover = Color(0xFF2B3C53),  // #2B3C53
+    topbar = Color(0xD90A0F16),  // rgba(10,15,22,.85)
+    navFg = Color(0xFFC6D0DC),  // #C6D0DC
+    navOn = Color(0xFF30425A),  // #30425A
+    hoverFaint = Color(0x0AFFFFFF),  // rgba(255,255,255,.04)
+    frameBg = Color(0xFF0A0F16),  // #0A0F16
+    overlay = Color(0xB80A0F16),  // rgba(10,15,22,.72)
+    scrollThumb = Color(0xFF46566C),  // #46566C
+    scrollThumbHover = Color(0xFF5A6C85),  // #5A6C85
+    scrollTrack = Color(0xFF111A26),  // #111A26
     primaryBg = Color(0xFFE6EBF1),  // #E6EBF1
-    primaryFg = Color(0xFF11161D),  // #11161D
-    oiBg = Color(0x99192029),  // rgba(25,32,41,.6)
+    primaryFg = Color(0xFF0A0F16),  // #0A0F16
+    oiBg = Color(0x991A2533),  // rgba(26,37,51,.6)
     scrim = Color(0x80000000),  // rgba(0,0,0,.5)
     shadow = Color(0x59000000),  // rgba(0,0,0,.35)
-    badgeBlue = Color(0xFF8DB8DA),  // #8DB8DA
-    badgeGray = Color(0xFFA3ACB8),  // #A3ACB8
+    badgeBlue = Color(0xFF74B7FF),  // #74B7FF
+    badgeGray = Color(0xFFAEBACA),  // #AEBACA
     hoverSoft = Color(0x0DFFFFFF),  // rgba(255,255,255,.05)
     hoverDay = Color(0x14FFFFFF),  // rgba(255,255,255,.08)
-    gexPosBg = Color(0x336CC497),  // rgba(108,196,151,.20)
-    gexPosFg = Color(0xFFCDEEDC),  // #CDEEDC
-    gexNegBg = Color(0x33E98A7F),  // rgba(233,138,127,.20)
-    gexNegFg = Color(0xFFF6D3CE),  // #F6D3CE
-    data1 = Color(0xFF4F93D2),  // #4F93D2
-    data2 = Color(0xFFD9773F),  // #D9773F
+    gexPosBg = Color(0x3345D795),  // rgba(69,215,149,.20)
+    gexPosFg = Color(0xFFD0F7E3),  // #D0F7E3
+    gexNegBg = Color(0x33FF8377),  // rgba(255,131,119,.20)
+    gexNegFg = Color(0xFFFFDAD5),  // #FFDAD5
+    data1 = Color(0xFF62A9F4),  // #62A9F4
+    data2 = Color(0xFFF08A4B),  // #F08A4B
     c1 = Color(0xFF0C87CC),  // #0C87CC
     c2 = Color(0xFFC77C09),  // #C77C09
     c3 = Color(0xFF0A9E6E),  // #0A9E6E
     c4 = Color(0xFF8B5CF6),  // #8B5CF6
     c5 = Color(0xFFE8445F),  // #E8445F
     c6 = Color(0xFF2F9E8F),  // #2F9E8F
-    grid = Color(0x12D5DBE3),  // rgba(213,219,227,.07)
+    grid = Color(0x1AC8D7EB),  // rgba(200,215,235,.10)
+    onAccent = Color(0xFF06182C),  // #06182C
+    shell = Color(0xFF0F1D30),  // #0F1D30
+    shell2 = Color(0xFF182A42),  // #182A42
+    shellFg = Color(0xFFE6EDF6),  // #E6EDF6
+    shellMuted = Color(0xFFA9B8CB),  // #A9B8CB
+    shellLine = Color(0x26C8D7EB),  // rgba(200,215,235,.15)
+    shellPos = Color(0xFF45D795),  // #45D795
+    shellNeg = Color(0xFFFF8F84),  // #FF8F84
+    shellAmber = Color(0xFFFFBE4D),  // #FFBE4D
+    shellOn = Color(0xFF74B7FF),  // #74B7FF
+    heatPos = Color(0xFF1E8A5B),  // #1E8A5B
+    heatNeg = Color(0xFFC04A42),  // #C04A42
+    tint1 = Color(0xFFB9A0FF),  // #B9A0FF
+    tint2 = Color(0xFF45CFE0),  // #45CFE0
+    tint3 = Color(0xFFF290D0),  // #F290D0
 )
 
 val RcLightColors = RcColors(
-    bg = Color(0xFFF6F5F1),  // #F6F5F1
-    fg = Color(0xFF2E2C28),  // #2E2C28
-    bright = Color(0xFF1A1916),  // #1A1916
+    bg = Color(0xFFEAE8E2),  // #EAE8E2
+    fg = Color(0xFF24221E),  // #24221E
+    bright = Color(0xFF100F0D),  // #100F0D
     card = Color(0xFFFFFFFF),  // #FFFFFF
-    card2 = Color(0xFFF3F1EC),  // #F3F1EC
-    border = Color(0x1F28241E),  // rgba(40,36,30,.12)
-    sidebar = Color(0xFFEFEDE7),  // #EFEDE7
-    pos = Color(0xFF2E7652),  // #2E7652
-    neg = Color(0xFFB0443A),  // #B0443A
-    amber = Color(0xFF9A6212),  // #9A6212
-    sky = Color(0xFF2F6690),  // #2F6690
-    muted = Color(0xFF67635B),  // #67635B
-    accent = Color(0xFF2F6690),  // #2F6690
-    accentSoft = Color(0x1A2F6690),  // rgba(47,102,144,.10)
-    posSoft = Color(0x1A2F7A55),  // rgba(47,122,85,.10)
-    negSoft = Color(0x17B0443A),  // rgba(176,68,58,.09)
-    amberSoft = Color(0x1A9A6212),  // rgba(154,98,18,.10)
-    focus = Color(0xFF2F6690),  // #2F6690
+    card2 = Color(0xFFDBE3EE),  // #DBE3EE
+    border = Color(0x2B28241E),  // rgba(40,36,30,.17)
+    sidebar = Color(0xFFE0DDD5),  // #E0DDD5
+    pos = Color(0xFF04623A),  // #04623A
+    neg = Color(0xFFAD1B11),  // #AD1B11
+    amber = Color(0xFF7F4600),  // #7F4600
+    sky = Color(0xFF0F55B5),  // #0F55B5
+    muted = Color(0xFF55514A),  // #55514A
+    accent = Color(0xFF0F55B5),  // #0F55B5
+    accentSoft = Color(0x1F0F55B5),  // rgba(15,85,181,.12)
+    posSoft = Color(0x21047A44),  // rgba(4,122,68,.13)
+    negSoft = Color(0x1AC82316),  // rgba(200,35,22,.10)
+    amberSoft = Color(0x29BE6E00),  // rgba(190,110,0,.16)
+    focus = Color(0xFF0F55B5),  // #0F55B5
     inputBg = Color(0xFFFFFFFF),  // #FFFFFF
-    inputBorder = Color(0xFFD6D2C8),  // #D6D2C8
-    hover = Color(0xFFEFECE5),  // #EFECE5
-    topbar = Color(0xD9F6F5F1),  // rgba(246,245,241,.85)
-    navFg = Color(0xFF4A4741),  // #4A4741
-    navOn = Color(0xFFE9E5DC),  // #E9E5DC
+    inputBorder = Color(0xFF918B7D),  // #918B7D
+    hover = Color(0xFFE2DED4),  // #E2DED4
+    topbar = Color(0xD9EAE8E2),  // rgba(234,232,226,.85)
+    navFg = Color(0xFF3F3C36),  // #3F3C36
+    navOn = Color(0xFFD3CEC2),  // #D3CEC2
     hoverFaint = Color(0x0A28241E),  // rgba(40,36,30,.04)
-    frameBg = Color(0xFFF6F5F1),  // #F6F5F1
-    overlay = Color(0xBFF6F5F1),  // rgba(246,245,241,.75)
-    scrollThumb = Color(0xFFC4BFB3),  // #C4BFB3
-    scrollThumbHover = Color(0xFFA9A396),  // #A9A396
-    scrollTrack = Color(0xFFEEEBE4),  // #EEEBE4
+    frameBg = Color(0xFFEAE8E2),  // #EAE8E2
+    overlay = Color(0xBFEAE8E2),  // rgba(234,232,226,.75)
+    scrollThumb = Color(0xFFB5AF9F),  // #B5AF9F
+    scrollThumbHover = Color(0xFF9A9384),  // #9A9384
+    scrollTrack = Color(0xFFE0DDD5),  // #E0DDD5
     primaryBg = Color(0xFF2E2C28),  // #2E2C28
     primaryFg = Color(0xFFFAF9F6),  // #FAF9F6
     oiBg = Color(0xB2FFFFFF),  // rgba(255,255,255,.7)
     scrim = Color(0x521E1C18),  // rgba(30,28,24,.32)
-    shadow = Color(0x1A1E1C18),  // rgba(30,28,24,.10)
-    badgeBlue = Color(0xFF2F6690),  // #2F6690
-    badgeGray = Color(0xFF67635B),  // #67635B
+    shadow = Color(0x291E1C18),  // rgba(30,28,24,.16)
+    badgeBlue = Color(0xFF0F55B5),  // #0F55B5
+    badgeGray = Color(0xFF55514A),  // #55514A
     hoverSoft = Color(0x0F28241E),  // rgba(40,36,30,.06)
     hoverDay = Color(0x1728241E),  // rgba(40,36,30,.09)
-    gexPosBg = Color(0x242F7A55),  // rgba(47,122,85,.14)
-    gexPosFg = Color(0xFF1F5A3D),  // #1F5A3D
-    gexNegBg = Color(0x1FB0443A),  // rgba(176,68,58,.12)
-    gexNegFg = Color(0xFF8A3128),  // #8A3128
-    data1 = Color(0xFF2A6FB0),  // #2A6FB0
-    data2 = Color(0xFFC0602E),  // #C0602E
+    gexPosBg = Color(0x29047A44),  // rgba(4,122,68,.16)
+    gexPosFg = Color(0xFF04492B),  // #04492B
+    gexNegBg = Color(0x21C82316),  // rgba(200,35,22,.13)
+    gexNegFg = Color(0xFF7E140C),  // #7E140C
+    data1 = Color(0xFF1A5BB6),  // #1A5BB6
+    data2 = Color(0xFFA84815),  // #A84815
     c1 = Color(0xFF0C87CC),  // #0C87CC
     c2 = Color(0xFFC77C09),  // #C77C09
     c3 = Color(0xFF0A9E6E),  // #0A9E6E
@@ -168,4 +198,19 @@ val RcLightColors = RcColors(
     c5 = Color(0xFFE8445F),  // #E8445F
     c6 = Color(0xFF2F9E8F),  // #2F9E8F
     grid = Color(0x1428241E),  // rgba(40,36,30,.08)
+    onAccent = Color(0xFFFFFFFF),  // #FFFFFF
+    shell = Color(0xFF14273F),  // #14273F
+    shell2 = Color(0xFF1F3858),  // #1F3858
+    shellFg = Color(0xFFE6EDF6),  // #E6EDF6
+    shellMuted = Color(0xFFA9B8CB),  // #A9B8CB
+    shellLine = Color(0x24FFFFFF),  // rgba(255,255,255,.14)
+    shellPos = Color(0xFF45D795),  // #45D795
+    shellNeg = Color(0xFFFF8F84),  // #FF8F84
+    shellAmber = Color(0xFFFFBE4D),  // #FFBE4D
+    shellOn = Color(0xFF1F6FD6),  // #1F6FD6
+    heatPos = Color(0xFF2F8A60),  // #2F8A60
+    heatNeg = Color(0xFFCF5A4F),  // #CF5A4F
+    tint1 = Color(0xFF6437BE),  // #6437BE
+    tint2 = Color(0xFF0A6675),  // #0A6675
+    tint3 = Color(0xFF96296F),  // #96296F
 )

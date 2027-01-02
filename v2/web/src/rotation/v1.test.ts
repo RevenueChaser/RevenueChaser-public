@@ -90,9 +90,10 @@ describe("v1's map (SR4)", () => {
     const funds = board.rows.filter((f) => f.points !== null && f.points.at(-1) !== null);
     for (const f of [...funds, { ...funds[0], weeks_at_least: true }]) {
       map.rrgTip({ clientX: 0, clientY: 0 }, f);
-      const tip = document.querySelector('#rrg-tip')!.innerHTML.split('<br>').map((part) => Object.assign(document.createElement('i'), { innerHTML: part }).textContent);
+      const tip = document.querySelector('#rrg-tip')!.innerHTML.split('<br>').map((part) => Object.assign(document.createElement('i'), { innerHTML: part }).textContent!.replace(/[+-]0\.0%/g, '0.0%'));
       expect(dotWords(f)).toEqual(tip);
     }
+    expect(dotWords({ ...funds[0], rs_1m: -0.03, rs_3m: 0.03 }).join()).toContain('4w 0.0% · 12w 0.0%');
     expect(funds.some((f) => f.differs !== '')).toBe(true);
     expect(dotWords({ ...funds[0], weeks_at_least: true }).join()).toContain(`for at least ${funds[0].weeks_in_quadrant} wk`);
   });
@@ -111,8 +112,8 @@ describe("v1's table heads and numbers (SR5)", () => {
   it.each([[2.25, '2.2'], [2.75, '2.8'], [-0.25, '-0.2'], [-0.75, '-0.8'], [1.15, '1.1'], [100.25, '100.2'], [0, '0.0'], [12.34, '12.3']])('rounds %f as Python does', (v, text) => {
     expect(fixed(v, 1)).toBe(text);
   });
-  it('rounds two digits too, and signs a zero as v1 does', () => {
-    expect([fixed(1.125, 2), fixed(1.375, 2), fixed(61.5, 2), signed(0), signed(-1.25), signed(null)]).toEqual(['1.12', '1.38', '61.50', '+0.0%', '-1.2%', '—']);
+  it('rounds two digits too, and gives a move that reads as zero no sign', () => {
+    expect([fixed(1.125, 2), fixed(1.375, 2), fixed(61.5, 2), signed(0), signed(-0.03), signed(-1.25), signed(null)]).toEqual(['1.12', '1.38', '61.50', '0.0%', '0.0%', '-1.2%', '—']);
   });
 });
 

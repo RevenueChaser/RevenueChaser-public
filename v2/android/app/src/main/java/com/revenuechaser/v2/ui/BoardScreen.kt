@@ -570,12 +570,12 @@ fun RcSegmented(
             val on = key == selected
             Box(
                 Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp))
-                    .background(if (on) c.accentSoft else c.card2).clickable(enabled = key !in off, role = Role.RadioButton) { onSelect(key) }.semantics { this.selected = on }
+                    .background(if (on) c.accent else c.card2).clickable(enabled = key !in off, role = Role.RadioButton) { onSelect(key) }.semantics { this.selected = on }
                     .alpha(if (key in off) 0.45f else 1f).padding(horizontal = 4.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 // Five labels share 411 dp: the type steps down a size rather than cutting a word.
-                Text(label, color = if (on) c.accent else c.fg, fontSize = if (options.size > 4) 11.sp else 12.5.sp, maxLines = 1,
+                Text(label, color = if (on) c.onAccent else c.fg, fontSize = if (options.size > 4) 11.sp else 12.5.sp, maxLines = 1,
                     softWrap = false)
             }
         }

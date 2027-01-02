@@ -14,7 +14,7 @@ const FIRST = 6;
 const tone = (v: number | null) => (v === null || v === 0 ? undefined : v > 0 ? 'pos' : 'neg');
 function shade(v: number | null, stop: number): string {
   const s = strength(v, stop);
-  return s === null ? 'var(--card-2)' : `color-mix(in oklab, var(--${s.tone}) ${s.share}%, var(--card-2))`;
+  return s === null ? 'var(--card-2)' : `color-mix(in oklab, var(--heat-${s.tone}) ${s.share}%, var(--card-2))`;
 }
 const boxed = ({ x, y, w, h }: Box) => ({ left: x, top: y, width: w, height: h });
 

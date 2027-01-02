@@ -2,6 +2,7 @@ package com.revenuechaser.v2.ui
 
 import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -238,7 +239,7 @@ private fun RelHeadCard(head: RelHead) = CoPanel {
 @Composable
 internal fun RelTileCard(tile: RelTile, modifier: Modifier, tone: Color = LocalRc.current.bright) {
     val c = LocalRc.current
-    Column(modifier.clip(RoundedCornerShape(10.dp)).background(c.card2).padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(modifier.clip(RoundedCornerShape(10.dp)).background(c.card).border(1.dp, c.border, RoundedCornerShape(10.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(tile.label, color = c.muted, fontSize = 11.sp)
         Text(tile.value, color = tone, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, style = Tabular)
         tile.lines.forEach { CoQuiet(it) }

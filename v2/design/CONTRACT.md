@@ -1,6 +1,6 @@
 # RevenueChaser v2 — design contract (web and the Android app)
 
-    contract_version: 21
+    contract_version: 22
 
 **What this is.** One versioned description of the v2 design, written **once for both surfaces**: the web app in
 `v2/web/` and the Android app of run plan step 18. It is a file, not a picture. A token, a scale, a state or a
@@ -88,6 +88,12 @@ opening its boards; §6 and §9 say the same. No token, state or component row c
 web's rail (§5.1) and the phone's bar (§5.2; without Chart Setups, on purpose), in the place of v1's; §5.2 also says how a menu closes. No token, state or
 component row changed.
 `contract_version 21` (28 Dec 2026, #1684): §9's `candle-chart` takes 60 minutes a candle too. No token or state changed.
+`contract_version 22` (2 Jan 2027, avo: "renkler birbiriyle çok aynı", "Renkleri de değiştir"): §2.2 takes stronger values for
+most colours and gains fifteen tokens: `--on-accent`, the nine `--shell` ones of the navy frame, `--heat-pos`, `--heat-neg`
+and `--tint-1 … --tint-3` of the monograms.
+A chosen segment, the chosen board of the web's rail and the chosen menu of the phone's bar are the accent's solid ground
+with `--on-accent` on it; a chosen row of a list keeps the quiet `--nav-on` or `--accent-soft`; card heads and table heads stand on
+`--card-2`, a table on `--card`. No component row changed.
 
 ## 1. Where every value in this file comes from
 
@@ -141,74 +147,90 @@ stored (`v2/web/src/theme/theme.ts`). Android follows the same three values and 
 
 ### 2.2 Colour tokens — "Gece" dark, "Mürekkep" light
 
-52 tokens, both schemes. CI compares this table against `v2/web/src/theme/tokens.css`
+67 tokens, both schemes. CI compares this table against `v2/web/src/theme/tokens.css`
 (`v2/tests/test_design_contract.py`), so the file and the contract cannot drift apart.
 
 | Token | Dark | Light |
 |---|---|---|
-| `--bg` | `#11161D` | `#F6F5F1` |
-| `--fg` | `#D5DBE3` | `#2E2C28` |
-| `--bright` | `#F1F4F8` | `#1A1916` |
-| `--card` | `#192029` | `#FFFFFF` |
-| `--card-2` | `#1F2731` | `#F3F1EC` |
-| `--border` | `rgba(213,219,227,.10)` | `rgba(40,36,30,.12)` |
-| `--sidebar` | `#141A22` | `#EFEDE7` |
-| `--pos` | `#6CC497` | `#2E7652` |
-| `--neg` | `#E98A7F` | `#B0443A` |
-| `--amber` | `#E0B060` | `#9A6212` |
-| `--sky` | `#8DB8DA` | `#2F6690` |
-| `--muted` | `#98A2AF` | `#67635B` |
-| `--accent` | `#8DB8DA` | `#2F6690` |
-| `--accent-soft` | `rgba(141,184,218,.14)` | `rgba(47,102,144,.10)` |
-| `--pos-soft` | `rgba(108,196,151,.12)` | `rgba(47,122,85,.10)` |
-| `--neg-soft` | `rgba(233,138,127,.12)` | `rgba(176,68,58,.09)` |
-| `--amber-soft` | `rgba(224,176,96,.12)` | `rgba(154,98,18,.10)` |
-| `--focus` | `#8DB8DA` | `#2F6690` |
-| `--input-bg` | `#1E2631` | `#FFFFFF` |
-| `--input-border` | `#323C49` | `#D6D2C8` |
-| `--hover` | `#212A35` | `#EFECE5` |
-| `--topbar` | `rgba(17,22,29,.85)` | `rgba(246,245,241,.85)` |
-| `--nav-fg` | `rgba(241,244,248,.72)` | `#4A4741` |
-| `--nav-on` | `#26303C` | `#E9E5DC` |
-| `--hover-faint` | `rgba(255,255,255,.03)` | `rgba(40,36,30,.04)` |
-| `--frame-bg` | `#11161D` | `#F6F5F1` |
-| `--overlay` | `rgba(17,22,29,.72)` | `rgba(246,245,241,.75)` |
-| `--scroll-thumb` | `#3C4655` | `#C4BFB3` |
-| `--scroll-thumb-hover` | `#4C5767` | `#A9A396` |
-| `--scroll-track` | `#141A22` | `#EEEBE4` |
+| `--bg` | `#0A0F16` | `#EAE8E2` |
+| `--fg` | `#DCE3EC` | `#24221E` |
+| `--bright` | `#FFFFFF` | `#100F0D` |
+| `--card` | `#1A2533` | `#FFFFFF` |
+| `--card-2` | `#233145` | `#DBE3EE` |
+| `--border` | `rgba(200,215,235,.17)` | `rgba(40,36,30,.17)` |
+| `--sidebar` | `#111A26` | `#E0DDD5` |
+| `--pos` | `#45D795` | `#04623A` |
+| `--neg` | `#FF8F84` | `#AD1B11` |
+| `--amber` | `#FFBE4D` | `#7F4600` |
+| `--sky` | `#74B7FF` | `#0F55B5` |
+| `--muted` | `#A9B6C7` | `#55514A` |
+| `--accent` | `#74B7FF` | `#0F55B5` |
+| `--accent-soft` | `rgba(98,174,255,.17)` | `rgba(15,85,181,.12)` |
+| `--pos-soft` | `rgba(69,215,149,.15)` | `rgba(4,122,68,.13)` |
+| `--neg-soft` | `rgba(255,131,119,.14)` | `rgba(200,35,22,.10)` |
+| `--amber-soft` | `rgba(255,190,77,.15)` | `rgba(190,110,0,.16)` |
+| `--focus` | `#74B7FF` | `#0F55B5` |
+| `--input-bg` | `#1A2533` | `#FFFFFF` |
+| `--input-border` | `#657A96` | `#918B7D` |
+| `--hover` | `#2B3C53` | `#E2DED4` |
+| `--topbar` | `rgba(10,15,22,.85)` | `rgba(234,232,226,.85)` |
+| `--nav-fg` | `#C6D0DC` | `#3F3C36` |
+| `--nav-on` | `#30425A` | `#D3CEC2` |
+| `--hover-faint` | `rgba(255,255,255,.04)` | `rgba(40,36,30,.04)` |
+| `--frame-bg` | `#0A0F16` | `#EAE8E2` |
+| `--overlay` | `rgba(10,15,22,.72)` | `rgba(234,232,226,.75)` |
+| `--scroll-thumb` | `#46566C` | `#B5AF9F` |
+| `--scroll-thumb-hover` | `#5A6C85` | `#9A9384` |
+| `--scroll-track` | `#111A26` | `#E0DDD5` |
 | `--primary-bg` | `#E6EBF1` | `#2E2C28` |
-| `--primary-fg` | `#11161D` | `#FAF9F6` |
-| `--oi-bg` | `rgba(25,32,41,.6)` | `rgba(255,255,255,.7)` |
+| `--primary-fg` | `#0A0F16` | `#FAF9F6` |
+| `--oi-bg` | `rgba(26,37,51,.6)` | `rgba(255,255,255,.7)` |
 | `--scrim` | `rgba(0,0,0,.5)` | `rgba(30,28,24,.32)` |
-| `--shadow` | `rgba(0,0,0,.35)` | `rgba(30,28,24,.10)` |
-| `--badge-blue` | `#8DB8DA` | `#2F6690` |
-| `--badge-gray` | `#A3ACB8` | `#67635B` |
+| `--shadow` | `rgba(0,0,0,.35)` | `rgba(30,28,24,.16)` |
+| `--badge-blue` | `#74B7FF` | `#0F55B5` |
+| `--badge-gray` | `#AEBACA` | `#55514A` |
 | `--hover-soft` | `rgba(255,255,255,.05)` | `rgba(40,36,30,.06)` |
 | `--hover-day` | `rgba(255,255,255,.08)` | `rgba(40,36,30,.09)` |
-| `--gex-pos-bg` | `rgba(108,196,151,.20)` | `rgba(47,122,85,.14)` |
-| `--gex-pos-fg` | `#CDEEDC` | `#1F5A3D` |
-| `--gex-neg-bg` | `rgba(233,138,127,.20)` | `rgba(176,68,58,.12)` |
-| `--gex-neg-fg` | `#F6D3CE` | `#8A3128` |
-| `--data-1` | `#4F93D2` | `#2A6FB0` |
-| `--data-2` | `#D9773F` | `#C0602E` |
+| `--gex-pos-bg` | `rgba(69,215,149,.20)` | `rgba(4,122,68,.16)` |
+| `--gex-pos-fg` | `#D0F7E3` | `#04492B` |
+| `--gex-neg-bg` | `rgba(255,131,119,.20)` | `rgba(200,35,22,.13)` |
+| `--gex-neg-fg` | `#FFDAD5` | `#7E140C` |
+| `--data-1` | `#62A9F4` | `#1A5BB6` |
+| `--data-2` | `#F08A4B` | `#A84815` |
 | `--c1` | `#0C87CC` | `#0C87CC` |
 | `--c2` | `#C77C09` | `#C77C09` |
 | `--c3` | `#0A9E6E` | `#0A9E6E` |
 | `--c4` | `#8B5CF6` | `#8B5CF6` |
 | `--c5` | `#E8445F` | `#E8445F` |
 | `--c6` | `#2F9E8F` | `#2F9E8F` |
-| `--grid` | `rgba(213,219,227,.07)` | `rgba(40,36,30,.08)` |
+| `--grid` | `rgba(200,215,235,.10)` | `rgba(40,36,30,.08)` |
+| `--on-accent` | `#06182C` | `#FFFFFF` |
+| `--shell` | `#0F1D30` | `#14273F` |
+| `--shell-2` | `#182A42` | `#1F3858` |
+| `--shell-fg` | `#E6EDF6` | `#E6EDF6` |
+| `--shell-muted` | `#A9B8CB` | `#A9B8CB` |
+| `--shell-line` | `rgba(200,215,235,.15)` | `rgba(255,255,255,.14)` |
+| `--shell-pos` | `#45D795` | `#45D795` |
+| `--shell-neg` | `#FF8F84` | `#FF8F84` |
+| `--shell-amber` | `#FFBE4D` | `#FFBE4D` |
+| `--shell-on` | `#74B7FF` | `#1F6FD6` |
+| `--heat-pos` | `#1E8A5B` | `#2F8A60` |
+| `--heat-neg` | `#C04A42` | `#CF5A4F` |
+| `--tint-1` | `#B9A0FF` | `#6437BE` |
+| `--tint-2` | `#45CFE0` | `#0A6675` |
+| `--tint-3` | `#F290D0` | `#96296F` |
 
 ### 2.3 Two notes on colour that a reader will otherwise trip over
 
-- **Light `--pos` is `#2E7652`.** `#2F7A55` measured 4.44:1 on `--sidebar`, under AA, and was moved on
-  12 Nov 2026. v2 is already correct — both the design system's file and `v2/web/src/theme/tokens.css` carry
-  `#2E7652`. The drift that issue **#1247** reported was the **old dashboard's**: `core/reporting_common.py`
-  `THEME_TOKENS` light `pos` was `#2F7A55` until PR #1696 (4 Dec 2026, avo's decision) moved it to `#2E7652`.
-  Nothing in v2 changed for it. It is recorded here so that nobody "fixes" v2 toward the old value.
+- **The surfaces stand apart on purpose (`contract_version 22`).** Page against card is 1.2:1 or more in both schemes and
+  card against `--card-2` 1.15:1 or more; at 1.1:1, the values before, every layer read as one. The frame (`--shell*`) is
+  navy in both schemes. `--heat-pos` and `--heat-neg` are the full colour of a heatmap tile, which carries text on it;
+  `--pos` and `--neg` are text colours. Every pair is measured by `v2/tests/test_design_contract.py`.
+  The old dashboard (`core/reporting_common.py` `THEME_TOKENS`) keeps its own values of 12 Nov 2026.
 - **The categorical series ramp `--c1 … --c6` is in `tokens.css` (19 Dec 2026).** `DESIGN.md` §4 decides it —
   `#0C87CC #C77C09 #0A9E6E #8B5CF6 #E8445F #2F9E8F`, in that order, validated for lightness band, chroma floor,
-  colour-blind separation of adjacent pairs and 3:1 against both surfaces — and both
+  colour-blind separation of adjacent pairs and 3:1 against both surfaces (since version 22: against `--card`; the
+  light page is darker, and a chart stands on a card) — and both
   `ref/design-system/tokens.css` and `v2/web/src/theme/tokens.css` now define it after `--data-2`, identically
   in dark and light. A one- or two-series chart uses `--data-1` / `--data-2`; a categorical chart of three to
   six series uses `--c1 … --c6` in order (§10). The order is part of the decision — a reorder needs
@@ -428,7 +450,8 @@ one component with one fallback, never two layouts.
   none** (avo, 23 Dec 2026), whatever is drawn on it. A long word of `nvstly/icons` is the mark until Logo.dev has a
   square one (avo, 23 Dec 2026, *"Hepsini ayarla"*); a row with none of these falls back to its monogram.
 - **The monogram is the fallback and it must look finished.** The letters come from the ticker and the tint is a
-  deterministic hash over the palette's data colours, so every instrument — an ETF, an index, a name no logo set
+  deterministic hash over `--data-1`, `--tint-1 … --tint-3` and `--badge-gray`, never the colour of a gain, a loss or a
+  warning, so every instrument — an ETF, an index, a name no logo set
   covers — gets one, offline, with no request.
 - **Square for a share, a pill for an ETF**, in both cases.
 - **The tile is also the watch-list control** (avo, 21 Nov 2026 16:38: *"ticker simgesine basinca watchlist e

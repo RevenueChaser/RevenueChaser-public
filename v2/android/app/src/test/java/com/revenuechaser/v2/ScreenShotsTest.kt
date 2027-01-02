@@ -2328,7 +2328,7 @@ class ScreenShotsTest {
         val kept = ALERTS_KEPT.copy(alerts = armed)
         shot {
             Column {
-                RcTopBar(LocalRc.current.pos, "Dark", {}, {}, {})
+                RcTopBar(LocalRc.current.shellPos, "Dark", {}, {}, {})
                 RcScreenToolbar("Alerts", "armed", 3, "Refresh", {})
                 Box(Modifier.weight(1f)) { AlertsScreen(AlertsView(kept, watch = ALERTS_WATCH.copy(tickers = armed.map { it.ticker }, quotes = quotes, notLive = emptyMap()), readAtMs = ALERTS_NOW), emptyList(), true, false, ALERTS_NOW) }
                 RcStatusLine("Door · checked just now")

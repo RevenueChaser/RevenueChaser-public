@@ -288,6 +288,7 @@ export default function Sec13fScreen() {
           rows={rows}
           sort={sort}
           onSortChange={setAsked}
+          fill
           listCount={watch.count}
           onOpenWatchLists={tiles.onOpen}
           onRowClick={toggle}

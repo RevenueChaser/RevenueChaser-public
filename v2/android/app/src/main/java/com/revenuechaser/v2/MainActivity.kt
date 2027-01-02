@@ -3,6 +3,7 @@ package com.revenuechaser.v2
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color as AndroidColor
 import android.Manifest
 import android.net.ConnectivityManager
 import android.os.Build
@@ -10,6 +11,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -904,7 +906,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // `adb shell am start -e theme light` sets the stored theme (the screenshot runs use it).
         intent.getStringExtra("theme")?.let { ThemePref.set(this, it) }
-        enableEdgeToEdge()
+        // The bars stand on the navy frame in both themes, so their icons are light in both.
+        enableEdgeToEdge(SystemBarStyle.dark(AndroidColor.TRANSPARENT), SystemBarStyle.dark(AndroidColor.TRANSPARENT))
         AlertWorker.schedule(applicationContext)
         // Opened again from the recent apps, the activity still carries the tap of long ago.
         if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) vm.asked.value = intent.getStringExtra(AlertNotices.EXTRA_SCREEN)
@@ -1681,13 +1684,13 @@ fun App(vm: RcViewModel) {
         }
         val welcomeChecked = welcomePanels.mapNotNull { it.second.snapshot?.savedAtMs }.maxOrNull()
         val dot = when {
-            page == 0 && (todaySnap?.problem != null || welcomePanels.any { it.second.snapshot?.problem != null }) -> c.amber
-            page == 0 -> if (welcomeChecked != null) c.pos else c.muted
-            onAlerts -> if (alertsView.keptWhy != null || alertsView.watchWhy != null) c.amber else if (alertsView.kept != null) c.pos else c.muted
-            onSpx && spxStock != null -> if (spxStock?.failed != null) c.amber else if (spxStock?.reading == false) c.pos else c.muted
-            currentSnap?.problem != null -> c.amber
-            currentSnap?.checked == true -> c.pos
-            else -> c.muted
+            page == 0 && (todaySnap?.problem != null || welcomePanels.any { it.second.snapshot?.problem != null }) -> c.shellAmber
+            page == 0 -> if (welcomeChecked != null) c.shellPos else c.shellMuted
+            onAlerts -> if (alertsView.keptWhy != null || alertsView.watchWhy != null) c.shellAmber else if (alertsView.kept != null) c.shellPos else c.shellMuted
+            onSpx && spxStock != null -> if (spxStock?.failed != null) c.shellAmber else if (spxStock?.reading == false) c.shellPos else c.shellMuted
+            currentSnap?.problem != null -> c.shellAmber
+            currentSnap?.checked == true -> c.shellPos
+            else -> c.shellMuted
         }
         val themeLabel = when (theme) { "light" -> "Light"; "auto" -> "Auto"; else -> "Dark" }
         val vcNote = if (page == 3 && moreKey == "module_value_chain") (vcRefresh as? RefreshState.Failed)?.sentence else null
@@ -1773,7 +1776,7 @@ fun App(vm: RcViewModel) {
         }) else null
 
         Box(Modifier.fillMaxSize().background(c.bg)) {
-            Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            Column(Modifier.fillMaxSize().background(c.shell).statusBarsPadding().background(c.bg)) {
                 RcTopBar(
                     fresh = dot,
                     themeLabel = themeLabel,

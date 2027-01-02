@@ -33,4 +33,4 @@ def test_every_board_schema_has_a_kotlin_envelope():
 def test_tokens_cover_both_schemes():
     text = _generator().tokens_kt()
     assert "val RcDarkColors = RcColors(" in text and "val RcLightColors = RcColors(" in text
-    assert "bg = Color(0xFF11161D)" in text and "bg = Color(0xFFF6F5F1)" in text
+    assert "bg = Color(0xFF0A0F16)" in text and "bg = Color(0xFFEAE8E2)" in text

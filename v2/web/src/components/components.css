@@ -7,12 +7,16 @@
  * Spacing: the 4 px scale only. A gap that is not on it is a defect.
  */
 
+/* The parts the browser draws: an empty field's words and a ticked box take the app's own colours. */
+::placeholder { color: var(--muted); opacity: 1; }
+input:is([type='checkbox'], [type='radio']) { accent-color: var(--accent); }
+
 /* ---- buttons, inputs, chips, badges ------------------------------------------------------------------- */
 
 .rc-button {
   min-height: var(--touch);
   padding: 0 var(--sp-3);
-  background: var(--card-2);
+  background: var(--card);
   color: var(--fg);
   border: 1px solid var(--border);
   border-radius: var(--r-sm);
@@ -20,7 +24,8 @@
   font-size: var(--fs-sm);
   cursor: pointer;
 }
-.rc-button:hover:not(:disabled) { background: var(--hover); }
+/* A pressed or a primary button keeps its ground under the mouse: its text was chosen for that ground. */
+.rc-button:hover:not(:disabled, [aria-pressed='true'], [data-variant='primary']) { background: var(--hover); }
 .rc-button:disabled { color: var(--muted); cursor: not-allowed; }
 .rc-button[data-variant='primary'] { background: var(--primary-bg); color: var(--primary-fg); border-color: transparent; }
 
@@ -105,7 +110,7 @@
 
 .rc-notice {
   padding: var(--sp-3);
-  background: var(--card-2);
+  background: var(--card);
   border: 1px solid var(--border);
   border-left: 3px solid var(--muted);
   border-radius: var(--r-md);
@@ -121,14 +126,15 @@
   flex-wrap: wrap;
   gap: var(--sp-2);
   padding: var(--sp-2) var(--sp-3);
-  background: var(--amber-soft);
+  /* The tint lies on the card's ground: over the page's own grey it reads as mud. */
+  background: linear-gradient(var(--amber-soft), var(--amber-soft)) var(--card);
   border: 1px solid var(--amber);
   border-radius: var(--r-sm);
   color: var(--fg);
   font-size: var(--fs-sm);
 }
-.rc-banner[data-tone='neg'] { background: var(--neg-soft); border-color: var(--neg); }
-.rc-banner[data-tone='sky'] { background: var(--accent-soft); border-color: var(--sky); }
+.rc-banner[data-tone='neg'] { background: linear-gradient(var(--neg-soft), var(--neg-soft)) var(--card); border-color: var(--neg); }
+.rc-banner[data-tone='sky'] { background: linear-gradient(var(--accent-soft), var(--accent-soft)) var(--card); border-color: var(--sky); }
 .rc-banner-wait { color: var(--muted); }
 
 .rc-skeleton { display: flex; flex-direction: column; gap: var(--sp-2); }
@@ -251,7 +257,7 @@
   font-size: var(--fs-xs);
   cursor: pointer;
 }
-.rc-segment[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.rc-segment[aria-pressed='true'] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 /* A choice that cannot be pressed now keeps its place; its title says why. */
 .rc-segment[aria-disabled='true'] { opacity: .5; cursor: not-allowed; }
 
@@ -271,7 +277,9 @@
   align-items: center;
   gap: var(--sp-2);
   padding: var(--sp-2) var(--sp-3);
+  background: var(--card-2);
   border-bottom: 1px solid var(--border);
+  border-radius: var(--r-md) var(--r-md) 0 0;
 }
 .rc-panel-tick { width: 3px; align-self: stretch; min-height: var(--sp-4); background: var(--sky); border-radius: var(--r-pill); }
 .rc-panel-tick[data-tone='pos'] { background: var(--pos); }
@@ -320,7 +328,7 @@
   flex-direction: column;
   gap: var(--sp-1);
   padding: var(--sp-3);
-  background: var(--card-2);
+  background: var(--card);
   border: 1px solid var(--border);
   border-radius: var(--r-md);
 }
@@ -337,7 +345,7 @@
   flex-direction: column;
   gap: var(--sp-2);
   padding: var(--sp-3);
-  background: var(--card-2);
+  background: var(--card);
   border: 1px solid var(--border);
   border-radius: var(--r-md);
 }
@@ -391,16 +399,16 @@
   min-width: 140px;
   min-height: var(--touch);
   padding: 0 var(--sp-3);
-  background: var(--card-2);
+  background: var(--input-bg);
   color: var(--fg);
-  border: 1px solid var(--border);
+  border: 1px solid var(--input-border);
   border-radius: var(--r-sm);
   font: inherit;
   font-size: var(--fs-sm);
   text-align: left;
   cursor: pointer;
 }
-.rc-filter[data-on='true'] { background: var(--accent-soft); border-color: var(--accent); }
+.rc-filter[data-on='true'] { background: linear-gradient(var(--accent-soft), var(--accent-soft)) var(--card); border-color: var(--accent); }
 .rc-filter-value { color: var(--bright); white-space: nowrap; }
 .rc-filter-caret { color: var(--muted); font-size: var(--fs-xs); }
 .rc-filter-about { margin: 0; max-width: 72ch; color: var(--muted); font-size: var(--fs-xs); }
@@ -514,7 +522,8 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 /* One grid on the parent, fixed tracks: a row never sizes its own cells (contract §11). */
 /* `grid-template-columns` is set inline by `DataTable`: the tracks are the board's columns, and a CSS custom
  * property here would be a `var()` name the token file does not define (DESIGN.md §1, tokens.test.ts). */
-.rc-table-grid { display: grid; min-width: 0; }
+/* Rows stand on the card's ground, also where a board puts its table on the bare page. */
+.rc-table-grid { display: grid; min-width: 0; background: var(--card); border-radius: var(--r-sm); }
 /* A body row's height and type follow the density slider (`--row`, `--fs-row`, #2187); the header row keeps its
    44 px sort target at every step. */
 .rc-tr { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; min-height: var(--row); }
@@ -524,9 +533,8 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 .rc-tr[data-clickable='true'] { cursor: pointer; }
 /* The open name's row: the accent's bar on the card's ground, where every tone reads (4.5); a tinted ground took green under it. */
 .rc-tr[data-open='true'], .rc-tr[data-open='true']:hover { background: linear-gradient(90deg, var(--accent) 3px, var(--card) 3px); }
-/* The head stays on screen while the page scrolls the rows under it, on the background it sits on. */
-.rc-tr-head { position: sticky; top: 0; z-index: 1; min-height: var(--touch); background: var(--frame-bg); border-bottom: 1px solid var(--border); }
-.rc-panel .rc-tr-head { background: var(--card); }
+/* The head stays on screen while the page scrolls the rows under it, on the card's second surface: it reads as the head. */
+.rc-tr-head { position: sticky; top: 0; z-index: 1; min-height: var(--touch); background: var(--card-2); border-bottom: 1px solid var(--border); }
 /* A windowed table (over 200 rows, table.tsx) draws fixed-height rows, so the slice on screen is arithmetic (R4). */
 .rc-table[data-windowed='true'] .rc-tr:not(.rc-tr-head) { height: var(--row); overflow: hidden; }
 .rc-tr-spacer { grid-column: 1 / -1; }
@@ -571,16 +579,16 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
   min-height: var(--touch);
   padding: 0;
   background: none;
-  color: var(--muted);
+  color: var(--fg);
   border: 0;
   font: inherit;
   font-size: var(--fs-sm);
   font-weight: 500;
   cursor: pointer;
 }
-.rc-th-sub { min-height: var(--sp-4); font-size: var(--fs-xs); font-weight: 400; }
+.rc-th-sub { min-height: var(--sp-4); color: var(--muted); font-size: var(--fs-xs); font-weight: 400; }
 /* A header that does not sort (Period) reads like the sortable ones beside it (avo 10 Dec 2026). */
-.rc-th[data-rc='header-cell'] > .rc-th-label { color: var(--muted); font-size: var(--fs-sm); font-weight: 500; }
+.rc-th[data-rc='header-cell'] > .rc-th-label { color: var(--fg); font-size: var(--fs-sm); font-weight: 500; }
 .rc-th-button:hover, .rc-th-sub:hover { color: var(--bright); }
 /* A header with no room for its words on one line takes two (VD7: "FCF MARG…"); one long word still ends in …. */
 .rc-th-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: center; line-height: 1.2; }
@@ -846,6 +854,9 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 .rc-filter-bar .rc-segment { padding: 0 var(--sp-2); }
 /* The open tab already names the table: its caption stays only as the grid's accessible name (aria-label). */
 [data-rc="screener"] .rc-table-caption { display: none; }
+/* The table stands on a card of its own, as wide as the pane: no strip of bare page beside its last column. */
+[data-rc="screener"] .rc-table:not([data-cards]) { background: var(--card); border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: var(--elev-1); }
+[data-rc="screener"] .rc-table:not([data-cards]) .rc-tr-head { border-radius: var(--r-md) var(--r-md) 0 0; }
 [data-rc="screener"] { display: flex; flex-direction: column; gap: var(--sp-2); }
 [data-rc="screener"] > .rc-segmented, [data-rc="screener"] > .rc-button { align-self: flex-start; }
 /* The saved screens beside the table (#2388): the names stay in sight while the rows scroll. */

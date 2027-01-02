@@ -3,6 +3,7 @@ package com.revenuechaser.v2.ui
 import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -136,7 +137,7 @@ internal fun TileGrid(tiles: List<WTile>) {
 private fun TileCard(tile: WTile, modifier: Modifier = Modifier) {
     val c = LocalRc.current
     Column(
-        modifier.clip(RoundedCornerShape(10.dp)).background(c.card2).padding(12.dp),
+        modifier.clip(RoundedCornerShape(10.dp)).background(c.card).border(1.dp, c.border, RoundedCornerShape(10.dp)).padding(12.dp),
     ) {
         Text(tile.label, color = c.muted, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(4.dp))

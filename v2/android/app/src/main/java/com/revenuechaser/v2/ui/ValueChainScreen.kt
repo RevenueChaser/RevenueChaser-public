@@ -398,7 +398,7 @@ private fun VcTileCard(tile: VcTile, modifier: Modifier = Modifier) {
     val c = LocalRc.current
     val tone = if (tile.warn) c.amber else c.bright
     Column(
-        modifier.clip(RoundedCornerShape(10.dp)).background(if (tile.warn) c.amberSoft else c.card2).padding(12.dp),
+        modifier.clip(RoundedCornerShape(10.dp)).background(if (tile.warn) c.amberSoft else c.card).border(1.dp, if (tile.warn) c.amber else c.border, RoundedCornerShape(10.dp)).padding(12.dp),
     ) {
         Text(tile.label, color = c.muted, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(4.dp))
