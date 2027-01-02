@@ -49,6 +49,8 @@ NO_LINE = {
     "option_daily": "the names of the option watch list, which a person changes",
     "option_quote": "the option watch list and the names that report soon, another number every week",
     "er_options": "the names that report soon, another number every day",
+    "report_option_day": "the names that report within ten sessions, another number every day",
+    "report_option_cover": "the names that report within ten sessions, another number every day",
     "price_revision": "a row only where a stored bar was corrected",
     "delisted_price_bar_daily": "names that stopped trading: the newest sessions always hold fewer",
 }

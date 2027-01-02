@@ -205,7 +205,7 @@ fun RelatednessScreen(
         if (head != null) item { RelAbout(head.help, aboutOpen) { aboutOpen = !aboutOpen } }
         item {
             RcFooter(
-                "SEC annual reports · Relatedness job · as of ${asofText(run.asof, nowMs)}${parseAsofMs(run.asof)?.let { ", ${age(nowMs - it)}" } ?: ""} · build ${run.runId.take(8)}" +
+                "SEC annual reports · Relatedness job · as of ${asofDated(run.asof, nowMs)}${parseAsofMs(run.asof)?.let { ", ${age(nowMs - it)}" } ?: ""} · build ${run.runId.take(8)}" +
                     (snapshot?.savedAtMs?.let { " · checked ${age(nowMs - it)}" } ?: ""),
             )
         }

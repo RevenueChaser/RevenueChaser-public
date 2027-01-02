@@ -97,7 +97,8 @@ it("draws the builder's files with their state, the fault's words and its age (W
   open(day);
   await there();
   expect(panel('today-files').textContent).toContain('3 files with a problem');
-  expect(lines('today-files')).toEqual(day.files.rows.map((r) => `${r.name}${r.error}${r.state}${r.ago}`));
+  expect(lines('today-files')).toEqual(day.files.rows.map((r) => `${r.name}${r.error === '' ? '' : `The last build did not finish${r.error}`}${r.state}${r.ago}`));
+  expect((panel('today-files').querySelector('[data-rc="raw-error"]') as HTMLDetailsElement).open).toBe(false);
   expect([...panel('today-files').querySelectorAll('.rc-day-state')].map((e) => e.getAttribute('data-tone'))).toEqual(['warn', 'warn', 'bad', 'ok']);
 });
 

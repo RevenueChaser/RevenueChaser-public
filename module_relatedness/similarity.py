@@ -146,20 +146,21 @@ def peer_lists(profiles: dict[str, dict], top: int = 25, min_score: float = conf
 STRUCT_FIELDS = ("business_model", "channel", "stage", "sector")
 
 
-def party_key(name, names: dict | None = None) -> str | None:
+def party_key(name, names: dict | None = None, filer: str = "") -> str | None:
     """Who a profile's customer or supplier is, by Value Chain's own rule (#2396): the issuer's ticker when
     ``aliases.resolve`` finds one (``names``: ``aliases.spine_names``), so two spellings of one company are one party;
-    else ``name:`` and its strict key. None for a name that is no company ("Customer A", "retailers")."""
+    else ``name:`` and its strict key. None for a name that is no company ("Customer A", "retailers"). ``filer`` is the
+    company whose profile it is."""
     name = str(name or "").strip()
     if not name or aliases.unnamed(name):
         return None
-    hit = aliases.resolve(name, names)
+    hit = aliases.resolve(name, names, filer)
     if hit is None and not aliases.spine_candidate(name):
         return None
     return aliases.counterparty({"dst_ticker": hit["ticker"] if hit else "", "dst_name": name})
 
 
-def chain_sets(pj: dict | None, names: dict | None = None) -> tuple[set[str], set[str]]:
+def chain_sets(pj: dict | None, names: dict | None = None, filer: str = "") -> tuple[set[str], set[str]]:
     """``(types, parties)`` of a v3 profile's customers (``c:``) and suppliers (``s:``); a party is its ``party_key``.
 
     A party the filing does not name ("Customer A", "undisclosed customer") keeps its type and gives no name: two
@@ -172,7 +173,7 @@ def chain_sets(pj: dict | None, names: dict | None = None) -> tuple[set[str], se
             t = str(p.get("type") or "").strip().lower()
             if t:
                 types.add(f"{side}:{t}")
-            key = party_key(p.get("name"), names)
+            key = party_key(p.get("name"), names, filer)
             if key:
                 parties.add(key)
     return types, parties
@@ -234,7 +235,7 @@ class Blend:
             norm = np.linalg.norm(self._E, axis=1, keepdims=True)
             # A vector equal to the mean (a board of one company) leaves rounding dust: no direction to compare.
             self._E = np.divide(self._E, norm, out=np.zeros_like(self._E), where=norm > 1e-6)
-        chains = [chain_sets(pjs.get(t), names) for t in self.tickers]
+        chains = [chain_sets(pjs.get(t), names, t) for t in self.tickers]
         self._T = _binary([c[0] for c in chains])
         # A profile that lists its own company or unit would turn every company naming it into a shared party.
         self._N = _binary([c[1] - {aliases.issuer(t)} for t, c in zip(self.tickers, chains)])

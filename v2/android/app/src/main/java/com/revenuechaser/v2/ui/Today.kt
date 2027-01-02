@@ -72,6 +72,7 @@ class TodayFile(o: JsonObject) {
     val tone = o.str("tone") ?: ""
     val state = o.str("state") ?: ""
     val error = o.str("error") ?: ""
+    val errorWords = if (tone == "bad") "The last build did not finish" else "An earlier build did not finish"
     val ago = o.str("ago") ?: ""
 }
 class Today(o: JsonObject) {
@@ -249,7 +250,7 @@ private fun Files(d: Today, onOpen: (String) -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f)) {
                     Text(f.name, color = c.fg, fontSize = 13.sp)
-                    if (f.error.isNotEmpty()) CoQuiet(f.error)
+                    if (f.error.isNotEmpty()) RcRawError(f.errorWords, f.error)
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     CoQuiet(f.state, when (f.tone) { "ok" -> c.pos; "bad" -> c.neg; else -> c.amber })

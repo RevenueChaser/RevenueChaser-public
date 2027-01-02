@@ -83,6 +83,7 @@ import com.revenuechaser.v2.ui.LocalRc
 import com.revenuechaser.v2.ui.RcBanner
 import com.revenuechaser.v2.ui.RcButton
 import com.revenuechaser.v2.ui.RcNotice
+import com.revenuechaser.v2.ui.RcRawError
 import com.revenuechaser.v2.ui.RcSkeletonRows
 import com.revenuechaser.v2.ui.Tabular
 import com.revenuechaser.v2.ui.Text
@@ -221,7 +222,7 @@ fun FetchSection(vm: RcViewModel, nowMs: Long) {
                     }
                     Text(bits.joinToString(" · "), color = c.muted, fontSize = 11.sp, style = Tabular)
                     job.message?.let { Text(it, color = c.fg, fontSize = 11.sp) }
-                    job.error?.let { Text(it, color = c.neg, fontSize = 11.sp) }
+                    job.error?.let { RcRawError("The run stopped on an error", it, c.neg) }
                     job.notes.take(2).forEach { Text("• $it", color = c.muted, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                 }
                 HorizontalDivider(color = c.border)
@@ -261,7 +262,7 @@ fun FetchSection(vm: RcViewModel, nowMs: Long) {
                             if (k.datasets.isNotEmpty()) add(k.datasets.joinToString(", "))
                         }
                         Text(bits.joinToString(" · "), color = c.muted, fontSize = 11.sp, style = Tabular)
-                        k.error?.let { Text(it, color = c.neg, fontSize = 11.sp) }
+                        k.error?.let { RcRawError("Its build state could not be read in full", it, c.neg) }
                     }
                 }
             }
@@ -379,7 +380,7 @@ internal fun BuildQueueRows(queue: BuildQueue) {
             // A finished request's words end in its note, which stands under the row.
             RcChip(if (st.again) st.text else r.status, tone = when (st.tone) { "d" -> "pos"; "f" -> "neg"; "r" -> "amber"; else -> "q" })
         }
-        if (r.note != null) Text(r.note, color = c.muted, fontSize = 11.sp)
+        if (r.note != null) { if (st.tone == "f") RcRawError("The build did not finish", r.note) else Text(r.note, color = c.muted, fontSize = 11.sp) }
         HorizontalDivider(color = c.border)
     }
 }

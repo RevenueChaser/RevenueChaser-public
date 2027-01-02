@@ -77,7 +77,8 @@ class TodayTest {
     @Test fun theFilesKeepTheirStateTheFaultsWordsAndTheirAge() {
         assertEquals("3 files with a problem", day.filesHead)
         assertEquals(listOf("warn", "warn", "bad", "ok"), day.files.map { it.tone })
-        assertEquals(listOf("Options", "✕ error", "HTTP 503 from the provider", "1 h ago"), day.files[2].let { listOf(it.name, it.state, it.error, it.ago) })
+        assertEquals(listOf("Options", "✕ error", "The last build did not finish", "HTTP 503 from the provider", "1 h ago"), day.files[2].let { listOf(it.name, it.state, it.errorWords, it.error, it.ago) })
+        assertEquals("a file whose last build went well", "An earlier build did not finish", day.files[0].errorWords)
     }
 
     @Test fun anEmptyStoreSaysV1sReasonOnEveryCard() {

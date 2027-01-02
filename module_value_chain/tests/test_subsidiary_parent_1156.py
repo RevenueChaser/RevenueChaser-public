@@ -12,7 +12,7 @@ to nothing.
 """
 from __future__ import annotations
 
-from revenuechaser.module_value_chain import aliases
+from revenuechaser.module_value_chain import aliases, engine
 
 
 def _sec(ticker, name, cik=None, tier="A", security_type="common"):
@@ -84,3 +84,13 @@ def test_three_spellings_of_a_listed_customer_reach_it():
     rows = [{"dst_name": n, "dst_ticker": aliases.resolve(n, JAZZ)["ticker"]}
             for n in ("Jazz Pharmaceuticals, Inc.", "Jazz Pharmaceuticals Ireland Limited")]
     assert len({aliases.counterparty(r) for r in rows}) == 1
+
+
+def test_a_customer_under_its_new_name_is_one_row_3359():
+    """MGA showed "Mercedes-Benz Group AG" beside Daimler AG, the name the listed line still has."""
+    names = aliases.spine_names([_sec("MBGAF", "Daimler AG", tier="C")])
+    rows = [{"src": "MGA", "dst_name": n, "dst_ticker": (aliases.resolve(n, names) or {}).get("ticker") or "",
+             "relation": "customer", "share_pct": share, "source": source}
+            for n, share, source in (("Mercedes-Benz Group AG", 15.0, "profile"), ("Daimler AG", 14.6, "compustat"))]
+    assert [r["dst_ticker"] for r in rows] == ["MBGAF", "MBGAF"]
+    assert len(engine._one_per_pair(rows)) == 1

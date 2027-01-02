@@ -219,7 +219,7 @@ fun ValueChainScreen(
     val suggestions = remember(query, rows) { vcSuggestions(rows, query) }
     val filing = filingLine(focalCompany)
     val unnamed = unnamedNote(focalCompany)
-    val footer = "SEC filings, Compustat · Value Chain job · as of ${asofText(data.asOf, nowMs)}"
+    val footer = "SEC filings, Compustat · Value Chain job · as of ${asofDated(data.asOf, nowMs)}"
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(8.dp),
