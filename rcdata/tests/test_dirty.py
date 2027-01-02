@@ -17,6 +17,7 @@ from types import SimpleNamespace
 import duckdb
 import pytest
 
+from revenuechaser.core.identity import cik
 from revenuechaser.rcdata import serving
 from revenuechaser.rcdata.build import audit, base, dirty
 
@@ -281,7 +282,7 @@ def test_an_edit_to_a_file_a_dataset_does_reach_changes_its_fingerprint(monkeypa
 
 def test_an_edit_to_the_shared_build_code_changes_the_shared_fingerprint(monkeypatch):
     """What every kind's rows depend on stays one fingerprint, and a change to it is still a whole build."""
-    for module in (serving, base, dirty):
+    for module in (serving, base, dirty, cik):
         before, after = _with_edit(monkeypatch, Path(module.__file__), dirty.shared_fingerprint)
         monkeypatch.undo()
         assert before != after, module.__name__

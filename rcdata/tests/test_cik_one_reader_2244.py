@@ -21,8 +21,8 @@ def test_a_seed_row_whose_cik_is_no_ascii_number_is_left_out_not_an_error(tmp_pa
 
 
 def test_a_read_of_what_is_no_cik_finds_nothing_and_does_not_raise():
-    assert [read._cik(v) for v in ("0000789019", 789019, "²", "n/a", "", None)] == [
-        "789019", "789019", "²", "n/a", "", ""]
+    assert [read._cik(v) for v in ("0000789019", "0000001047127", 789019, "²", "n/a", "", None)] == [
+        "789019", "1047127", "789019", "²", "n/a", "", ""]
     assert read.statements("²") == []
 
 

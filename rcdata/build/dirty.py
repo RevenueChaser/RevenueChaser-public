@@ -63,6 +63,7 @@ from typing import Any, Iterable
 
 import duckdb
 
+from ...core.identity import cik
 from .. import serving
 from . import base
 
@@ -340,15 +341,16 @@ def _digest(paths: Iterable[Path], *, head: bytes = b"") -> str:
 
 
 def shared_fingerprint() -> str:
-    """The fingerprint of the code every kind's rows depend on: :data:`SHARED_FILES` and ``rcdata/serving.py``.
+    """The fingerprint of the code every kind's rows depend on: :data:`SHARED_FILES`, ``rcdata/serving.py`` and
+    ``core/identity/cik.py``, the one reader of the key most rows are joined on (#2244).
 
     The code that decides what a build on the live copy reloads is a rule too: a fix to it must reach the rows it
     built wrongly, which only a whole build revisits (review of #554).
     """
     paths = [BUILD_ROOT / n for n in SHARED_FILES]
-    serving_file = getattr(sys.modules.get(serving.__name__), "__file__", None)
-    if serving_file:
-        paths.append(Path(serving_file))
+    for module in (serving, cik):
+        if file := getattr(sys.modules.get(module.__name__), "__file__", None):
+            paths.append(Path(file))
     return _digest(sorted(p for p in paths if p.is_file()))
 
 

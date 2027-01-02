@@ -886,8 +886,9 @@ def publish(tmp: Path, final: Path) -> None:
     """Rename the finished, closed ``tmp`` to ``final``, its bytes on the disk first: without the sync a power cut up
     to about 30 s later leaves a **new** name with nothing in it, and an empty file counts as fetched (#3506).
 
-    The one way a raw or Parquet file gets its name. The folder is not synced: a cut may lose the new name, and the
-    next run asks again. ``spine/wrds_worker.py`` and ``sec_forms/cutter_worker.py`` run outside this package and sync
+    How a raw or Parquet file gets its name here. Small state files still rename without the sync: the cutter's sidecar
+    (``sec_forms/cutter.py``) and the state of the Kalshi and Finnhub builders. The folder is not synced: a cut may
+    lose the new name, and the next run asks again. ``spine/wrds_worker.py`` and ``sec_forms/cutter_worker.py`` run outside this package and sync
     by themselves."""
     with open(tmp, "rb+") as f:
         os.fsync(f.fileno())

@@ -11,6 +11,7 @@ from pathlib import Path
 import duckdb
 import pytest
 
+from revenuechaser.core import edgar_docs
 from revenuechaser.rcdata.build import base
 from revenuechaser.rcdata.build.options import thetadata_far_contracts as fc
 from revenuechaser.rcdata.build.ownership import gleif, nport, sec
@@ -77,6 +78,12 @@ def test_an_evenings_thetadata_answers_are_synced_before_the_rename(renames, mon
         fc.DATASET.fetch(ctx, far.D)
     for path in (fc.answer_path(far.D, "oi"), fc.answer_path(far.D, "eod"), fc.done_path(far.D)):
         assert renames[path.name] is True, path.name
+
+
+def test_a_filing_the_value_chain_keeps_is_synced_before_the_rename(renames):
+    edgar_docs.write_html("1", "0000000001-26-000001", "<p>x</p>")
+    assert renames == {"0000000001-26-000001.html.gz": True}
+    assert edgar_docs.exists("1", "0000000001-26-000001")
 
 
 def test_the_wrds_worker_syncs_by_itself(renames, tmp_path):

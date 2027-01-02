@@ -1,9 +1,9 @@
-"""The seconds a refusal's ``Retry-After`` header asks for: the one reader of it (#2244 xs2-35-I1).
+"""The seconds a refusal's ``Retry-After`` header asks for: one reader of it (#2244 xs2-35-I1).
 
 What differs on purpose stays with each caller: its cap, its jitter, its own backoff when the header says nothing, and
-whether it reads the header on a 429 only. OpenFIGI's ``ratelimit-reset`` is another header
-(``core/providers/openfigi._wait_seconds``), and Kalshi's reader keeps an uncapped point in time, not a wait
-(``rcdata/build/kalshi_macro_odds.retry_after``).
+whether it reads the header on a 429 only. Three read it by themselves: SEC's (``core/providers/sec_edgar._retry_delay``)
+takes a past wait for 0 and falls back to its own backoff on a date, OpenFIGI's (``core/providers/openfigi._wait_seconds``)
+reads ``ratelimit-reset``, another header, and the builder of the Kalshi odds keeps an uncapped point in time, not a wait.
 """
 from __future__ import annotations
 
