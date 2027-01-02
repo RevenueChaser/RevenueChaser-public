@@ -80,8 +80,9 @@ PLANNED_READS: dict[str, tuple[str, ...]] = {
                             "options.far_contracts"),        # #61: the Long-term tab's LEAPS part
     # #646 / #576: % Out reads the shared shares reader (``prices.latest``, ``prices.shares``), Short% FINRA.
     # #2163: a fund with no ``security`` name is named from ``etf``, then from avo's list (``load_sec13f_meta``).
+    # #3268: the move since each Congress trade reads ``prices.bars`` (basis "split").
     "module_sec_13f": ("ownership.filer_breaks_13f", "ownership.holders_13f", "ownership.periods_13f",
-                       "ownership.type_holdings_13f", "prices.actions", "identity.security", "prices.latest",
+                       "ownership.type_holdings_13f", "prices.actions", "prices.bars", "identity.security", "prices.latest",
                        "prices.shares", "prices.security_ids", "ownership.short_interest", "identity.etf",
                        "identity.my_universe"),
     # #490: ``engine.py`` reads the company records and the served filing texts.

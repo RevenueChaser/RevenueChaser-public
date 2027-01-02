@@ -9,7 +9,7 @@ import { goTo, tickerHref } from '../components/boards';
 import { PairList } from '../components/panel';
 import type { Answer as Financials } from '../financials/data';
 import { linkOf, metaLine, stateOf, timeOf, dayOf, type Card as CallCard, type Stored } from '../news/data';
-import { boardHref, drawnOf, insidersOf, ratingsOf, valuationOf, type Analysts, type Answer, type Board, type Drawn, type Insiders, type Line } from './data';
+import { boardHref, drawnOf, insidersOf, optionsOf, ratingsOf, shortOf, valuationOf, type Analysts, type Answer, type Board, type Drawn, type FigureRow, type Insiders, type Line, type Missing, type Options, type Short } from './data';
 
 /** A link into this app: a plain press stays in the page, a middle press opens a tab. */
 export function Go({ href, children, className }: { href: string; children: ReactNode; className?: string }) {
@@ -35,6 +35,8 @@ const ABOUT: Record<string, string> = {
   module_leaps: 'The far-dated option contracts of the newest session.',
   analysts: 'How many analysts rate the company a buy, a hold or a sell, in the newest month stored.',
   insiders: "The officers', directors' and 10% owners' own trades in the company's shares, from their Form 4 filings.",
+  short: 'How much of the company is sold short, what a borrowed share costs, and the shares that were not delivered on time.',
+  options: 'What the option prices say: the move to the next expiry (85% of the at-the-money straddle), the 30-day volatility, its rank in the year and what it is above the realized one, and the strikes with the most gamma.',
   module_watchlists: 'Your lists that hold the company.',
   module_financials: 'What a share is worth by each model, computed when this page opens, as on the Financials board.',
 };
@@ -155,6 +157,39 @@ export function InsiderCard({ d, nowMs }: { d: Exclude<Answer['insiders'], null>
         </>
       )}
     </CardShell>
+  );
+}
+
+/** A card of figures that each have a day of their own; a company without any is one line at the foot of the page. */
+function FigureCard({ board, name, d, source, rows, nowMs, children }: { board: string; name: string; d: Missing | { state: string; as_of: string; source: string }; source: string; rows: readonly FigureRow[] | null; nowMs: number; children?: ReactNode }) {
+  const got = rows === null ? null : (d as { as_of: string; source: string });
+  return (
+    <CardShell board={board} name={name} footer={{ source: got?.source ?? source, asof: got?.as_of ?? null, nowMs, build: 'live read' }}>
+      {rows === null ? <Notice tone="neg">{(d as Missing).words}</Notice> : (
+        <table className="rc-tk-figures" aria-label={name}>
+          <thead><tr><th scope="col">Figure</th><th scope="col">Value</th><th scope="col">As of</th></tr></thead>
+          <tbody>
+            {rows.map((r) => <tr key={r.label} data-lead={r.lead}><th scope="row">{r.label}</th><td>{r.value}</td><td>{r.day}</td></tr>)}
+          </tbody>
+        </table>
+      )}
+      {children}
+    </CardShell>
+  );
+}
+
+export function ShortCard({ d, nowMs }: { d: Exclude<Answer['short'], null>; nowMs: number }) {
+  if (d.state === 'absent') return null;
+  return <FigureCard board="short" name="Short interest" d={d} source="FINRA, IBKR, SEC" rows={d.state === 'data' ? shortOf(d as Short, nowMs) : null} nowMs={nowMs} />;
+}
+
+export function OptionsCard({ d, nowMs }: { d: Exclude<Answer['options'], null>; nowMs: number }) {
+  if (d.state === 'absent') return null;
+  const drawn = d.state === 'data' ? optionsOf(d as Options, nowMs) : null;
+  return (
+    <FigureCard board="options" name="Options" d={d} source="Option chains, daily bars" rows={drawn?.rows ?? null} nowMs={nowMs}>
+      {drawn?.notes.map((note) => <p key={note} className="rc-tk-quiet">{note}</p>)}
+    </FigureCard>
   );
 }
 

@@ -482,6 +482,41 @@ def _quarter(q: dict) -> dict:
                            "revenue": _revenue(q["revenue_actual"])}}
 
 
+#: v2's Scan shows these where v1's has the other two, which stay in Full (#2382, 28 Dec 2026). v1's own view keeps its columns.
+REACTIONS = "reactions"
+_IN_SCAN = {"liquidity": "expMove", "rotation": REACTIONS}
+_REACTIONS_COLUMN = {"id": REACTIONS, "label": "Last 4 reactions", "group": "earnings", "sort": "reaction",
+                     "tip": "How far the stock moved on each of its last four reports, the oldest left: the move itself, not the return since. "
+                            "Under the pointer stands the move the options implied before it. It sorts by the average size of the four."}
+BAR = 20        # the height of the largest bar, as v1's ``_er_spark_cell`` draws its four
+
+
+def _reactions(quarters: list[dict]) -> tuple[dict, float | None]:
+    """The moves of the last four reports as bars of one scale, from the same quarters as the drawer's move chart, and their average size."""
+    last = quarters[-4:]
+    size = _mean([abs(q["actual"]) for q in last if q["actual"] is not None])
+    if size is None:
+        return {"t": "—", "tone": "muted", "tip": "No move on a past report is stored."}, None
+    top = max([abs(q["actual"]) for q in last if q["actual"] is not None] + [0.01])
+    bars = []
+    for q in last:
+        v, words = q["actual"], q["words"]
+        tip = f"Report of {q['date']}: " + ("no move is stored" if v is None else f"{words['actual']}, options implied {words['implied'] if q['implied'] is not None else 'not stored'}")
+        bars.append({"t": "—" if v is None else "0%" if v == 0 else f"{_signed(v)}%", "tone": "muted" if not v else "pos" if v > 0 else "neg", "tip": tip,
+                     "h": 3.0 if v is None else float(max(2, round(abs(v) / top * BAR)))})
+    return {"t": " ".join(b["t"] for b in bars), "bars": bars}, round(size, 4)
+
+
+def _with_reactions(columns: list[dict]) -> list[dict]:
+    at = next((i for i, c in enumerate(columns) if c["id"] == "expMove"), len(columns) - 1) + 1
+    return [*columns[:at], _REACTIONS_COLUMN, *columns[at:]] if columns else []
+
+
+def _view(key: str, columns: list[str]) -> list[str]:
+    """v2's columns of one of v1's views. Full has no room for the reactions: an open name lists them there."""
+    return [_IN_SCAN.get(c, c) for c in columns] if key == "scan" else columns
+
+
 def _card(d: dict, quarters: list[dict]) -> dict:
     quarters = [_quarter(q) for q in quarters[-8:]]
     return {"tiles": _tiles(d), "rules": _rules(d), "radar": _radar(d), "structure": _structure(d), "quarters": quarters,
@@ -524,6 +559,7 @@ def read_page(html: str) -> dict:
         for section in sections:
             for row in section["rows"]:
                 row["card"] = _card(decision[row["ticker"]], detail.get(row["ticker"]) or [])
+                row["cells"][REACTIONS], row["sort"]["reaction"] = _reactions(row["card"]["quarters"])
         about = helped.one(cls="body").text()
         no_card, sync = board.by_id("er-empty"), head.one(cls="sync")
         views = _block(html, "const VIEWS = ")
@@ -534,8 +570,8 @@ def read_page(html: str) -> dict:
             "notices": _notices(root),
             "help": about.split(FETCH_WORDS)[0] + REFRESH_WORDS,
             "gates": next((_toned_lines(box) for box in board.kids if isinstance(box, Node) and "formula" in box.classes and box is not no_card), []),
-            "columns": columns, "groups": groups,
-            "views": [{"key": b.get("data-view"), "name": b.text(), "columns": views[b.get("data-view")]} for b in root.by_id("views").all("button")],
+            "columns": _with_reactions(columns), "groups": groups,
+            "views": [{"key": b.get("data-view"), "name": b.text(), "columns": _view(b.get("data-view"), views[b.get("data-view")])} for b in root.by_id("views").all("button")],
             "chips": [{"key": b.get("data-f"), "label": b.text()} for b in root.by_id("chips").all("button")],
             "sections": sections, "folds": folds, "kit": {"rows": _block(html, "var DATA = "), "meta": _block(html, "var META = ")},
         }

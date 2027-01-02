@@ -63,8 +63,8 @@ class EarningsTest {
         assertEquals(listOf("ZQAA", "ZQDD", "ZQCC", "ZQEE", "ZQFF", "ZQBB"), page.names.map { it.ticker })
         assertEquals(listOf("Tier B, watchlist" to "2", "Tier C, emerging" to "3", "Ignore" to "1"), shown().map { it.title to it.count })
         page.names.forEach { n -> assertEquals(n.ticker, page.columns.map { it.id }.toSet(), n.cells.keys) }
-        assertEquals(25, page.columns.size)
-        assertEquals("Every column stands under one of v1's groups", 25, page.groups.keys.sumOf { g -> page.columns.count { it.group == g } })
+        assertEquals("v1's 25 and the last four reactions", 26, page.columns.size)
+        assertEquals("Every column stands under one of v1's groups", 26, page.groups.keys.sumOf { g -> page.columns.count { it.group == g } })
     }
 
     @Test fun heldBackRevenueSaysWhy() = assertEquals(listOf("Not shown: no quarter is read once the report is filed.", ""), listOf("ZQCC", "ZQAA").map { name(it).card.noRevenue })
@@ -74,7 +74,7 @@ class EarningsTest {
             val v1 = page.views.getValue(tab)
             assertEquals(tab, v1.toSet(), earnBody(page, tab).map { it.id }.toSet() + v1.filter { it in EARN_HEAD })
         }
-        assertEquals(listOf("insiderBuys", "score", "acceleration", "liquidity", "rotation", "gex"), earnBody(page, "scan").map { it.id })
+        assertEquals(listOf("insiderBuys", "score", "acceleration", "expMove", "reactions", "gex"), earnBody(page, "scan").map { it.id })
         assertTrue("The day and the last day to trade before it stand in every card's head (#2383)", setOf("datetime", "tradeBy").all { it in EARN_HEAD })
         assertTrue(earnBody(page, "full").none { it.id == "tradeBy" })
     }
@@ -84,9 +84,10 @@ class EarningsTest {
         assertEquals(Triple("62%", "pos", 62.0), a.getValue("cov").let { Triple(it.text, it.tone, it.fill) })
         assertEquals(Triple(8, 9, ""), a.getValue("score").let { Triple(it.pips, it.of, it.lit) })
         assertEquals(listOf("+18%", "-6%", "+31%", "+4%"), a.getValue("surprises").bars.map { it.text })
+        assertEquals("The move on each of the last four reports, the oldest left (#2382)", listOf("-2%", "+11%", "+6%", "-13%"), a.getValue("reactions").bars.map { it.text })
         assertEquals("P F M S C", a.getValue("gex").levels.joinToString(" ") { it.key })
         assertEquals("\$40.0 5 Nov" to "\$45.0 23 Dec", a.getValue("sinceEr").line!!.let { it.from to it.now })
-        assertEquals(setOf("surprises", "beatMiss", "sinceEr", "gex"), a.filterValues { it.drawn }.keys)
+        assertEquals(setOf("surprises", "reactions", "beatMiss", "sinceEr", "gex"), a.filterValues { it.drawn }.keys)
         assertEquals("Binary risk", a.getValue("ticker").marks.single().text)
         assertEquals("Each once, the cell's own first", 9, a.getValue("beatMiss").tips.size)
         assertTrue(a.getValue("beatMiss").tips.first().startsWith("EPS surprise %, last 8 quarters (non-GAAP); a line stands where the EPS numbers change basis"))

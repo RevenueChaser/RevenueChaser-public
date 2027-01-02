@@ -949,6 +949,19 @@ class ScreenShotsTest {
         capture()
     }
 
+    /** The move and the volatility figures over the fan (#3267), then the put minus call table under it (#3260). */
+    @Test fun oipdExpectedMove() {
+        oipdShot()
+        scrollTo("Options price a move of about")
+        capture()
+    }
+
+    @Test fun oipdPutMinusCall() {
+        oipdShot { expiry = "2027-03-20" }
+        scrollTo("Above zero the put is the dearer one")
+        capture()
+    }
+
     @Test fun oipdExpiry() {
         oipdShot { expiry = "2027-03-20" }
         scrollTo("Chance of ending below")
@@ -1135,6 +1148,18 @@ class ScreenShotsTest {
     @Test fun companyInsiders() {
         companyShot("full")
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Insider trades"))
+        capture()
+    }
+
+    @Test fun companyOptions() {
+        companyShot("full")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("IV30 less realized"))
+        capture()
+    }
+
+    @Test fun companyShortInterest() {
+        companyShot("full")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Short % of float"))
         capture()
     }
 
@@ -1608,7 +1633,7 @@ class ScreenShotsTest {
 
     /** The three tabs beside Tickers, on the web's invented answers. */
     private fun f13Tab(place: F13Place, wait: String) {
-        val answers = mapOf("v2/filers" to "filer", "etfs" to "etf", "congress" to "congress", "reported_by" to "reported_by", "reveals" to "reveals")
+        val answers = mapOf("v2/filers" to "filer", "etfs" to "etf", "congress" to "congress", "insiders" to "insiders", "reported_by" to "reported_by", "reveals" to "reveals")
         val asks = F13Asks(
             lookup = { path -> F13Got.Ready(f13Sample(answers.entries.first { path.startsWith(it.key) }.value)) },
             type = { _, _ -> F13Got.Ready(f13Sample("type")) },
@@ -1650,6 +1675,11 @@ class ScreenShotsTest {
 
     @Test fun sec13fCongress() {
         f13Tab(F13Place("Congress"), "BRIO")
+        capture()
+    }
+
+    @Test fun sec13fInsiders() {
+        f13Tab(F13Place("Insiders", insidersAll = true), "CASK")
         capture()
     }
 

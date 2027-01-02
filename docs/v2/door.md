@@ -89,7 +89,7 @@ And avo's price and board alerts (#1238 step 17): `/api/settings/alerts`, armed 
 And the SEC 13F board's: `/api/sec_13f/v2/state` (whether its rows are the live ones), `/api/sec_13f/{ticker}/extras`
 (what an opened row shows beside its own numbers), and what its other tabs list: `/api/sec_13f/filers` ·
 `/api/sec_13f/v2/filers/{cik}` · `/api/sec_13f/reported_by` · `/api/sec_13f/reveals` · `/api/sec_13f/etfs` ·
-`/api/sec_13f/etfs/{etf}` · `/api/sec_13f/congress`. All read the store; the board's v1 chart routes are not in the table.
+`/api/sec_13f/etfs/{etf}` · `/api/sec_13f/congress` · `/api/sec_13f/insiders`. All read the store; the board's v1 chart routes are not in the table.
 And the LEAPS board's: `/api/leaps/v2` (`?session=` picks a stored session). It is a live read of the store, as v1's page is;
 the board has no job, so it has no press either (`/run/module_leaps` is 404 here).
 And the Credit Report board's: `/api/credit-report/v2` (`?week=yyyy-mm-dd` picks a read report) and
@@ -98,7 +98,8 @@ PDFs read (`/run/credit_report`) is 404 here.
 And the Backtest board's: `/api/backtest/v2` (what a rule may be and every rule tried; `?run=<key>` one rule's result). It
 reads the board's file and starts nothing.
 And Implied Probability's: `/api/oipd/v2` (`?ticker=`, `?refresh=1` to fit it anew): the stored chain of one name, fitted when it is asked for as on
-v1's page. It starts no job and writes no file; `/run/module_oipd` is 404 here. Its "Fed & CPI" view is class Private, below.
+v1's page, with the expected move of each fitted expiry and the 30-day volatility figures beside it (`app/option_figures.py`, #3267). It starts no job and writes no
+file; `/run/module_oipd` is 404 here. Its "Fed & CPI" view is class Private, below.
 And the News board's: `/api/news/v2` (v1's page as data), `/api/news/v2/picker`, `/api/news/headlines` (`?since=`, the
 two-second poll; its window form `?from=&to=` too, stored rows only), `/api/news/ticker/{ticker}` and `/api/news/call/{ticker}`. Its one press is class Write:
 `/run/news_ticker`, which asks IBKR for one stock's headlines. `/run/news_reading` and `/run/news_sentiment` (a language

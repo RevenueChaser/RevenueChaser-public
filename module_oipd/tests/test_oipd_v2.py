@@ -5,20 +5,26 @@ from __future__ import annotations
 import html
 import json
 import re
+from datetime import date
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
-from revenuechaser.app import dashboard
+from revenuechaser.app import dashboard, option_figures
+from revenuechaser.core.vol_metrics import clean_ohlc, yang_zhang
+from revenuechaser.module_earnings_radar import pipeline
 from revenuechaser.module_oipd import config, engine, report, v2_split
 from revenuechaser.module_oipd.tests.test_engine import _ASOF, _SPOT, _chain_for, _expiries
+from revenuechaser.rcdata import read
 
 SAMPLE = Path(__file__).resolve().parents[2] / "v2" / "web" / "src" / "oipd" / "oipd.sample.json"
 
 
 @pytest.fixture
 def served(monkeypatch):
-    """Two names of one stored session: TST with four expiries, THIN with too few quotes to fit. Returns the fits made."""
+    """Two names of one stored session: TST with four expiries, THIN with too few quotes to fit; no straddle and no volatility
+    stored for either. Returns the fits made."""
     from revenuechaser.module_oipd import uw_chain
     rows = uw_chain.map_rows([c for e in _expiries() for c in _chain_for(e)])
     for r in rows:
@@ -30,6 +36,10 @@ def served(monkeypatch):
     monkeypatch.setattr(engine, "session_risk_free", lambda s: (0.04, "dgs10", _ASOF, None))
     monkeypatch.setattr(engine, "_now", lambda: "2026-09-24T06:00:00+00:00")
     monkeypatch.setattr(engine, "stored_chain", lambda t, s=None: fits.append(t) or (_ASOF, chains[t], _SPOT, None))
+    monkeypatch.setattr(read, "straddles_before", lambda report_days, reach_days: [])
+    monkeypatch.setattr(read, "iv_history", lambda *a, **k: [])
+    for clock in (option_figures.calendar, pipeline):
+        monkeypatch.setattr(clock, "today_ny", lambda: date(2026, 9, 24))
     dashboard._OIPD_MEMO.clear()
     yield fits
     dashboard._OIPD_MEMO.clear()
@@ -86,6 +96,72 @@ def test_the_map_is_v1s_table_in_words(served):
         assert m["low"] == ('class="xnote low"' in drawn)
 
 
+# ── above the charts: the move, the volatility and the skew (#3267, #3260) ──────────────────────────────────────────
+
+def test_each_fitted_expiry_has_the_move_its_straddle_prices_and_the_range_it_is_of_the_close(served, monkeypatch):
+    asked = []
+
+    def straddles(report_days, reach_days):
+        asked.append((report_days, reach_days))
+        return [{"ticker": "TST", "session_date": date.fromisoformat(_ASOF), "expiry": date.fromisoformat(day), "spot": _SPOT,
+                 "atm_strike": 100.0, "atm_call_mid": 4.0, "atm_put_mid": put} for day, put in zip(_expiries(), (4.5, None))]
+    monkeypatch.setattr(read, "straddles_before", straddles)
+    options = _get()["options"]
+    assert asked == [({"TST": date(2026, 9, 24)}, 1)]                     # the chain's own session, never an older one
+    assert options["words"] is None and [m["date"] for m in options["moves"]] == _expiries()
+    first, *others = options["moves"]
+    assert [first[k] for k in ("move", "low", "high")] == pytest.approx([85 * 8.5 / 100, 92.775, 107.225])      # Earnings Radar's 0.85
+    assert all((m["move"], m["low"], m["high"]) == (None, None, None) for m in others)
+    assert options["iv30"] == options["iv_rank"] == options["iv_rv"] == {"value": None, "as_of": None}
+    assert _get("?ticker=THIN")["options"]["moves"] == [] and len(asked) == 1       # nothing fitted, nothing to price
+
+
+def test_the_volatility_figures_are_earnings_radars_each_with_its_session(served, monkeypatch):
+    days = pd.bdate_range(end=_ASOF, periods=260)
+    history = [{"ticker": "TST", "session_date": d.date(), "days": 30, "source": "thetadata", "volatility": 0.2 + 0.001 * (i % 200)}
+               for i, d in enumerate(days)]
+    bars = pd.DataFrame({"ticker": "TST", "session_date": days, "open": 100.0, "high": [101.0 + i % 3 for i in range(260)],
+                         "low": 99.0, "close": [100.0 + i % 2 for i in range(260)], "volume": 1000.0})
+    monkeypatch.setattr(read, "iv_history", lambda *a, **k: history)
+    monkeypatch.setattr(read, "ticker_bars", lambda *a, **k: bars)
+    options, radar = _get()["options"], pipeline.iv_summary(history)
+    realized = yang_zhang(clean_ohlc(bars.assign(date=days.strftime("%Y-%m-%d")).to_dict("records")))
+    assert realized > 0 and {options[k]["as_of"] for k in ("iv30", "iv_rank", "iv_rv")} == {_ASOF}
+    assert options["iv30"]["value"] == pytest.approx(25.9) == 100 * radar["iv30"] and options["iv_rank"]["value"] == radar["iv_rank"]
+    assert options["iv_rv"]["value"] == pytest.approx(25.9 - 100 * realized)
+
+
+def test_a_store_that_cannot_be_read_costs_its_figures_and_not_the_fit_and_the_answer_is_not_kept(served, monkeypatch):
+    def broken(*a, **k):
+        raise RuntimeError("the file is being replaced")
+    monkeypatch.setattr(read, "straddles_before", broken)
+    body = _get()
+    assert body["error"] is None and len(body["expiries"]) == len(body["options"]["moves"]) == 4
+    assert body["options"]["words"] == "The expected move could not be read (RuntimeError: the file is being replaced)."
+    assert body["options"]["unread"] == ["move"]
+    monkeypatch.setattr(read, "straddles_before", lambda *a: [])
+    whole = read.iv_history
+    monkeypatch.setattr(read, "iv_history", broken)
+    options = _get()["options"]                                         # an expiry without quotes is no failed read
+    assert options["unread"] == ["volatility"] and options["words"].startswith("The volatility figures could not be read (")
+    monkeypatch.setattr(read, "iv_history", whole)
+    assert _get()["options"]["words"] is None and served == ["TST", "TST", "TST"]
+
+
+def test_put_minus_call_volatility_is_read_at_25_delta_of_each_expiry_on_the_root_that_was_fitted(served, monkeypatch):
+    _, rows, *_ = engine.stored_chain("TST")
+    near, far, *_ = _expiries()
+    deltas = {(near, "P", 90.0): (-0.24, 0.36), (near, "C", 110.0): (0.26, 0.29), (near, "P", 86.0): (-0.18, 0.41), (far, "P", 90.0): (-0.25, 0.33)}
+    chain = [{**r, **dict(zip(("delta", "iv"), deltas.get((r["expiry"], r["option_type"], r["strike"]), (0.5, 0.3))))} for r in rows]
+    other = [{**r, "root": "TSTX", "delta": -0.25 if r["option_type"] == "P" else 0.25, "iv": 0.9} for r in chain[:4]]
+    monkeypatch.setattr(engine, "stored_chain", lambda t, s=None: (_ASOF, chain + other, _SPOT, None))
+    skew = _get()["skew"]
+    assert [s["date"] for s in skew] == _expiries()
+    assert [skew[0][k] for k in ("put", "call", "skew")] == pytest.approx([0.36, 0.29, 0.07])
+    assert [skew[1][k] for k in ("put", "call", "skew")] == [None] * 3              # one side alone is no gap
+    assert _get("?ticker=ZZZZ")["skew"] == []
+
+
 def test_a_name_without_a_fit_says_v1s_sentence_and_is_marked_in_the_list(served):
     body = _get("?ticker=thin")
     assert body["ticker"] == "THIN" and body["error"].startswith("No expiry could be fitted for THIN.")
@@ -131,7 +207,6 @@ def test_a_number_that_is_none_is_null_and_another_site_starts_no_fit(served, mo
 
 
 def test_an_unreadable_list_is_said_and_asked_for_again(served, monkeypatch):
-    from revenuechaser.rcdata import read
     asked = []
 
     def unreadable():
@@ -154,5 +229,7 @@ def test_the_web_sample_has_the_shape_of_the_answer(served):
     assert sorted(sample["aldr"]["expiries"][0]) == sorted(body["expiries"][0])
     for part in ("curve", "smile", "greeks", "quantiles"):
         assert sorted(sample["aldr"]["expiries"][0][part]) == sorted(body["expiries"][0][part])
+    assert sorted(sample["aldr"]["options"]) == sorted(body["options"]) and sorted(sample["aldr"]["skew"][0]) == sorted(body["skew"][0])
+    assert sorted(sample["aldr"]["options"]["moves"][0]) == sorted(body["options"]["moves"][0])
     assert sorted(sample["aldr"]["map"]["measures"][0]) == sorted(body["map"]["measures"][0])
     assert v2_split.REFRESH_WORDS in sample["aldr"]["help"]

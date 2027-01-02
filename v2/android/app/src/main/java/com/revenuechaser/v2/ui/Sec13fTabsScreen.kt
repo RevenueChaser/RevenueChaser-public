@@ -46,7 +46,7 @@ import kotlinx.serialization.json.JsonObject
 import java.net.URLEncoder
 
 /*
- * The Investors, ETFs and Congress tabs of SEC 13F on the phone (the board's plan, section 5): the web's three tabs with a card
+ * The Investors, ETFs, Congress and Insiders tabs of SEC 13F on the phone (the board's plan, section 5): the web's four tabs with a card
  * for each row. Each is a live read of the store through `Sec13fState`; every figure and sentence is `Sec13fTabs.kt`.
  */
 
@@ -109,7 +109,7 @@ private class Listing(val first: Sort, show: Int) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun F13OtherTab(
-    ui: F13UiState, run: F13Run?, congress: F13Answer<F13Congress>, asks: F13Asks, onList: (String) -> Boolean, onWatch: (String) -> Unit, asof: String?, onAgain: () -> Unit, banners: @Composable () -> Unit,
+    ui: F13UiState, run: F13Run?, congress: F13Answer<F13Congress>, insiders: F13Answer<F13Insiders>, asks: F13Asks, onList: (String) -> Boolean, onWatch: (String) -> Unit, asof: String?, onAgain: () -> Unit, banners: @Composable () -> Unit,
 ) {
     val c = LocalRc.current
     var sorting by remember { mutableStateOf<Pair<List<ScreenColumn>, Listing>?>(null) }
@@ -118,6 +118,7 @@ internal fun F13OtherTab(
     val body = when (ui.place.tab) {
         "Investors" -> if (ui.place.group) groupTab(ui, run, asks, asof, onAgain) else filerTab(ui, asks, row, onSort)
         "ETFs" -> etfTab(ui, asks, row, onSort)
+        "Insiders" -> insidersTab(ui, insiders, asks, row, onSort)
         else -> congressTab(ui, congress, row, onSort)
     }
     val under = if (ui.place.tab == "Investors") investorsCards(asks) else null
@@ -346,6 +347,42 @@ private fun congressTab(ui: F13UiState, got: F13Answer<F13Congress>, row: @Compo
     }
 }
 
+// ── Insiders ──
+
+private const val FORM4 =
+    "From the officers', directors' and 10% owners' Form 4 filings, due within two business days of the trade. One row per insider, day and kind of trade. All adds the grants, option exercises, shares kept for tax, gifts and the like. Shares and prices as filed, before any later split; the price is the average of the day."
+
+@Composable
+private fun insidersTab(ui: F13UiState, got: F13Answer<F13Insiders>, asks: F13Asks, row: @Composable (F13Drawn) -> Unit, onSort: (List<ScreenColumn>, Listing) -> Unit): LazyListScope.() -> Unit {
+    val query = settled(ui.place.insiderQuery, 150)
+    val all = ui.place.insidersAll
+    val names by produceState(emptyMap<String, String>()) { value = asks.names() }
+    val list = remember { Listing(Sort("filed", true), STEP) }
+    // Another search starts at its first rows and keeps the sort.
+    LaunchedEffect(query, all) { list.show = STEP }
+    val found = remember(got.body, query, all, names) { got.body?.matching(query, all, names).orEmpty() }
+    val rows = remember(found, list.sort) { f13Ranked(found, list.sort) }
+    return {
+        item {
+            CoPanel {
+                RcTitle("Trades by insiders")
+                RcSegmented(listOf("sided" to "Buys and sales", "all" to "All"), if (all) "all" else "sided", Modifier) { ui.place = ui.place.copy(insidersAll = it == "all") }
+                RcField(ui.place.insiderQuery, "Search a ticker, company or insider", { ui.place = ui.place.copy(insiderQuery = it.take(F13_TEXT_MAX)) }, Modifier.fillMaxWidth())
+                got.body?.let { d ->
+                    CoQuiet(d.caption(found, query))
+                    if (rows.isNotEmpty()) Row { RcButton(sortLabel(F13_INSIDER_COLUMNS, list.sort), { onSort(F13_INSIDER_COLUMNS, list) }) }
+                }
+            }
+        }
+        answer(got, "Loading the trades…", "No trade to list.", "The insiders' trades could not be read") {
+            items(rows.take(list.show), key = { "insider-${it.id}" }) { r -> row(names[r.title]?.ifEmpty { null }?.let(r::named) ?: r) }
+            val left = rows.size - list.show
+            if (left > 0) item { RcButton("Show ${minOf(STEP, left)} more of ${coWhole(rows.size)}", { list.show += STEP }, Modifier.fillMaxWidth()) }
+        }
+        item { CoPanel { CoQuiet(FORM4) } }
+    }
+}
+
 /** Who, and the report as a link where its address is one of the two official ones. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -446,7 +483,7 @@ private fun F13RowCard(r: F13Drawn, onList: Boolean, onWatch: () -> Unit) {
             r.tag?.let { Chip(it, c.amber, c.amberSoft) }
         }
         val n = if (r.figures.size == 4) 2 else 3
-        r.figures.chunked(n).forEach { line -> F13Columns(n, line) { F13Figure(it.label, it.text, it.tone, it.filed?.let { said -> said to "zero" }, it.filed != null) } }
+        r.figures.chunked(n).forEach { line -> F13Columns(n, line) { F13Figure(it.label, it.text, it.tone, (it.filed ?: it.under)?.let { said -> said to "zero" }, it.filed != null) } }
         r.link?.let { Reported(r.foot, it, r.after) }
     }
 }

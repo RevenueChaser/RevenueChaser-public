@@ -59,6 +59,14 @@
 .rc-tk-trades :is(th, td):nth-child(4) { width: 12%; }
 .rc-tk-trades :is(th, td):nth-child(n + 5) { width: 11%; }
 
+.rc-tk-figures { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.rc-tk-figures :is(th, td) { padding: var(--sp-1) 0; border-bottom: 1px solid var(--grid); font-weight: 400; text-align: right; white-space: nowrap; }
+.rc-tk-figures thead th { color: var(--muted); font-size: var(--fs-xs); font-weight: 500; }
+.rc-tk-figures :is(th, td):first-child { color: var(--muted); text-align: left; white-space: normal; }
+.rc-tk-figures td { color: var(--bright); }
+.rc-tk-figures td:last-child { width: 64px; color: var(--muted); font-size: var(--fs-xs); }
+.rc-tk-figures [data-lead] > :is(th, td:nth-child(2)) { color: var(--bright); font-weight: 600; }
+
 .rc-tk-foot { display: flex; flex-direction: column; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
 .rc-tk-foot b { font-weight: 400; }
 .rc-tk-foot span:not(:last-child)::after { content: ' · '; }

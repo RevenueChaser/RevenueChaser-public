@@ -4,8 +4,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { CategoricalChartBlocked, seriesTokens } from '../components/series';
 import type { ChartBody } from '../board/envelope';
 import {
-  congressCaption, congressRows, etfRows, etfTiles, filerRows, filerTiles, flowBodies, holdingsBody, HOME, managersOf, matchTrades, placeFrom, placeToSearch,
-  placeToView, remember, reportedCaption, sectorBodies, styleLines, tradeOf, withRemembered, type Congress, type Etf, type Filer, type Lines, type Place, type ReportedBy, type TypePart,
+  CONGRESS_COLUMNS, congressCaption, congressRows, etfRows, etfTiles, filerRows, filerTiles, flowBodies, holdingsBody, HOME, insiderCaption, insiderRows, managersOf, matchInsiders, matchTrades, placeFrom, placeToSearch,
+  placeToView, remember, reportedCaption, sectorBodies, styleLines, tradeOf, withRemembered, type Congress, type Etf, type FiledTrades, type Filer, type Lines, type Place, type ReportedBy, type TypePart,
 } from './tabs';
 import sample from './tabs.sample.json';
 
@@ -30,13 +30,14 @@ describe('where the reader is', () => {
   };
 
   it('an address and a place are each other, and the address says only the picks of the open tab (OF13)', () => {
-    const place: Place = { tab: 'Investors', mode: 'filer', filer: '901', window: 'all', type: 'esg', etf: 'VTI', etfQuarter: '2026q2', congressQuery: 'hale' };
+    const place: Place = { tab: 'Investors', mode: 'filer', filer: '901', window: 'all', type: 'esg', etf: 'VTI', etfQuarter: '2026q2', congressQuery: 'hale', insiderQuery: 'brio', insiderTrades: 'all' };
     expect(said(place)).toBe('board=module_sec_13f&sort=value&tab=investors&filer=901&window=all');
     expect(said({ ...place, mode: 'group' })).toBe('board=module_sec_13f&sort=value&tab=investors&mode=group&type=esg');
     expect(said({ ...place, tab: 'ETFs' })).toBe('board=module_sec_13f&sort=value&tab=etfs&etf=VTI&etfQuarter=2026q2');
     expect(said({ ...place, tab: 'Congress' })).toBe('board=module_sec_13f&sort=value&tab=congress&congressQuery=hale');
     expect(said(HOME)).toBe('board=module_sec_13f&sort=value');
-    for (const tab of ['Investors', 'ETFs', 'Congress'] as const) expect(read(said({ ...place, tab })).tab).toBe(tab);
+    expect(said({ ...place, tab: 'Insiders' })).toBe('board=module_sec_13f&sort=value&tab=insiders&insiderQuery=brio&insiderTrades=all');
+    for (const tab of ['Investors', 'ETFs', 'Congress', 'Insiders'] as const) expect(read(said({ ...place, tab })).tab).toBe(tab);
     const view = placeToView(place) as Record<string, unknown>;
     expect(placeFrom((key) => view[key])).toEqual(place);
   });
@@ -47,7 +48,7 @@ describe('where the reader is', () => {
     expect(placeToView(HOME)).toMatchObject({ filer: '1067983', etf: 'VTI', type: 'value_investor' });
     const long = 'a'.repeat(61);
     const read = placeFrom(() => long);
-    expect(read).toEqual({ ...HOME, congressQuery: long.slice(0, 60) });
+    expect(read).toEqual({ ...HOME, congressQuery: long.slice(0, 60), insiderQuery: long.slice(0, 60) });
     window.localStorage.setItem('rc.sec13f.filer', long);
     expect(withRemembered(HOME).filer).toBeNull();
     window.localStorage.clear();
@@ -162,16 +163,62 @@ describe('Congress (OF16)', () => {
     expect(rows[1].drawn.member).toEqual({ text: 'Imani Ortega', sub: 'House · TX-05 · spouse' });
   });
 
+  it("the share's move since the trade stands over SPY's, and only a bought share has a tone (#3268)", () => {
+    const rows = congressRows(congress.rows, now);
+    expect(CONGRESS_COLUMNS.at(-1)).toMatchObject({ key: 'since', label: 'Price since', subSort: { key: 'spy', label: 'SPY' } });
+    expect(rows[0].drawn.since).toEqual({ text: '+12.4%', tone: 'pos', sub: 'SPY +2.6%' });
+    expect(rows[8].drawn.since).toMatchObject({ text: '-22.8%', tone: 'neg' });
+    expect(rows[4].drawn.since).toMatchObject({ text: 'unchanged', tone: 'zero' });
+    expect([congress.rows[1].tag, rows[1].drawn.since]).toEqual(['option', { text: '-6.3%', tone: 'zero', sub: 'SPY +2.7%' }]);
+    expect([congress.rows[5].type, rows[5].drawn.since.tone, rows[5].drawn.since.text]).toEqual(['sell', 'zero', '+15.7%']); // the price rose: no gain to who sold
+    expect(rows[6].drawn.since).toMatchObject({ text: '+41.2%', sub: 'SPY +3.2% · to Dec 4' }); // its last stored close
+    expect([rows[7].drawn.since, rows[7].row.cells.since]).toEqual([{ text: '—', tone: 'zero' }, null]); // not listed
+    expect(congressRows([{ ...congress.rows[0], since: { pct: 1, spy: null, to: null } }], now)[0].drawn.since.sub).toBe('');
+    expect(congressCaption({ ...congress, priced_to: null }, 60, '', now)).toMatch(/The prices could not be read, so Price since is empty\.$/);
+  });
+
   it('searches ticker, company and member, and the caption counts what is shown and what is not', () => {
     const hale = matchTrades(congress.rows, ' hale ');
     expect(hale).toHaveLength(20);
     expect(matchTrades(congress.rows, 'brio holdings')).toHaveLength(5);
     expect(congressCaption(congress, 60, '', now)).toBe(
-      '60 trades reported in the last 365 days, newest report first (Dec 18). Not listed: 1 whose asset we could not match to a US ticker (such as municipal and Treasury bonds). 1 repeated on a later report, shown once.',
+      '60 trades reported in the last 365 days, newest report first (Dec 18). Not listed: 1 whose asset we could not match to a US ticker (such as municipal and Treasury bonds). 1 repeated on a later report, shown once. Price since: the share\'s move from the close of the trade day to Dec 22, without dividends, and SPY\'s over the same days.',
     );
     expect(congressCaption(congress, 20, 'hale', now)).toMatch(/^20 of 60 trades reported/);
     expect(congressCaption(congress, 0, 'zz', now)).toBe('No trade matches.');
     expect(congressCaption({ ...congress, rows: [] }, 0, '', now)).toBe('No trade to list.');
+  });
+});
+
+describe('Insiders (#3259)', () => {
+  const filed = sample.insiders as unknown as FiledTrades;
+  const nameOf = (ticker: string) => (ticker === 'BRIO' ? 'Brio Foods Holding' : '');
+
+  it('a trade says what it was; only a buy or a sale on the open market has a tone', () => {
+    const rows = insiderRows(filed.rows, nameOf, now).map((r) => r.drawn);
+    const of = (who: string, trade: string) => rows.find((r) => r.insider.text.startsWith(who) && r.trade.text === trade);
+    expect(of('Ortega Imani', 'Buy')).toEqual({
+      ticker: { text: 'BRIO', sub: 'Brio Foods Holding' }, insider: { text: 'Ortega Imani', sub: 'Director' }, trade: { text: 'Buy', tone: 'pos', sub: '' },
+      traded: { text: 'Dec 21', sub: 'filed Dec 22' }, shares: { text: '5,000' }, price: { text: '$41.17' }, value: { text: '$206K' },
+    });
+    expect(of('Hale Rowan', 'Sale')?.trade).toEqual({ text: 'Sale', tone: 'neg', sub: '10b5-1 plan' });
+    expect(of('Verne Sol', 'Shares kept for tax')?.trade).toEqual({ text: 'Shares kept for tax', tone: 'zero', sub: '' });
+    expect(of('Marsh Dana', 'Grant')).toMatchObject({ price: { text: '—' }, value: { text: '—' } });
+    expect(of('Harbor Lane Capital LP', 'Buy')?.insider.text).toBe('Harbor Lane Capital LP and 2 more');
+  });
+
+  it('shows the open market first, searches ticker, company and insider, and the caption counts what is shown', () => {
+    const sided = matchInsiders(filed.rows, '', false, nameOf);
+    expect([filed.rows.length, sided.length]).toEqual([62, 58]);
+    expect(matchInsiders(filed.rows, ' brio foods ', true, nameOf).map((t) => t.trade)).toEqual(['Buy', 'Shares kept for tax']);
+    expect(matchInsiders(filed.rows, 'lund', false, nameOf).every((t) => t.name === 'Lund Petra' && t.side !== null)).toBe(true);
+    expect(insiderCaption(filed, sided, '', now)).toBe('Filed in the last 30 days, newest first (Dec 22): 14 buys and 44 sales on the open market.');
+    expect(insiderCaption(filed, filed.rows, '', now)).toMatch(/on the open market, 4 other trades\.$/);
+    expect(insiderCaption(filed, [], 'zz', now)).toBe('No trade matches.');
+    const cut = { ...filed, total: 12345 };
+    expect(insiderCaption(cut, filed.rows, '', now)).toMatch(/4 other trades\. Listed: the newest 62 of 12,345 trades\.$/);
+    expect(insiderCaption(cut, [], 'zz', now)).toBe('No trade matches among the newest 62 of 12,345 trades.');
+    expect(insiderCaption({ ...filed, total: 0, rows: [] }, [], '', now)).toBe('No trade filed in the last 30 days.');
   });
 });
 

@@ -14,11 +14,16 @@ The payload file of the v1 page was 3.52 MB gzip on 6 Dec 2026 and grows with th
 from __future__ import annotations
 
 import hashlib
+import logging
 import math
 import re
+from bisect import bisect_right
+from datetime import date, timedelta
 
 from revenuechaser.core.html_safe import plain
 from revenuechaser.module_sec_13f import report
+
+logger = logging.getLogger(__name__)
 
 #: Bump it when a key of ``head`` or of a row pack changes its meaning.
 HEAD_VERSION = 1
@@ -257,3 +262,70 @@ def head(quarters: list[str], entries: list[dict], late: set[str], status: list[
         out["provider_health"] = {k: provider_health.get(k) for k in ("provider", "calls", "failed", "auth_error")}
         out["provider_health"]["failures"] = (provider_health.get("failures") or [])[:1]    # the banner names one
     return out
+
+
+INSIDER_DAYS = 30           # the insiders' trades of all names filed in this many days (#3259)
+INSIDER_MOST = 5000         # the trades sent with the grants and the rest among them; the buys and sales are sent whole
+#: What the Insiders tab reads of ``ownership.insider_trades_filed``' rows.
+INSIDER_FIELDS = ("ticker", "day", "filed", "name", "others", "role", "trade", "side", "shares", "price", "value", "notes")
+
+
+def insiders_view(rows: list[dict], most: int | None = None) -> dict:
+    """The Insiders tab's trades (#3259) from ``ownership.insider_trades_filed``, the newest filing first and the largest
+    of a day first: one row per insider, day and kind of trade, in the words of the ticker page's list.
+    ``rows`` are the first ``most`` of them, ``total`` counts them all."""
+    newest = sorted(rows, key=lambda r: (r["filed"], r["value"] or 0.0, r["ticker"], r["name"]), reverse=True)[:most]
+    return {"days": INSIDER_DAYS, "total": len(rows), "rows": [{k: r[k] for k in INSIDER_FIELDS} for r in newest]}
+
+
+#: What of a Congress trade the share's own price says something of; a bond with the company's ticker moves on its own.
+CONGRESS_SHARES = (None, "option", "ETF", "restricted stock")
+CONGRESS_RECENT = 400       # few report a trade later than this; years of closes are read for those only
+CONGRESS_FROM = date(2012, 4, 4)    # the STOCK Act: an earlier trade day (0001-01-05) is a misprint, and no close is read for it
+
+
+def congress_returns(trades: list[dict]) -> dict:
+    """``congress_view``'s trades each with ``since`` (#3268): ``pct``, the share's move in percent from the close of the
+    trade day (the last one before it on a day without a session) to its newest close, ``spy``, SPY's between the same two
+    sessions, and ``to``, the newest session where it is older than SPY's (the share stopped trading, or its bars are late).
+    Closes are on today's share basis (``ticker_bars``' ``split``), dividends not counted. ``since`` is None for a trade
+    without a date the law covers, one with no session after it, and a share without a stored close: most delisted shares,
+    since the prices store holds the names we keep now. ``priced_to`` is SPY's newest session, None
+    where the prices could not be read: the trades are listed all the same."""
+    from revenuechaser.core import calendar
+    from revenuechaser.core.ownership import SPLIT_LOOKBACK_DAYS
+    from revenuechaser.rcdata import read
+
+    oldest: dict[str, date] = {}
+    for t in trades:
+        day = date.fromisoformat(t["traded"]) if t["traded"] else date.min
+        if day >= CONGRESS_FROM and t["tag"] in CONGRESS_SHARES:
+            oldest[t["ticker"]] = min(oldest.get(t["ticker"], day), day)
+    closes: dict[str, tuple[list[date], list[float]]] = {}
+    try:
+        oldest["SPY"] = min(oldest.values(), default=calendar.today_ny())
+        recent = calendar.today_ny() - timedelta(days=CONGRESS_RECENT)
+        for late in (False, True):
+            of = [t for t, day in oldest.items() if (day < recent) is late]
+            if of:
+                bars = read.ticker_bars(of, start=min(oldest[t] for t in of) - timedelta(days=SPLIT_LOOKBACK_DAYS), basis="split")
+                for ticker, mine in bars.groupby("ticker"):
+                    closes[ticker] = [d.date() for d in mine["session_date"]], [float(c) for c in mine["close"]]
+    except Exception as exc:  # noqa: BLE001 - the trades are the tab; a return that is not there is an empty cell
+        logger.warning("Congress trades without their returns, prices unread: %s: %s", type(exc).__name__, exc)
+        closes = {}
+    spy = dict(zip(*closes.get("SPY", ((), ()))))
+    newest = max(spy, default=None)
+
+    def since(t: dict) -> dict | None:
+        days, prices = closes.get(t["ticker"], ((), ()))
+        if not days or not t["traded"] or t["tag"] not in CONGRESS_SHARES:
+            return None
+        day = date.fromisoformat(t["traded"])
+        i = bisect_right(days, day) - 1
+        if i < 0 or i == len(days) - 1 or (day - days[i]).days > SPLIT_LOOKBACK_DAYS or not prices[i]:
+            return None
+        a, b = spy.get(days[i]), spy.get(days[-1])
+        return {"pct": _round(100 * (prices[-1] / prices[i] - 1), 2), "spy": _round(100 * (b / a - 1), 2) if a and b else None,
+                "to": days[-1].isoformat() if newest and days[-1] < newest else None}
+    return {"rows": [{**t, "since": since(t)} for t in trades], "priced_to": newest.isoformat() if newest else None}

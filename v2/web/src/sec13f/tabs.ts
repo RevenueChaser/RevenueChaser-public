@@ -1,6 +1,8 @@
-/** The Investors, ETFs and Congress tabs as the screen reads them (the board's plan, section 4.5): what the dashboard
- * answers, and v1's words for it (`module_sec_13f/report.py` `INVESTORS_JS`, `ETFS_JS`, `CONGRESS_JS`). Pure. */
+/** The Investors, ETFs, Congress and Insiders tabs as the screen reads them (the board's plan, section 4.5): what the dashboard
+ * answers, and v1's words for it (`module_sec_13f/report.py` `INVESTORS_JS`, `ETFS_JS`, `CONGRESS_JS`); Insiders is v2's own. Pure. */
 import type { ChartBody, ColumnSpec, Row } from '../board/envelope';
+import { compact, num, price } from '../format/format';
+import type { InsiderTrade } from '../ticker/data';
 import { money, quarterOf, shares, type Head } from './data';
 
 /** The numbers of one of v1's figures (`module_sec_13f/v2_split.lines_of`). */
@@ -41,22 +43,25 @@ export type Trade = {
   filed: string;
   lag: number | null;
   url: string | null;
+  /** The share's move in percent from the trade day's close to its newest, and SPY's over the same sessions (#3268). `to`
+   * is that newest session where it is an old one. */
+  since?: { pct: number; spy: number | null; to: string | null } | null;
 };
-export type Congress = { days: number; rows: Trade[]; no_ticker: number; repeats: number; paper: Array<{ member: string | null; office: string; filed: string; url: string | null }> };
+export type Congress = { days: number; priced_to?: string | null; rows: Trade[]; no_ticker: number; repeats: number; paper: Array<{ member: string | null; office: string; filed: string; url: string | null }> };
 
 const count = (v: number | null | undefined) => (v === null || v === undefined ? '—' : Math.round(v).toLocaleString('en-US'));
 const pct = (v: number | null | undefined, digits = 1) => (v === null || v === undefined ? '—' : `${v.toFixed(digits)}%`);
 const share = (v: number | null | undefined) => pct(v === null || v === undefined ? v : v * 100);
 
 /* ── what the tabs remember ────────────────────────────────────────────── */
-export const TABS = ['Tickers', 'Investors', 'ETFs', 'Congress'] as const;
+export const TABS = ['Tickers', 'Investors', 'ETFs', 'Congress', 'Insiders'] as const;
 export type Tab = (typeof TABS)[number];
 const asTab = (key: unknown): Tab => TABS.find((t) => t.toLowerCase() === key) ?? 'Tickers';
 export const WINDOWS: ReadonlyArray<[key: string, label: string]> = [['12', '3 years'], ['20', '5 years'], ['all', 'All quarters']];
 
 /** Where the reader is on the board beside the Tickers table. Null: v1's default, or the last one picked here. */
-export type Place = { tab: Tab; mode: 'filer' | 'group'; filer: string | null; window: string; type: string | null; etf: string | null; etfQuarter: string | null; congressQuery: string };
-export const HOME: Place = { tab: 'Tickers', mode: 'filer', filer: null, window: '20', type: null, etf: null, etfQuarter: null, congressQuery: '' };
+export type Place = { tab: Tab; mode: 'filer' | 'group'; filer: string | null; window: string; type: string | null; etf: string | null; etfQuarter: string | null; congressQuery: string; insiderQuery: string; insiderTrades: 'sided' | 'all' };
+export const HOME: Place = { tab: 'Tickers', mode: 'filer', filer: null, window: '20', type: null, etf: null, etfQuarter: null, congressQuery: '', insiderQuery: '', insiderTrades: 'sided' };
 const SEGMENT = /^[A-Za-z0-9_:+-]+(\.[A-Za-z0-9_:+-]+)*$/; // the door's own rule for a piece of a path
 const TEXT_MAX = 60; // `core/view_store.py` keeps no longer text in a saved view
 const id = (v: unknown) => (typeof v === 'string' && v.length <= TEXT_MAX && SEGMENT.test(v) ? v : null);
@@ -67,7 +72,10 @@ export const DEFAULTS: Head['defaults'] = { filer: '1067983', etf: 'VTI', type: 
  * open their tab too. */
 export function placeFrom(read: (key: string) => unknown, hash = ''): Place {
   const window = read('window');
-  const congress = read('congressQuery');
+  const text = (key: string) => {
+    const v = read(key);
+    return typeof v === 'string' ? v.slice(0, TEXT_MAX) : '';
+  };
   return {
     tab: asTab(read('tab') ?? hash.slice(1)),
     mode: read('mode') === 'group' ? 'group' : 'filer',
@@ -76,12 +84,14 @@ export function placeFrom(read: (key: string) => unknown, hash = ''): Place {
     type: id(read('type')),
     etf: id(read('etf')),
     etfQuarter: id(read('etfQuarter')),
-    congressQuery: typeof congress === 'string' ? congress.slice(0, TEXT_MAX) : '',
+    congressQuery: text('congressQuery'),
+    insiderQuery: text('insiderQuery'),
+    insiderTrades: read('insiderTrades') === 'all' ? 'all' : 'sided',
   };
 }
 /** What the address says of the place: the tab and the picks of that tab, each where it is not the default. */
 export function placeToSearch(place: Place, q: URLSearchParams): void {
-  const mine: Record<Tab, Array<keyof Place>> = { Tickers: [], Investors: ['mode', ...(place.mode === 'filer' ? (['filer', 'window'] as const) : (['type'] as const))], ETFs: ['etf', 'etfQuarter'], Congress: ['congressQuery'] };
+  const mine: Record<Tab, Array<keyof Place>> = { Tickers: [], Investors: ['mode', ...(place.mode === 'filer' ? (['filer', 'window'] as const) : (['type'] as const))], ETFs: ['etf', 'etfQuarter'], Congress: ['congressQuery'], Insiders: ['insiderQuery', 'insiderTrades'] };
   for (const key of Object.keys(HOME) as Array<keyof Place>) {
     const value = key === 'tab' ? place.tab.toLowerCase() : place[key];
     const said = key === 'tab' ? place.tab !== HOME.tab : mine[place.tab].includes(key) && value !== HOME[key];
@@ -262,15 +272,24 @@ export const CONGRESS_COLUMNS: ColumnSpec[] = [
   { key: 'trade', label: 'Trade', kind: 'text' },
   { key: 'amount', label: 'Amount', kind: 'text', sortable: false }, // a band in words: nothing to rank by
   { key: 'traded', label: 'Traded', kind: 'text', subSort: { key: 'filed', label: 'Filed', about: 'the day it was filed' } },
+  { key: 'since', label: 'Price since', kind: 'number', subSort: { key: 'spy', label: 'SPY', about: 'what SPY did over the same days' } },
 ];
+/** Only a bought share has a tone: a price that rose is no gain to one who sold, and an option is not the share. */
+function sinceOf(t: Trade, now: Date): Drawn {
+  if (!t.since) return { text: '—', tone: 'zero' };
+  const { pct: own, spy, to } = t.since;
+  const drawn = moved(own);
+  return { ...drawn, tone: tradeOf(t).tone === 'pos' && drawn.text !== 'unchanged' ? drawn.tone : 'zero', sub: (spy === null ? '' : `SPY ${moved(spy).text}`) + (to === null ? '' : `${spy === null ? '' : ' · '}to ${dayOf(to, now)}`) };
+}
 export const congressRows = (trades: readonly Trade[], now: Date): Drawing[] =>
   trades.map((t, i) => ({
-    row: { id: String(i), symbol: t.ticker, cells: { ticker: t.ticker, member: t.member, trade: tradeOf(t).text, amount: t.amount, traded: t.traded, filed: t.filed } },
+    row: { id: String(i), symbol: t.ticker, cells: { ticker: t.ticker, member: t.member, trade: tradeOf(t).text, amount: t.amount, traded: t.traded, filed: t.filed, since: t.since?.pct ?? null, spy: t.since?.spy ?? null } },
     drawn: {
       ticker: { text: t.ticker, tag: t.tag ?? undefined, sub: t.asset ?? '' },
       member: { text: t.member || '—', sub: t.office + (t.owner ? ` · ${t.owner}` : '') },
       trade: tradeOf(t),
       traded: { text: dayOf(t.traded, now), sub: t.date_bad ? 'date unreadable · ' : '', link: { text: `filed ${dayOf(t.filed, now)}`, url: t.url }, after: t.lag === null ? '' : ` · ${t.lag} d` },
+      since: sinceOf(t, now),
     },
   }));
 export function matchTrades(trades: readonly Trade[], query: string): readonly Trade[] {
@@ -285,8 +304,53 @@ export function congressCaption(d: Congress, hits: number, query: string, now: D
     (query.trim() === '' ? '' : `${n(hits)} of `) +
     `${n(d.rows.length)} trades reported in the last ${d.days} days, newest report first (${dayOf(d.rows[0].filed, now)}).` +
     (d.no_ticker ? ` Not listed: ${n(d.no_ticker)} whose asset we could not match to a US ticker (such as municipal and Treasury bonds).` : '') +
-    (d.repeats ? ` ${n(d.repeats)} repeated on a later report, shown once.` : '')
+    (d.repeats ? ` ${n(d.repeats)} repeated on a later report, shown once.` : '') +
+    (d.priced_to ? ` Price since: the share's move from the close of the trade day to ${dayOf(d.priced_to, now)}, without dividends, and SPY's over the same days.` : d.priced_to === null ? ' The prices could not be read, so Price since is empty.' : '')
   );
+}
+
+/* ── Insiders ──────────────────────────────────────────────────────────── */
+/** The ticker page's rows (`InsiderTrade`), each with its ticker and the day it was first filed. */
+export type FiledTrade = InsiderTrade & { ticker: string; filed: string };
+/** `total`: of all trades filed in those days, of which the newest are in `rows`. */
+export type FiledTrades = { days: number; total: number; rows: FiledTrade[] };
+export const INSIDER_COLUMNS: ColumnSpec[] = [
+  { key: 'ticker', label: 'Ticker', kind: 'text' },
+  { key: 'insider', label: 'Insider', kind: 'text' },
+  { key: 'trade', label: 'Trade', kind: 'text' },
+  { key: 'traded', label: 'Traded', kind: 'text', subSort: { key: 'filed', label: 'Filed', about: 'the day it was filed' } },
+  { key: 'shares', label: 'Shares', kind: 'number' },
+  { key: 'price', label: 'Price', kind: 'number' },
+  { key: 'value', label: 'Value', kind: 'number' },
+];
+const SIDES = { buy: 'pos', sale: 'neg' } as const;
+export const insiderRows = (trades: readonly FiledTrade[], nameOf: (ticker: string) => string, now: Date): Drawing[] =>
+  trades.map((t, i) => ({
+    row: { id: String(i), symbol: t.ticker, cells: { ticker: t.ticker, insider: t.name, trade: t.trade, traded: t.day, filed: t.filed, shares: t.shares, price: t.price, value: t.value } },
+    drawn: {
+      ticker: { text: t.ticker, sub: nameOf(t.ticker) },
+      insider: { text: t.others === 0 ? t.name : `${t.name} and ${t.others} more`, sub: t.role },
+      trade: { text: t.trade, tone: t.side === null ? 'zero' : SIDES[t.side], sub: t.notes.join(' · ') },
+      traded: { text: dayOf(t.day, now), sub: `filed ${dayOf(t.filed, now)}` },
+      shares: { text: num(t.shares) },
+      price: { text: price(t.price, '$') },
+      value: { text: compact(t.value, '$') },
+    },
+  }));
+/** The trades of a ticker, a company or an insider: the buys and sales on the open market, or `all`. */
+export function matchInsiders(trades: readonly FiledTrade[], query: string, all: boolean, nameOf: (ticker: string) => string): readonly FiledTrade[] {
+  const q = query.trim().toLowerCase();
+  return trades.filter((t) => (all || t.side !== null) && (q === '' || [t.ticker, nameOf(t.ticker), t.name].some((s) => s.toLowerCase().includes(q))));
+}
+export function insiderCaption(d: FiledTrades, shown: readonly FiledTrade[], query: string, now: Date): string {
+  const count = (side: InsiderTrade['side'], word: string) => {
+    const n = shown.filter((t) => t.side === side).length;
+    return `${n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`;
+  };
+  const cut = d.total > d.rows.length ? `the newest ${d.rows.length.toLocaleString('en-US')} of ${d.total.toLocaleString('en-US')} trades` : '';
+  if (shown.length === 0) return query.trim() === '' ? `No trade filed in the last ${d.days} days.` : `No trade matches${cut === '' ? '' : ` among ${cut}`}.`;
+  const other = shown.some((t) => t.side === null) ? `, ${count(null, 'other trade')}` : '';
+  return `Filed in the last ${d.days} days, newest first (${dayOf(d.rows[0].filed, now)}): ${count('buy', 'buy')} and ${count('sale', 'sale')} on the open market${other}.${cut === '' ? '' : ` Listed: ${cut}.`}`;
 }
 
 /* ── the two cards under Investors ─────────────────────────────────────── */

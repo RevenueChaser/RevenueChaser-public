@@ -12,7 +12,7 @@ import type { Answer as Financials } from '../financials/data';
 import { asofText, compact, pct, price as money, signTone } from '../format/format';
 import type { Card as CallCard, Stored } from '../news/data';
 import { panelName, useWatchLists, WatchSheet } from '../screener/watch';
-import { AnalystCard, BoardCard, CardShell, Go, InsiderCard, NewsCard, Valuation, type Read } from './cards';
+import { AnalystCard, BoardCard, CardShell, Go, InsiderCard, NewsCard, OptionsCard, ShortCard, Valuation, type Read } from './cards';
 import { boardHref, chartOf, priced, RANGES, rangeFrom, reportsOn, RETURNS, tickerFrom, type Answer, type Insiders, type InsiderTrade, type Price, type Range } from './data';
 import './ticker.css';
 
@@ -128,6 +128,8 @@ function Company({ ticker, address }: { ticker: string | null; address: string }
             </div>
             {d.insiders !== null && <InsiderCard d={d.insiders} nowMs={nowMs} />}
             <div className="rc-tk-cards" data-rc="ticker-cards">
+              {d.options && <OptionsCard d={d.options} nowMs={nowMs} />}
+              {d.short && <ShortCard d={d.short} nowMs={nowMs} />}
               {V2_BOARDS.map(({ key }) => {
                 if (key === 'module_news') return <NewsCard key={key} ticker={ticker} stored={stored} call={call} nowMs={nowMs} />;
                 const card = shown.find((c) => c.board === key);
@@ -151,6 +153,8 @@ function Company({ ticker, address }: { ticker: string | null; address: string }
                 <Go href={boardHref('module_oipd', ticker)}>Implied Probability</Go> is fitted from the stored option chain when it opens.
               </p>
               {d.analysts?.state === 'absent' && <p>{d.analysts.words}</p>}
+              {d.options?.state === 'absent' && <p>{d.options.words}</p>}
+              {d.short?.state === 'absent' && <p>{d.short.words}</p>}
               {d.insiders?.state === 'absent' && <p>{d.insiders.words}</p>}
               <p>{`No card on this page for ${noCompany(d)}.`}</p>
             </footer>

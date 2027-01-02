@@ -532,4 +532,4 @@ fun f13ViewState(filters: FilterState, query: String, sort: Sort?, showEmpty: Bo
         "showEmpty" to JsonPrimitive(showEmpty),
     ),
 )
-val F13_VIEW_KEYS = setOf("filters", "query", "sort", "showEmpty", "tab", "mode", "filer", "window", "type", "etf", "etfQuarter", "congressQuery")
+val F13_VIEW_KEYS = setOf("filters", "query", "sort", "showEmpty", "tab", "mode", "filer", "window", "type", "etf", "etfQuarter", "congressQuery", "insiderQuery", "insiderTrades")

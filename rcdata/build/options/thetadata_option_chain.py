@@ -469,7 +469,12 @@ def iv30(session: date, rows: list[dict]) -> float | None:
     for r in rows:
         if (r["expiry"] - session).days >= IV_MIN_DTE:
             by.setdefault(r["expiry"], []).append(r)
-    pts = sorted(((e - session).days, v) for e, g in by.items() if (v := atm_iv(g)))
+    return iv_at_30([((e - session).days, v) for e, g in by.items() if (v := atm_iv(g))])
+
+
+def iv_at_30(points: list[tuple[float, float]]) -> float | None:
+    """:func:`iv30`'s rule over ``(days to expiry, at-the-money IV)`` of the expiries it reads."""
+    pts = sorted(points)
     below = [p for p in pts if p[0] <= IV_DAYS]
     above = [p for p in pts if p[0] >= IV_DAYS]
     if below and above:

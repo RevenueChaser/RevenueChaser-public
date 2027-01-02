@@ -162,6 +162,7 @@ ROUTES: tuple[Route, ...] = (
         "/api/sec_13f/etfs",
         "/api/sec_13f/etfs/{etf}",
         "/api/sec_13f/congress",
+        "/api/sec_13f/insiders",
         # LEAPS (same plan, step 8): one session of the board, read live as v1's page is. The board has no job to start.
         "/api/leaps/v2",
         # Credit Report (same step): one weekly report as v1's page draws it, and the two debt sections. Both are live reads;

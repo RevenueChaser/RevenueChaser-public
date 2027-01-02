@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.time.LocalDate
@@ -167,6 +168,50 @@ fun insiderScope(trades: List<InsiderTrade>): String {
     return "Last 12 months: ${count("buy", "buy")} and ${count("sale", "sale")} on the open market, ${count("", "other trade")}"
 }
 
+/** One figure of a card whose figures each have a day of their own; [lead] is the one to read first. */
+data class CompanyFigure(val label: String, val value: String, val day: String, val lead: Boolean = false)
+private fun figure(o: JsonObject?, label: String, nowMs: Long, lead: Boolean = false, say: (Double) -> String) =
+    CompanyFigure(label, o?.num("value")?.let(say) ?: DASH, o?.str("as_of")?.let { asofText(it, nowMs) } ?: "", lead)
+
+/** A part of the page that is one card of such figures. */
+open class CompanyFacts(private val o: JsonObject) {
+    val state = o.str("state") ?: "unread"
+    val words = o.str("words") ?: ""
+    val asof = o.str("as_of")
+    val source = o.str("source") ?: ""
+    protected fun of(key: String) = o.obj("figures")?.obj(key)
+}
+/** What is sold short, the web's `shortOf`: FINRA's settlement, IBKR's loan desk, the SEC's fails. */
+class CompanyShort(o: JsonObject) : CompanyFacts(o) {
+    fun figures(nowMs: Long): List<CompanyFigure> = listOf(
+        figure(of("percent"), if (of("percent")?.str("of") == "outstanding") "Short % of shares outstanding" else "Short % of float", nowMs, lead = true) { "${fixed(it, 1)}%" },
+        figure(of("shares"), "Shares short", nowMs) { fmtCompact(it) },
+        figure(of("change"), "Change on the settlement before", nowMs) { "${if (it > 0) "+" else ""}${fixed(it, 1)}%" },
+        figure(of("days_to_cover"), "Days to cover", nowMs) { fixed(it, 1) },
+        figure(of("borrow_fee"), "Borrow fee, a year", nowMs) { "${fixed(it, 2)}%" },
+        figure(of("available"), "Shares to borrow", nowMs) { (if (of("available")?.truthy("capped") == true) "over " else "") + fmtCompact(it) },
+        figure(of("fails"), "Fails to deliver", nowMs) { fixed(it, 0, grouped = true) },
+    )
+}
+
+/** What the stored option chains say, the web's `optionsOf`, and what has to be said of its levels. */
+class CompanyOptions(o: JsonObject) : CompanyFacts(o) {
+    private val walls = listOf("put_wall" to "Put wall", "gamma_flip" to "Gamma flip", "call_wall" to "Call wall")
+    private val held = walls.mapNotNull { (key, _) -> of(key)?.takeIf { it.num("value") != null } }
+    val notes = listOfNotNull(
+        "Walls and flip are not tested as price levels.".takeIf { held.isNotEmpty() },
+        "* Part of the open interest has no gamma, so this can be off.".takeIf { held.any { it.truthy("partial") } },
+        "Not checked: whether all the open interest behind them has a gamma.".takeIf { held.any { it["partial"] is JsonNull } },
+    )
+    fun figures(nowMs: Long): List<CompanyFigure> = listOf(
+        figure(of("move"), "Expected move", nowMs, lead = true) { "±${fixed(it, 1)}%${of("move")?.str("expiry")?.let { day -> " by ${asofText(day, nowMs)}" } ?: ""}" },
+        figure(of("iv30"), "IV30", nowMs) { "${fixed(it, 1)}%" },
+        figure(of("iv_rank"), "IV rank", nowMs) { fixed(it, 0) },
+        figure(of("iv_rv"), "IV30 less realized", nowMs) { "${if (it > 0) "+" else ""}${fixed(it, 1)} pts" },
+        figure(of("put_call"), "Put/call volume", nowMs) { fixed(it, 2) },
+    ) + walls.map { (key, name) -> figure(of(key), if (of(key)?.let { it in held && it.truthy("partial") } == true) "$name *" else name, nowMs) { priceText(it, "$", null) } }
+}
+
 /** What the page draws or links itself, and what is no board; every other board without a card is named at the foot, as on the web. */
 private val OWN = setOf(NEWS_BOARD, FIN_BOARD, OIPD_BOARD, "module_watchlists", "live", ALERTS_SCREEN, "module_settings")
 fun companyless(d: CompanyAnswer) = DESTS.flatMap { (it as? Dest.Group)?.boards ?: listOf((it as Dest.Single).board) }
@@ -188,6 +233,9 @@ class CompanyAnswer(o: JsonObject) {
     val noPrice = if (price != null) null else o.obj("price")?.let { (it.str("words") ?: "") to (it.str("state") == "unread") }
     val ratings = o.obj("analysts")?.let(::CompanyRatings)
     val insiders = o.obj("insiders")?.let(::CompanyInsiders)
+    /** These two are null too in an answer kept from an older server. */
+    val options = o.obj("options")?.let(::CompanyOptions)
+    val short = o.obj("short")?.let(::CompanyShort)
     val cards = o.objects("cards").map(::CompanyCard)
     val shown = cards.filter { it.state != "absent" }
     val absent = cards.filter { it.state == "absent" }

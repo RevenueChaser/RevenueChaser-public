@@ -7,6 +7,7 @@ import com.revenuechaser.v2.repo.Repository
 import com.revenuechaser.v2.ui.FilterState
 import com.revenuechaser.v2.ui.OIPD_BOARD
 import com.revenuechaser.v2.ui.OIPD_FIRST
+import com.revenuechaser.v2.ui.OipdAnswer
 import com.revenuechaser.v2.ui.OipdExpiry
 import com.revenuechaser.v2.ui.OipdFan
 import com.revenuechaser.v2.ui.OipdPlace
@@ -16,13 +17,17 @@ import com.revenuechaser.v2.ui.obj
 import com.revenuechaser.v2.ui.oipdAbout
 import com.revenuechaser.v2.ui.oipdAway
 import com.revenuechaser.v2.ui.oipdCharts
+import com.revenuechaser.v2.ui.oipdExpects
 import com.revenuechaser.v2.ui.oipdFanChart
 import com.revenuechaser.v2.ui.oipdFigures
+import com.revenuechaser.v2.ui.oipdFitLine
 import com.revenuechaser.v2.ui.oipdGreeks
 import com.revenuechaser.v2.ui.oipdOdds
 import com.revenuechaser.v2.ui.oipdPath
 import com.revenuechaser.v2.ui.oipdQuantiles
+import com.revenuechaser.v2.ui.oipdSkewRows
 import com.revenuechaser.v2.ui.oipdTab
+import com.revenuechaser.v2.ui.oipdTiles
 import com.revenuechaser.v2.ui.oipdTitle
 import com.revenuechaser.v2.ui.oipdUnreliable
 import com.revenuechaser.v2.ui.oipdVisible
@@ -86,6 +91,41 @@ class OipdTest {
         assertEquals(listOf("Fit check (g-min)", "-3.684", "density clipped 118.24%", "neg"), figures(flagged).last())
         assertEquals("density clipped 118.24%: statistics unreliable", oipdUnreliable(flagged))
         assertNull(oipdUnreliable(first))
+    }
+
+    private fun tiles(d: OipdAnswer, at: Int = 0) = oipdTiles(d, d.expiries[at]).map { listOf(it.label, it.value) + it.lines }
+
+    /** The words are the web's (`OipdScreen.test.tsx`), for the same invented name. */
+    @Test fun theMoveOfTheExpiryPickedAndTheVolatilityOfTheNameStandAboveTheCharts() {
+        assertEquals("Options price a move of about ±4.3% by 31 Dec 2026, from $98.97 to $107.87.", oipdExpects(aldr, first))
+        val volatility = listOf(listOf("IV30", "38.6%", "close of 22 Dec 2026"), listOf("IV rank", "41", "close of 22 Dec 2026"), listOf("IV30 less realized", "+4.7 pts", "close of 22 Dec 2026"))
+        assertEquals(listOf(listOf("Expected move", "±4.3%", "by 31 Dec 2026 · close of 22 Dec 2026")) + volatility, tiles(aldr))
+        assertEquals("No expected move by 21 May 2027: no two quotes at the money.", oipdExpects(aldr, flagged))
+        assertEquals(listOf(listOf("Expected move", "—", "no two quotes at the money")) + volatility, tiles(aldr, 2))
+        assertEquals("Fitted: 4 expiries of 274 contracts, up to 365 days ahead · r = 4.13% · DGS10 21 Dec 2026", oipdFitLine(aldr))
+        assertEquals(
+            listOf(
+                "2026-12-31" to listOf("31 Dec 2026", "41.8%", "39.7%", "+2.1"), "2027-03-20" to listOf("20 Mar 2027", "35.2%", "31.1%", "+4.1"),
+                "2027-05-21" to listOf("21 May 2027", "—", "—", "—"), "2027-07-15" to listOf("15 Jul 2027", "33.8%", "34.2%", "-0.4"),
+            ),
+            oipdSkewRows(aldr),
+        )
+    }
+
+    @Test fun aStoreThatCouldNotBeReadIsNoMissingQuoteAndAnOlderAnswerKeepsItsBoxes() {
+        fun with(options: String?) = JsonObject(SAMPLE.obj("aldr")!!.let { o -> if (options == null) o - "options" - "skew" else o + ("options" to Json.parseToJsonElement(options)) })
+            .let { parseOipd(it.toString().encodeToByteArray()) }
+        val unread = with("""{"words":"gone","unread":["move","volatility"],"moves":[{"date":"2026-12-31","move":null,"low":null,"high":null}],"iv30":{"value":null,"as_of":null}}""")
+        assertNull(oipdExpects(unread, unread.expiries[0]))
+        assertEquals(listOf(listOf("Expected move", "—", "could not be read"), listOf("IV30", "—", "could not be read")), tiles(unread).take(2))
+        val half = with("""{"words":"gone","unread":["volatility"],"moves":[{"date":"2026-12-31","move":null,"low":null,"high":null}],"iv30":{"value":null,"as_of":null}}""")
+        assertEquals("No expected move by 31 Dec 2026: no two quotes at the money.", oipdExpects(half, half.expiries[0]))
+        assertEquals(listOf(listOf("Expected move", "—", "no two quotes at the money"), listOf("IV30", "—", "could not be read")), tiles(half).take(2))
+        val old = with(null)
+        assertEquals(listOf("Ticker", "Share price", "Expiries fitted", "Horizon (days)"), tiles(old).map { it[0] })
+        assertNull(oipdExpects(old, old.expiries[0]))
+        assertNull("The boxes say it", oipdFitLine(old))
+        assertTrue(oipdSkewRows(old).isEmpty())
     }
 
     @Test fun theQuantilesAndTheGreeksAreV1s() {

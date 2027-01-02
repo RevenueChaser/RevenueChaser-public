@@ -373,6 +373,17 @@ def session_risk_free(session: str | None) -> tuple[float, str, str | None, str 
     return held["value"], "dgs10", held["as_of"], None
 
 
+def _skew(entries: list[dict], contracts: list[dict]) -> list[dict]:
+    """Put minus call volatility at 25 delta of every fitted expiry, on the root that was fitted (#3260): SPX Gamma's own
+    reading of it, None where either side has no such contract."""
+    from revenuechaser.module_spx_gamma.chains import delta25_skew
+    by: dict[str, list[dict]] = {}
+    for c in contracts:
+        by.setdefault(c["expiry"], []).append({**c, "type": c["option_type"]})
+    found = {e["date"]: delta25_skew(uw_chain.one_root(by[e["date"]])[0]) or {} for e in entries}
+    return [{"date": day, "put": f.get("put_iv"), "call": f.get("call_iv"), "skew": f.get("skew")} for day, f in found.items()]
+
+
 def build(ticker: str | None = None, session: str | None = None) -> dict:
     """The board's payload for ``ticker`` from the stored chain: no provider call, no write."""
     from revenuechaser.rcdata import read
@@ -407,6 +418,7 @@ def build(ticker: str | None = None, session: str | None = None) -> dict:
     if src.get("chain_source") in QUOTE_SOURCES:    # the fit's session rule; the open interest still counts as unused
         kept = {id(c) for c in uw_chain.filter_session_quotes(picked, asof)}
         in_map = [c if id(c) in kept else {**c, "gamma": None, "iv": None} for c in picked]
+    payload["skew"] = _skew(payload.get("expiries") or [], in_map)
     payload["expiry_map"] = expiry_map.build(contracts, in_map, spot, asof)
     payload.update(source=src["source"], names=names, names_thin=thin_names())
     return payload

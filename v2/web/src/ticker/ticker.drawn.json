@@ -226,6 +226,28 @@
    ["buy", "9 Jan", "Ortiz-Lindqvist Lane", "President and Chief Operating Officer, Director", "Buy", "", "3,000", "$151.20", "$454K"]
   ]
  },
+ "short": [
+  ["Short % of float", "4.2%", "15 Dec"],
+  ["Shares short", "12.8M", "15 Dec"],
+  ["Change on the settlement before", "+6.1%", "15 Dec"],
+  ["Days to cover", "2.9", "15 Dec"],
+  ["Borrow fee, a year", "0.25%", "22 Dec"],
+  ["Shares to borrow", "over 10.0M", "22 Dec"],
+  ["Fails to deliver", "48,310", "27 Nov"]
+ ],
+ "options": {
+  "rows": [
+   ["Expected move", "±3.3% by 24 Dec", "22 Dec"],
+   ["IV30", "42.0%", "22 Dec"],
+   ["IV rank", "60", "22 Dec"],
+   ["IV30 less realized", "+35.9 pts", "22 Dec"],
+   ["Put/call volume", "0.87", "22 Dec"],
+   ["Put wall", "$380.00", "22 Dec"],
+   ["Gamma flip", "$388.40", "22 Dec"],
+   ["Call wall", "$420.00", "22 Dec"]
+  ],
+  "notes": ["Walls and flip are not tested as price levels."]
+ },
  "valuation": [
   ["DCF · WACC", "9.1%", "", ""],
   ["DCF · Per Share (Gordon)", "$64.48", "", ""],

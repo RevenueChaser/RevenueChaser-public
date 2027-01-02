@@ -23,6 +23,8 @@ export type MapChart = {
 };
 export type Tornado = { kind: 'tornado'; title: string; range: number; strikes: number[]; values: number[]; texts: string[]; levels: Level[]; /** Only a single stock's chart has one. */ unit?: string };
 export type Cumulative = { kind: 'cumulative'; title: string; strikes: number[]; values: number[]; levels: Level[] };
+/** v1's four level tiles in v1's order; `at` is null for a level the day has not. */
+export type LevelLine = { kind: 'levels'; spot: number | null; flip: number | null; rows: { label: string; value: string; note: string; at: number | null }[] };
 export type Card = { title: string; tag: string; badges?: { t: string; tone: Mark; title?: string }[]; legs: { t: string; tone: Mark }[]; blocks: Block[] };
 
 export type Block =
@@ -37,6 +39,9 @@ export type Block =
   | { kind: 'steps'; rows: { n: number; step: string; reading: string; state: string; tone: Mark; on: boolean }[] }
   | { kind: 'verdict'; label: string; value: string; note: string }
   | { kind: 'hero'; label: string; value: string; note: string }
+  | LevelLine
+  /** `mark` says which has expired, goes tonight or goes next; `gone` is true of the first two. */
+  | { kind: 'expiries'; rows: { name: string; value: number; text: string; mark: string; gone: boolean }[]; total: string }
   | { kind: 'tiles'; tiles: { label: string; value: string; note: string; tone: Mark }[] }
   | { kind: 'rules'; rows: { k: string; v: string }[] }
   | { kind: 'odds'; rows: { name: string; pct: string; text: string; hourly: string; tone: Mark }[] }
@@ -100,6 +105,21 @@ export function cumulativeBody(c: Cumulative): ChartBody {
     markers: c.levels.map((l) => ({ x: l.value, label: `${l.label} ${whole(l.value)}` })),
     method: `${c.title}: the running sum of Net GEX over the strikes within 5% of spot, from the lowest up.`,
   };
+}
+
+/** The levels from the lowest price up; the ones that print the same price are one, with all their names and notes. */
+export function byPrice(rows: LevelLine['rows']): { name: string; value: string; note: string; at: number }[] {
+  const out: { name: string; value: string; note: string; at: number }[] = [];
+  for (const { label, value, note, at } of rows) {
+    if (at === null) continue;
+    const same = out.find((o) => o.value === value);
+    if (same === undefined) out.push({ name: label, value, note, at });
+    else {
+      same.name += ` · ${label}`;
+      same.note = [same.note, note].filter(Boolean).join(' · ');
+    }
+  }
+  return out.sort((a, b) => a.at - b.at);
 }
 
 /** Moves labels apart that would stand on each other, keeping their order and staying inside `lo`..`hi`. */

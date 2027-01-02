@@ -148,6 +148,13 @@
     "tip": ""
    },
    {
+    "id": "reactions",
+    "label": "Last 4 reactions",
+    "group": "earnings",
+    "sort": "reaction",
+    "tip": "How far the stock moved on each of its last four reports, the oldest left: the move itself, not the return since. Under the pointer stands the move the options implied before it. It sorts by the average size of the four."
+   },
+   {
     "id": "edge",
     "label": "Edge",
     "group": "earnings",
@@ -267,8 +274,8 @@
      "action",
      "score",
      "acceleration",
-     "liquidity",
-     "rotation",
+     "expMove",
+     "reactions",
      "gex"
     ]
    },
@@ -391,7 +398,8 @@
        "own": "Accumulating",
        "date": "2026-12-24",
        "tradeby": "2026-12-23",
-       "insider": 2450000.0
+       "insider": 2450000.0,
+       "reaction": 7.975
       },
       "cells": {
        "datetime": {
@@ -681,6 +689,35 @@
         "t": "Accumulating",
         "tone": "pos",
         "tip": "SEC 13F buy vs sell flow from Asymmetric Growth store"
+       },
+       "reactions": {
+        "t": "-2% +11% +6% -13%",
+        "bars": [
+         {
+          "t": "-2%",
+          "tone": "neg",
+          "tip": "Report of 2026-02-12: -2.4%, options implied ±7.5%",
+          "h": 4.0
+         },
+         {
+          "t": "+11%",
+          "tone": "pos",
+          "tip": "Report of 2026-05-12: +11.1%, options implied ±7.8%",
+          "h": 18.0
+         },
+         {
+          "t": "+6%",
+          "tone": "pos",
+          "tip": "Report of 2026-08-12: +6.0%, options implied ±8.0%",
+          "h": 10.0
+         },
+         {
+          "t": "-13%",
+          "tone": "neg",
+          "tip": "Report of 2026-11-12: -12.5%, options implied ±8.3%",
+          "h": 20.0
+         }
+        ]
        }
       },
       "card": {
@@ -1098,7 +1135,8 @@
        "agh": 6.0,
        "accel": 1.0,
        "date": "2026-12-24",
-       "tradeby": "2026-12-24"
+       "tradeby": "2026-12-24",
+       "reaction": 5.7
       },
       "cells": {
        "datetime": {
@@ -1324,6 +1362,35 @@
         "t": "—",
         "tone": "muted",
         "tip": "SEC 13F buy vs sell flow from Asymmetric Growth store"
+       },
+       "reactions": {
+        "t": "+9% 0% -2% +11%",
+        "bars": [
+         {
+          "t": "+9%",
+          "tone": "pos",
+          "tip": "Report of 2025-08-12: +9.4%, options implied ±7.0%",
+          "h": 17.0
+         },
+         {
+          "t": "0%",
+          "tone": "muted",
+          "tip": "Report of 2025-11-12: +0.0%, options implied ±7.3%",
+          "h": 2.0
+         },
+         {
+          "t": "-2%",
+          "tone": "neg",
+          "tip": "Report of 2026-02-12: -2.4%, options implied ±7.5%",
+          "h": 4.0
+         },
+         {
+          "t": "+11%",
+          "tone": "pos",
+          "tip": "Report of 2026-05-12: +11.1%, options implied ±7.8%",
+          "h": 20.0
+         }
+        ]
        }
       },
       "card": {
@@ -1605,7 +1672,8 @@
        "edge": 0.0,
        "own": "Mixed",
        "date": "2026-12-24",
-       "tradeby": "2026-12-23"
+       "tradeby": "2026-12-23",
+       "reaction": null
       },
       "cells": {
        "datetime": {
@@ -1719,6 +1787,11 @@
         "t": "Mixed",
         "tone": "amber",
         "tip": "SEC 13F buy vs sell flow from Asymmetric Growth store"
+       },
+       "reactions": {
+        "t": "—",
+        "tone": "muted",
+        "tip": "No move on a past report is stored."
        }
       },
       "card": {
@@ -1850,7 +1923,8 @@
        "oi": 61000.0,
        "agh": 5.0,
        "date": "2026-12-24",
-       "tradeby": "2026-12-24"
+       "tradeby": "2026-12-24",
+       "reaction": 4.9125
       },
       "cells": {
        "datetime": {
@@ -1965,6 +2039,35 @@
         "t": "—",
         "tone": "muted",
         "tip": "SEC 13F buy vs sell flow from Asymmetric Growth store"
+       },
+       "reactions": {
+        "t": "-8% +9% 0% -2%",
+        "bars": [
+         {
+          "t": "-8%",
+          "tone": "neg",
+          "tip": "Report of 2025-05-12: -7.9%, options implied ±6.8%",
+          "h": 17.0
+         },
+         {
+          "t": "+9%",
+          "tone": "pos",
+          "tip": "Report of 2025-08-12: +9.4%, options implied ±7.0%",
+          "h": 20.0
+         },
+         {
+          "t": "0%",
+          "tone": "muted",
+          "tip": "Report of 2025-11-12: +0.0%, options implied ±7.3%",
+          "h": 2.0
+         },
+         {
+          "t": "-2%",
+          "tone": "neg",
+          "tip": "Report of 2026-02-12: -2.4%, options implied ±7.5%",
+          "h": 5.0
+         }
+        ]
        }
       },
       "card": {
@@ -2221,7 +2324,8 @@
        "optvol": 8400.0,
        "oi": 61000.0,
        "agh": 2.0,
-       "date": "2026-12-28"
+       "date": "2026-12-28",
+       "reaction": 4.2
       },
       "cells": {
        "datetime": {
@@ -2336,6 +2440,17 @@
         "t": "—",
         "tone": "muted",
         "tip": "SEC 13F buy vs sell flow from Asymmetric Growth store"
+       },
+       "reactions": {
+        "t": "+4%",
+        "bars": [
+         {
+          "t": "+4%",
+          "tone": "pos",
+          "tip": "Report of 2025-02-12: +4.2%, options implied ±6.5%",
+          "h": 20.0
+         }
+        ]
        }
       },
       "card": {
@@ -2504,7 +2619,8 @@
        "own": "Distributing",
        "date": "2026-12-24",
        "tradeby": "2026-12-23",
-       "insider": 84300.0
+       "insider": 84300.0,
+       "reaction": 7.1667
       },
       "cells": {
        "datetime": {
@@ -2760,6 +2876,29 @@
           "t": "DIL",
           "tone": "neg",
           "tip": "YoY share count up >20%"
+         }
+        ]
+       },
+       "reactions": {
+        "t": "+4% -8% +9%",
+        "bars": [
+         {
+          "t": "+4%",
+          "tone": "pos",
+          "tip": "Report of 2025-02-12: +4.2% (two-day), options implied not stored",
+          "h": 9.0
+         },
+         {
+          "t": "-8%",
+          "tone": "neg",
+          "tip": "Report of 2025-05-12: -7.9% (two-day), options implied not stored",
+          "h": 17.0
+         },
+         {
+          "t": "+9%",
+          "tone": "pos",
+          "tip": "Report of 2025-08-12: +9.4% (two-day), options implied not stored",
+          "h": 20.0
          }
         ]
        }
@@ -3386,8 +3525,8 @@
      "action",
      "score",
      "acceleration",
-     "liquidity",
-     "rotation",
+     "expMove",
+     "reactions",
      "gex"
     ]
    },

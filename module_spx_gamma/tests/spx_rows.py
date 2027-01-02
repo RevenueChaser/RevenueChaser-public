@@ -5,9 +5,10 @@ from __future__ import annotations
 import json
 import math
 from contextlib import ExitStack, contextmanager
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from unittest import mock
 
+from revenuechaser.core import calendar
 from revenuechaser.module_spx_gamma import chain_day, run, store, v2_split
 from revenuechaser.module_spx_gamma.normalize import normalize_snapshot
 
@@ -15,6 +16,8 @@ from .conftest import _chain_row, make_candles, make_raw
 
 DAY, PREV, FRIDAY = "2026-08-14", "2026-08-13", "2026-08-21"
 CHAIN_DAY = date(2026, 12, 10)
+#: When the days are read: the morning in New York of the day the chain's next expiry goes.
+MORNING = datetime(2026, 12, 11, 13, tzinfo=timezone.utc)
 
 #: A few scored days and Friday closes: what v1 reads from the board's own tables while it draws a page.
 HISTORY = {d: {"net_gex_oi": n, "net_dex": 9e8 + i * 1e7, "is_friday_close": True, "source": "uw", "net_vanna": 4e7 + i * 2e6,
@@ -127,7 +130,7 @@ def served():
     with ExitStack() as stack:
         for where, name, stand_in in (
                 (v2_split, "_stored_snapshot", kept.get), (v2_split, "_rebuilt", kept.__getitem__),
-                (v2_split, "newest", lambda: DAY),
+                (v2_split, "newest", lambda: DAY), (calendar, "_now", lambda: MORNING),
                 (store, "has_day", kept.__contains__), (store, "stored_days", lambda: sorted(kept)), (store, "gex_days", lambda: gex),
                 (run, "_load_history", lambda *a, **k: HISTORY),
                 (run, "_load_prev_snapshot", lambda root, day, source: before(kept[DAY]) if day == DAY else None)):

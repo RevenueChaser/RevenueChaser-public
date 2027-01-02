@@ -835,6 +835,7 @@ def api_oipd_v2():
     """What v2's Implied Probability screen draws: the stored chain of ``?ticker=`` (v1's default without one), fitted
     as v1's page does it on ``?refresh=1``, and re-used while no data file changed, unless ``?refresh=1`` asks for
     a new fit. It writes no file, so v1's page keeps the name it showed last. Starts nothing."""
+    from revenuechaser.app import option_figures
     from revenuechaser.module_oipd import config as oipd_config, v2_split
     if _from_another_site():                     # a fit takes seconds: an <img> on another page must not start one
         return jsonify(ok=False, error="not requested from this dashboard"), 403
@@ -845,7 +846,9 @@ def api_oipd_v2():
     answer = _OIPD_MEMO.pop(key, None)
     if answer is None or request.args.get("refresh") is not None:
         answer = v2_split.answer(ticker)
-    if answer["universe"] is not None:           # an unreadable option list is a moment's fault: ask again next time
+        answer["options"] = option_figures.beside_a_fit(answer)
+    # an unreadable option list or store is a moment's fault: ask again next time
+    if answer["universe"] is not None and answer["options"]["words"] is None:
         _OIPD_MEMO[key] = answer
         while len(_OIPD_MEMO) > _OIPD_MEMO_SIZE:
             _OIPD_MEMO.popitem(last=False)
@@ -917,7 +920,7 @@ def api_spxgamma_v2():
     day = asked or v2_split.newest()
     if day is None:
         return jsonify(v2_split.answer())
-    key = (day, v2_split.stamp(day), _data_version())
+    key = (day, v2_split.stamp(day), v2_split.clock(), _data_version())
     rebuild = request.args.get("rebuild") == "1"
     answer = None if rebuild else _SPXGAMMA_MEMO.pop(key, None)
     try:
@@ -3536,14 +3539,39 @@ def api_sec13f_reveals():
 
 @app.route("/api/sec_13f/congress")
 def api_sec13f_congress():
-    """The 13F Congress view (#1864): the trades members of Congress reported in the last year, newest filing first.
-    503 when the store cannot be read."""
+    """The 13F Congress view (#1864): the trades members of Congress reported in the last year, newest filing first, each
+    with the share's move since and SPY's (#3268, which v2 shows). 503 when the store cannot be read."""
     from revenuechaser.core import ownership
     from revenuechaser.module_sec_13f.report import congress_view
+    from revenuechaser.module_sec_13f.v2_split import congress_returns
     rows = ownership.congress_reports()
     if rows is None:
         return jsonify({"ok": False, "error": "store unreadable"}), 503
-    return jsonify({"ok": True, "days": ownership.CONGRESS_DAYS, **congress_view(rows)})
+    view = congress_view(rows)
+    returns = _memo_whole("module_sec_13f_congress", view["rows"], lambda: congress_returns(view["rows"]), lambda a: a["priced_to"] is not None)
+    return jsonify({"ok": True, "days": ownership.CONGRESS_DAYS, **view, **returns})
+
+
+@app.route("/api/sec_13f/insiders")
+def api_sec13f_insiders():
+    """The insiders' trades of all names we keep, from the Form 4 filings of the last month (#3259; v2's Insiders tab): the
+    buys and sales on the open market, or with ``?trades=all`` the grants, exercises and the rest too, the newest 5,000 of
+    them (``INSIDER_MOST``; ``total`` counts them all). Re-used while no data file changed; 503 when the store cannot be read."""
+    from datetime import timedelta
+    from revenuechaser.core import calendar, ownership
+    from revenuechaser.module_sec_13f.v2_split import INSIDER_DAYS, INSIDER_MOST, insiders_view
+    every, today = request.args.get("trades") == "all", calendar.today_ny()
+
+    def checked(view):                                  # an unread prices store leaves every price unchecked: not kept
+        sided = [r for r in view["rows"] if r["side"]]
+        return not sided or any(ownership.PRICE_UNCHECKED not in r["notes"] for r in sided)
+    try:
+        view = _memo_whole("module_sec_13f_insiders" + "_all" * every, today, lambda: insiders_view(ownership.insider_trades_filed(
+            today - timedelta(days=INSIDER_DAYS), 0, today, sided=not every, checked=False), INSIDER_MOST if every else None), checked)
+    except Exception as exc:  # noqa: BLE001 - the tab says so, never "no trades"
+        logger.warning("insider trades of all names unreadable: %s: %s", type(exc).__name__, exc)
+        return jsonify({"ok": False, "error": "store unreadable"}), 503
+    return jsonify({"ok": True, **view})
 
 
 @app.route("/api/sec_13f/types/<tag>")

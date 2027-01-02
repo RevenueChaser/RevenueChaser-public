@@ -15,11 +15,12 @@ import logging
 from datetime import date, timedelta
 from pathlib import Path
 
-from revenuechaser.app import runners
+from revenuechaser.app import option_figures, runners
 from revenuechaser.core import calendar, index_registry, ownership, rawstore, universe, v2_envelope, v2_parts
 from revenuechaser.module_asymmetric_growth import v2_split as ag_split
 from revenuechaser.module_comovement import report as comovement_report
 from revenuechaser.module_comovement import v2_split as co_split
+from revenuechaser.module_earnings_radar import store_reads as earnings_reads
 from revenuechaser.module_leaps import board as leaps_board
 from revenuechaser.module_relatedness import report as relatedness_report
 from revenuechaser.module_relatedness import themes
@@ -29,6 +30,7 @@ from revenuechaser.module_value_chain import layout as value_chain_layout
 from revenuechaser.module_watchlists import board as watchlists_board
 from revenuechaser.module_watchlists import indicators
 from revenuechaser.rcdata import ops, read
+from revenuechaser.rcdata.needs import catalog
 
 logger = logging.getLogger(__name__)
 
@@ -331,6 +333,68 @@ def _insiders(ticker: str) -> dict:
     return {"state": "data", "words": None, "as_of": check and check["checked_on"], "rows": rows, "source": "SEC Form 4"}
 
 
+def _figure(value, day, **more) -> dict:
+    """One figure with its own day; a figure that is not there has no day either."""
+    return {"value": value, "as_of": None if value is None or day is None else day.isoformat(), **more}
+
+
+def _in_todays_shares(ticker: str, count: float, day: date, today: date) -> int:
+    """A count of shares of ``day`` on today's share basis: ``ownership.short_pct`` of a round hundred shares of today."""
+    return round(ownership.short_pct({ticker: (count, day, 100.0, today)})[ticker])
+
+
+def _short(ticker: str) -> dict:
+    """What is sold short, what a borrowed share costs, and the last fails to deliver (#3262), each figure with its own day:
+    FINRA settles twice a month, IBKR's snapshot is nightly, the SEC is about two weeks late. Each is left out once it is
+    older than its own need allows (``rcdata/needs/catalog.py``). FINRA's count and the SEC's are of the shares of their day:
+    after a later split they are put on today's."""
+    today, needs = calendar.today_ny(), catalog.NEEDS
+    finra = ownership.finra_short_recent([ticker], today).get(ticker) or {}
+    settled, short = finra.get("settlement_date"), finra.get("current_short")
+    percent, basis = (earnings_reads._short_pct({ticker: (float(short), settled)}).get(ticker) or (None, None)
+                      if short is not None else (None, None))
+    loan = next(iter(read.shortable([ticker])[-1:]), {})
+    seen = read._day(loan.get("session_date"))
+    late = None if seen is None else earnings_reads._sessions_after(seen, calendar.previous_trading_day(today))
+    if late is None or late > needs["ownership.shortable"].max_lag:
+        loan = {}
+    fails = read.fails_to_deliver([ticker], start=today - timedelta(days=needs["ownership.ftd"].max_lag), end=today)
+    failed = max((read._day(r["settlement_date"]) for r in fails), default=None)
+    # the SEC's file can name one day twice: the same count again, not more of it
+    lost = max((r["quantity"] for r in fails if read._day(r["settlement_date"]) == failed), default=None)
+    figures = {
+        "shares": _figure(None if short is None else _in_todays_shares(ticker, short, settled, today), settled),
+        "percent": _figure(percent, settled, of=basis),
+        # FINRA's count before a split is of the old shares, so its change over one says nothing
+        "change": _figure(None if finra.get("split_flag") else finra.get("change_pct"), settled),
+        "days_to_cover": _figure(finra.get("days_to_cover"), settled),
+        "borrow_fee": _figure(loan.get("fee_rate"), seen),
+        "available": _figure(loan.get("available"), seen, capped=bool(loan.get("available_capped"))),
+        "fails": _figure(None if lost is None else _in_todays_shares(ticker, lost, failed, today), failed),
+    }
+    days = [f["as_of"] for f in figures.values() if f["as_of"]]
+    if not days:
+        return {"state": "absent", "words": "No short interest stored."}
+    return {"state": "data", "words": None, "as_of": figures["shares"]["as_of"] or max(days), "figures": figures,
+            "source": "FINRA, IBKR, SEC"}
+
+
+def _options(ticker: str) -> dict:
+    """What the stored option chains say of the company (#3255), each figure with the session it is of. The walls and the flip
+    are stored for the names of the option watch list and those near a report only."""
+    today = calendar.today_ny()
+    iv, chain, levels = (read_(ticker, today) for read_ in (option_figures.volatility, option_figures.chain_day, option_figures.levels))
+    if not iv and not chain and not levels:
+        return {"state": "absent", "words": "No option figures stored."}
+    expiry, partial = chain.get("expiry"), levels.get("partial")
+    return {"state": "data", "words": None, "as_of": max(p["session"] for p in (iv, chain, levels) if p).isoformat(), "figures": {
+        **{k: _figure(iv.get(k), iv.get("session")) for k in ("iv30", "iv_rank", "iv_rv")},
+        "move": _figure(chain.get("move"), chain.get("session"), expiry=expiry and expiry.isoformat()),
+        "put_call": _figure(chain.get("put_call"), chain.get("session")),
+        **{k: _figure(levels.get(k), levels.get("session"), partial=partial) for k in ("put_wall", "gamma_flip", "call_wall")}},
+        "source": "Option chains, daily bars"}
+
+
 def _safely(what: str, ticker: str, make, failed: dict) -> dict:
     try:
         return make(ticker)
@@ -345,17 +409,20 @@ def answer(ticker: str, earnings) -> tuple[dict, bool]:
     # A lock another process holds is waited for briefly: a card that says so beats a page that hangs for 29 s.
     with rawstore.brief_wait():
         who = _safely("name", ticker, _who, {"known": None, "name": ticker, "etf": False})
-        body = {"ok": True, "ticker": ticker, **who, "identity": None, "price": None, "analysts": None, "insiders": None, "cards": []}
+        body = {"ok": True, "ticker": ticker, **who, "identity": None, "price": None, "analysts": None, "insiders": None,
+                "short": None, "options": None, "cards": []}
         if who["known"] is False:
             return body, True
         body["identity"] = _safely("identity", ticker, _identity, {"state": "unread"})
         body["price"] = _safely("price", ticker, _price, {"state": "unread"})
         body["analysts"] = _safely("analyst counts", ticker, _analysts, {"state": "unread"})
         body["insiders"] = _safely("insider trades", ticker, _insiders, {"state": "unread"})
+        body["short"] = _safely("short interest", ticker, _short, {"state": "unread"})
+        body["options"] = _safely("option figures", ticker, _options, {"state": "unread"})
         cards = [_card(board, ticker, earnings) for board in BOARDS]
     body["cards"] = [card for card, _ in cards]
     again = who["known"] is None or any(
-        body[part]["state"] == "unread" for part in ("identity", "price", "analysts", "insiders"))
+        body[part]["state"] == "unread" for part in ("identity", "price", "analysts", "insiders", "short", "options"))
     return body, not again and not any(moment for _, moment in cards)
 
 

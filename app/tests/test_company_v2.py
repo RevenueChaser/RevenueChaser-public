@@ -12,7 +12,9 @@ from revenuechaser.app import company, dashboard, runners
 from revenuechaser.app.tests import company_rows as rows
 from revenuechaser.app.tests.company_rows import TICKER
 from revenuechaser.core import rawstore, spine_reads, v2_envelope, v2_parts
+from revenuechaser.core.vol_metrics import clean_ohlc, yang_zhang
 from revenuechaser.module_asymmetric_growth import report as ag_report
+from revenuechaser.module_earnings_radar import pipeline
 from revenuechaser.module_leaps import board as leaps_board
 from revenuechaser.module_relatedness import themes
 from revenuechaser.module_watchlists import board as watchlists_board
@@ -275,6 +277,117 @@ def test_the_insider_trades_are_the_last_12_months_and_say_when_the_filings_were
     body = _get("?refresh=1&ticker=" + TICKER)
     assert body["insiders"]["state"] == "unread" and "gone" in body["insiders"]["words"]
     assert {c["state"] for c in body["cards"]} == {"data"}
+
+
+def test_the_short_interest_has_a_day_per_figure_and_drops_one_that_is_too_old(served, monkeypatch):
+    monkeypatch.setattr(company.calendar, "today_ny", lambda: date(2026, 12, 23))
+    got = _get()["short"]
+    assert (got["state"], got["words"], got["as_of"]) == ("data", None, "2026-12-15")
+    figures = got["figures"]
+    assert figures["percent"]["of"] == "float" and figures["percent"]["value"] == pytest.approx(100 * 12.84 / 306)
+    assert {k: (f["value"], f["as_of"]) for k, f in figures.items() if k != "percent"} == {
+        "shares": (12840000, "2026-12-15"), "change": (6.1, "2026-12-15"), "days_to_cover": (2.9, "2026-12-15"),
+        "borrow_fee": (0.25, "2026-12-22"), "available": (10_000_000, "2026-12-22"),
+        "fails": (48310, "2026-11-27")}                                       # the day stands twice in the file: not summed
+    assert figures["available"]["capped"] is True
+    assert _get("?ticker=LONE")["short"] == {"state": "absent", "words": "No short interest stored."}
+    assert _get("?ticker=ZZZZ")["short"] is None
+
+    # a split between two settlements: FINRA's change is of two share bases. IBKR's snapshot two sessions back is too old.
+    settled = rows.short_interest([TICKER])[-1]
+    monkeypatch.setattr(read, "finra_short_interest", lambda tickers, start=None, end=None: [{**settled, "split_flag": "S"}])
+    monkeypatch.setattr(company.calendar, "today_ny", lambda: date(2026, 12, 28))
+    figures = _get("?refresh=1&ticker=" + TICKER)["short"]["figures"]
+    assert {k for k, f in figures.items() if f["value"] is None} == {"change", "borrow_fee", "available"}
+    assert figures["change"]["as_of"] is None and figures["shares"]["value"] == 12840000
+
+    # a 2-for-1 split after the settlement: the counts are of the old shares, the page is read in today's
+    monkeypatch.setattr(read, "_split_factors", lambda ids: {i: [{"valid_from": None, "valid_to": date(2026, 12, 18), "split_factor": 0.5}] for i in ids})
+    figures = _get("?refresh=1&ticker=" + TICKER)["short"]["figures"]
+    assert {k: figures[k]["value"] for k in ("shares", "fails", "days_to_cover")} == {"shares": 25680000, "fails": 96620, "days_to_cover": 2.9}
+
+
+def test_a_short_interest_store_that_cannot_be_read_costs_its_own_card_and_the_answer_is_not_kept(served, monkeypatch):
+    def broken(*a, **k):
+        raise RuntimeError("gone")
+    monkeypatch.setattr(read, "finra_short_interest", broken)
+    body = _get()
+    assert body["short"]["state"] == "unread" and "gone" in body["short"]["words"]
+    assert {c["state"] for c in body["cards"]} == {"data"} and not dashboard._COMPANY_MEMO
+
+
+# ── the option figures (#3255) ───────────────────────────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def at_christmas(served, monkeypatch):
+    for clock in (company.calendar, pipeline):
+        monkeypatch.setattr(clock, "today_ny", lambda: date(2026, 12, 23))
+
+
+def _options(ticker: str = TICKER) -> dict:
+    return _get(f"?refresh=1&ticker={ticker}")["options"]
+
+
+def _values(figures: dict) -> dict:
+    return {k: f["value"] for k, f in figures.items()}
+
+
+def test_the_option_figures_are_the_other_boards_own_each_with_its_session(at_christmas):
+    got = _options()
+    assert (got["state"], got["words"], got["as_of"]) == ("data", None, "2026-12-22")
+    figures = got["figures"]
+    assert {f["as_of"] for f in figures.values()} == {"2026-12-22"}
+    radar = pipeline.iv_from_store([TICKER])[TICKER]
+    assert figures["iv30"]["value"] == pytest.approx(42.0) == 100 * radar["iv30"] and figures["iv_rank"]["value"] == radar["iv_rank"]
+    bars = rows.bars([TICKER]).assign(date=lambda f: f["session_date"].astype(str)).to_dict("records")
+    assert figures["iv_rv"]["value"] == pytest.approx(42.0 - 100 * yang_zhang(clean_ohlc(bars)))
+    # the next expiry after the session, never the one that closed with it
+    assert figures["move"]["expiry"] == "2026-12-24" and figures["move"]["value"] == pytest.approx(85 * 15.5 / 399)
+    assert figures["put_call"]["value"] == pytest.approx(52000 / 60000)
+    assert [figures[k]["value"] for k in ("put_wall", "gamma_flip", "call_wall")] == [380.0, 388.4, 420.0]
+    assert _options("LONE") == {"state": "absent", "words": "No option figures stored."} and _options("ZZZZ") is None
+
+
+def test_a_name_without_a_year_of_history_or_a_chain_has_its_volatility_and_nothing_made_up(at_christmas, monkeypatch):
+    monkeypatch.setattr(read, "iv_history", lambda *a, **k: rows.iv([TICKER])[240:260])             # 20 sessions of one source
+    monkeypatch.setattr(read, "expiry_liquidity", lambda tickers=None: [])
+    monkeypatch.setattr(read, "option_daily", lambda *a, **k: [r for r in rows.option_daily([TICKER]) if r["source"] == "uw"])
+    monkeypatch.setattr(read, "ticker_bars", lambda *a, **k: rows.bars([TICKER])[:-1])                  # the bars end a session earlier
+    figures = _options()["figures"]
+    assert figures["iv30"]["value"] == pytest.approx(42.0)
+    assert {k for k, v in _values(figures).items() if v is None} == set(figures) - {"iv30"}
+    assert {f["as_of"] for k, f in figures.items() if k != "iv30"} == {None}
+
+
+def test_a_volatility_over_the_builders_bound_is_none_and_a_stale_chain_prices_no_move(at_christmas, monkeypatch):
+    spoilt = [{**r, "volatility": 9.9} if r["session_date"] == date(2026, 12, 22) else r for r in rows.iv([TICKER])]
+    monkeypatch.setattr(read, "iv_history", lambda *a, **k: spoilt)
+    old = [{**r, "session_date": date(2026, 12, 17)} for r in rows.liquidity([TICKER])]
+    monkeypatch.setattr(read, "expiry_liquidity", lambda tickers=None: old)
+    figures = _options()["figures"]
+    assert figures["iv30"]["value"] < 50 and figures["iv30"]["as_of"] == figures["iv_rv"]["as_of"] == "2026-12-21"
+    assert figures["move"]["value"] is None and figures["put_call"]["value"] is None
+
+
+def test_the_levels_are_the_newest_chains_and_say_when_part_of_it_has_no_gamma(at_christmas, monkeypatch):
+    monkeypatch.setattr(read, "option_chain", rows.contracts(0.6))
+    assert [_options()["figures"][k]["partial"] for k in ("put_wall", "gamma_flip", "call_wall")] == [True] * 3
+    report = {"ticker": TICKER, "session_date": date(2026, 12, 18), "put_wall": 350.0, "gamma_flip": None, "call_wall": 410.0, "source": "thetadata"}
+    monkeypatch.setattr(read, "earnings_options", lambda start=None, end=None, tickers=None: [{**report, "source": "uw"}, report])
+    assert _options()["figures"]["call_wall"]["value"] == 420.0                       # the watch list's is the newer one
+    monkeypatch.setattr(read, "option_daily", lambda *a, **k: [])
+    figures = _options()["figures"]
+    assert (figures["call_wall"]["value"], figures["call_wall"]["as_of"], figures["gamma_flip"]["value"]) == (410.0, "2026-12-18", None)
+    assert figures["call_wall"]["partial"] is None                                    # no contract is stored beside them: not checked
+
+
+def test_an_option_store_that_cannot_be_read_costs_its_own_card_and_the_answer_is_not_kept(at_christmas, monkeypatch):
+    def broken(*a, **k):
+        raise RuntimeError("gone")
+    monkeypatch.setattr(read, "expiry_liquidity", broken)
+    body = _get()
+    assert body["options"]["state"] == "unread" and "gone" in body["options"]["words"] and body["short"]["state"] == "data"
+    assert not dashboard._COMPANY_MEMO
 
 
 def test_a_known_company_on_no_board_is_absent_from_each_in_the_boards_words(served):

@@ -67,12 +67,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('opens on the name v1 opens on, with its four boxes, its warnings and v1 words, and starts nothing (IP2, IP8, IP10, SH11)', async () => {
+it('opens on the name v1 opens on, with what was fitted, its warnings and v1 words, and starts nothing (IP2, IP8, IP10, SH11)', async () => {
   const { calls } = open();
   await settled('SPY');
   expect(part('oipd-sub')?.textContent).toContain(`Last sync: ${sample.aldr.sync}`);
-  const boxes = part('oipd-boxes')?.textContent;
-  for (const box of sample.aldr.boxes) expect(boxes).toContain(`${box.label}${box.value}${box.line}`);
+  // v1's boxes: the ticker and the price stand in the bar above, the other two under the fan.
+  expect(part('oipd-fit')?.textContent).toBe('Fitted: 4 expiries of 274 contracts, up to 365 days ahead · r = 4.13% · DGS10 21 Dec 2026');
   const banner = document.querySelector('[data-rc="banner"]')?.textContent;
   for (const warning of sample.aldr.warnings) expect(banner).toContain(warning);
   expect(part('oipd-disclaimer')?.textContent).toBe(sample.aldr.disclaimer);
@@ -102,6 +102,63 @@ it('the fan and each expiry: tabs, eight figures, three charts, quantiles and Gr
   await waitFor(() => expect(window.location.search).toContain('expiry=2027-05-21'));
   press('31 Dec · 9d');
   await waitFor(() => expect(window.location.search).not.toContain('expiry='));
+});
+
+/** The label, the figure and the line of each tile. */
+const tiles = () => [...(part('oipd-boxes') as Element).children].map((t) => [...t.children].map((x) => x.textContent));
+
+it('one sentence and four figures over the charts: the move of the expiry picked and the volatility of the name, each with its close (#3267)', async () => {
+  open('&ticker=ALDR');
+  await settled('ALDR');
+  expect(part('oipd-says')?.textContent).toBe('Options price a move of about ±4.3% by 31 Dec 2026, from $98.97 to $107.87.');
+  const volatility = [['IV30', '38.6%', 'close of 22 Dec 2026'], ['IV rank', '41', 'close of 22 Dec 2026'], ['IV30 less realized', '+4.7 pts', 'close of 22 Dec 2026']];
+  expect(tiles()).toEqual([['Expected move', '±4.3%', 'by 31 Dec 2026 · close of 22 Dec 2026'], ...volatility]);
+  press('21 May · 150d');
+  // The line and the tile keep their place, so the button that was pressed does not move.
+  expect(part('oipd-says')?.textContent).toBe('No expected move by 21 May 2027: no two quotes at the money.');
+  expect(tiles()).toEqual([['Expected move', '—', 'no two quotes at the money'], ...volatility]);
+  expect(document.querySelector('.rc-op')?.textContent).not.toMatch(/\b(buy|sell)\b/i);
+});
+
+it('a figure without a history is a dash that says why, and a store that could not be read is no missing quote (#3267)', async () => {
+  const none = { value: null, as_of: null };
+  const moves = raw.aldr.options.moves.map((m) => ({ ...m, move: null, low: null, high: null }));
+  open('&ticker=ALDR', [[/\/api\/oipd\/v2\?ticker=ALDR$/, { ...raw.aldr, options: { ...raw.aldr.options, iv_rank: none } }],
+    [/ticker=ALDR&refresh=1$/, { ...raw.aldr, options: { words: 'The expected move could not be read (gone).', unread: ['move', 'volatility'], moves, iv30: none, iv_rank: none, iv_rv: none } }]]);
+  await settled('ALDR');
+  expect(tiles()[2]).toEqual(['IV rank', '—', 'needs a year of history']);
+  press('REFRESH');
+  await waitFor(() => expect(notices()).toContain('The expected move could not be read (gone)'));
+  expect(part('oipd-says')).toBeNull();
+  expect(tiles().map(([, value, line]) => [value, line])).toEqual(Array(4).fill(['—', 'could not be read']));
+  expect(part('oipd-expiry')).not.toBeNull();
+});
+
+it('a volatility that could not be read says nothing of an expiry without quotes (#3267)', async () => {
+  const none = { value: null, as_of: null };
+  const moves = raw.aldr.options.moves.map((m) => ({ ...m, move: null, low: null, high: null }));
+  open('&ticker=ALDR', [[/\/api\/oipd\/v2\?ticker=ALDR$/, { ...raw.aldr, options: { words: 'The volatility figures could not be read (gone).', unread: ['volatility'], moves, iv30: none, iv_rank: none, iv_rv: none } }]]);
+  await settled('ALDR');
+  expect(part('oipd-says')?.textContent).toBe('No expected move by 31 Dec 2026: no two quotes at the money.');
+  expect(tiles().map(([, , line]) => line)).toEqual(['no two quotes at the money', ...Array(3).fill('could not be read')]);
+  expect(notices()).toContain('The volatility figures could not be read (gone).');
+});
+
+it('put minus call volatility of each expiry, in points, with the picked one marked; no table without one (#3260)', async () => {
+  open('&ticker=ALDR', [[/\/api\/oipd\/v2\?ticker=CASK$/, { ...raw.aldr, ticker: 'CASK', sub: raw.aldr.sub.replace('ALDR', 'CASK'), skew: raw.aldr.skew.map((s) => ({ ...s, put: null, call: null, skew: null })) }]]);
+  await settled('ALDR');
+  const lines = () => [...(part('oipd-skew') as Element).querySelectorAll('tr')].map((r) => [...r.children].map((c) => c.textContent));
+  expect(lines()).toEqual([
+    ['Expiry', 'Put', 'Call', 'Gap, pts'], ['31 Dec 2026', '41.8%', '39.7%', '+2.1'], ['20 Mar 2027', '35.2%', '31.1%', '+4.1'],
+    ['21 May 2027', '—', '—', '—'], ['15 Jul 2027', '33.8%', '34.2%', '-0.4'],
+  ]);
+  const marked = () => part('oipd-skew')?.querySelector('[aria-current]')?.firstElementChild?.textContent;
+  expect(marked()).toBe('31 Dec 2026');
+  press('20 Mar · 88d');
+  expect(marked()).toBe('20 Mar 2027');
+  choose('CASK');
+  await settled('CASK');
+  expect(part('oipd-skew')).toBeNull();
 });
 
 it('days and short codes are written out; the ids stay', () => {

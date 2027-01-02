@@ -10,23 +10,24 @@ import java.util.Locale
 import kotlin.math.abs
 
 /*
- * The Investors, ETFs and Congress tabs of SEC 13F as pure functions, the twin of the web's `v2/web/src/sec13f/tabs.ts`:
+ * The Investors, ETFs, Congress and Insiders tabs of SEC 13F as pure functions, the twin of the web's `v2/web/src/sec13f/tabs.ts`:
  * what the dashboard answers, and v1's words for it. `Sec13fTabsTest` holds both twins against `tabs.sample.json`.
  */
 
 // ── where the reader is ──
 
-val F13_TABS = listOf("Tickers", "Investors", "ETFs", "Congress")
+val F13_TABS = listOf("Tickers", "Investors", "ETFs", "Congress", "Insiders")
 val F13_WINDOWS = listOf("12" to "3 years", "20" to "5 years", "all" to "All quarters")
 
 /** What the tabs open on; v1's own, for a board that is not there to say them. */
 data class F13Defaults(val filer: String = "1067983", val etf: String = "VTI", val type: String = "value_investor")
 class F13Type(val tag: String, val label: String, val filers: Int?)
 
-/** The open tab and the picks of the three beside Tickers. Null: the default, or the last one picked on this phone. */
+/** The open tab and the picks of the four beside Tickers. Null: the default, or the last one picked on this phone. */
 data class F13Place(
     val tab: String = "Tickers", val group: Boolean = false, val filer: String? = null, val window: String = "20", val type: String? = null,
     val etf: String? = null, val etfQuarter: String? = null, val congressQuery: String = "",
+    val insiderQuery: String = "", val insidersAll: Boolean = false,
 )
 
 private val SEGMENT = Regex("^[A-Za-z0-9_:+-]+(\\.[A-Za-z0-9_:+-]+)*$") // the door's own rule for a piece of a path
@@ -44,6 +45,8 @@ fun f13Place(view: JsonObject?): F13Place = F13Place(
     etf = idOf(view?.str("etf")),
     etfQuarter = idOf(view?.str("etfQuarter")),
     congressQuery = view?.str("congressQuery")?.take(F13_TEXT_MAX) ?: "",
+    insiderQuery = view?.str("insiderQuery")?.take(F13_TEXT_MAX) ?: "",
+    insidersAll = view?.str("insiderTrades") == "all",
 )
 
 /** A place as a saved view keeps it: with the picks on the screen, so that a default stays that pick when another one is
@@ -51,6 +54,7 @@ fun f13Place(view: JsonObject?): F13Place = F13Place(
 fun F13Place.toView(defaults: F13Defaults): Map<String, JsonPrimitive> = mapOf(
     "tab" to tab.lowercase(), "mode" to if (group) "group" else "filer", "filer" to (filer ?: defaults.filer), "window" to window,
     "type" to (type ?: defaults.type), "etf" to (etf ?: defaults.etf), "etfQuarter" to etfQuarter, "congressQuery" to congressQuery,
+    "insiderQuery" to insiderQuery, "insiderTrades" to if (insidersAll) "all" else "sided",
 ).mapValues { (_, v) -> v?.let(::JsonPrimitive) ?: JsonNull }
 
 /** The last filer, ETF and investor type picked on this phone, under v1's names. */
@@ -111,8 +115,8 @@ fun f13Flow(all: F13Lines, label: String, mark: String): List<F13Panel> {
 
 // ── a list ──
 
-/** [filed] is what the filing had, where the build corrected the figure (#3167). */
-class F13Figured(val label: String, val text: String, val tone: String = "zero", val filed: String? = null)
+/** [filed] is what the filing had, where the build corrected the figure (#3167); [under] is a second figure below it. */
+class F13Figured(val label: String, val text: String, val tone: String = "zero", val filed: String? = null, val under: String? = null)
 /** One row of a tab's list: who it is, its figures, and what stands under them. [values] is what a sort reads. */
 class F13Drawn(
     val id: Int, val symbol: String?, val title: String, val tag: String?, val sub: String, val figures: List<F13Figured>, private val values: Map<String, Any?>,
@@ -126,7 +130,11 @@ internal fun column(key: String, label: String) = ScreenColumn(key, label, "numb
 val F13_FILER_COLUMNS = listOf(column("ticker", "Ticker"), column("weight", "Weight"), column("value", "Value"), column("change", "Shares vs prior"))
 val F13_ETF_COLUMNS = listOf(column("holding", "Holding"), column("weight", "Weight"), column("value", "Value"), column("shares", "Shares"), column("change", "Change in shares"))
 val F13_SOLD_COLUMNS = listOf(column("holding", "Holding"), column("value", "Value before"))
-val F13_CONGRESS_COLUMNS = listOf(column("ticker", "Ticker"), column("member", "Member"), column("trade", "Trade"), column("traded", "Traded"), column("filed", "Filed"))
+val F13_CONGRESS_COLUMNS = listOf(column("ticker", "Ticker"), column("member", "Member"), column("trade", "Trade"), column("traded", "Traded"), column("filed", "Filed"), column("since", "Price since"), column("spy", "SPY since"))
+val F13_INSIDER_COLUMNS = listOf(
+    column("ticker", "Ticker"), column("insider", "Insider"), column("trade", "Trade"), column("traded", "Traded"), column("filed", "Filed"),
+    column("shares", "Shares"), column("price", "Price"), column("value", "Value"),
+)
 private val DATES = setOf("filed", "traded")
 
 /** The whole list in [sort]'s order, a missing value last either way. */
@@ -138,6 +146,7 @@ fun f13Ranked(rows: List<F13Drawn>, sort: Sort): List<F13Drawn> {
 }
 
 private fun toneOf(v: Double) = if (v > 0) "pos" else if (v < 0) "neg" else "zero"
+private fun movedOf(change: Double) = if (abs(change) < 0.05) "unchanged" else "${if (change > 0) "+" else ""}${fixed(change, 1)}%"
 
 // ── one filer ──
 
@@ -150,11 +159,7 @@ class F13Filer(o: JsonObject) {
     val rows = o.objects("holdings").mapIndexed { i, h ->
         val ticker = h.str("ticker") ?: ""
         val change = h.num("change")
-        val (said, tone) = when {
-            change == null -> DASH to "zero"
-            abs(change) < 0.05 -> "unchanged" to toneOf(change)
-            else -> "${if (change > 0) "+" else ""}${fixed(change, 1)}%" to toneOf(change)
-        }
+        val (said, tone) = if (change == null) DASH to "zero" else movedOf(change) to toneOf(change)
         val moved = F13Figured("Shares vs prior", said, tone, h.num("filed_shares")?.let { "${f13Shares(h.num("shares"))}, filed ${f13Shares(it)}" })
         F13Drawn(
             i, ticker, ticker, null, "", listOf(F13Figured("Weight", percent(h.num("weight"))), F13Figured("Value", f13Money(h.num("value")), filed = h.num("filed_value")?.let { "filed ${f13Money(it)}" }), moved),
@@ -248,20 +253,34 @@ class F13Congress(o: JsonObject, private val now: LocalDate) {
     private val noTicker = o.num("no_ticker") ?: 0.0
     private val repeats = o.num("repeats") ?: 0.0
     private val newest = o.objects("rows").firstOrNull()?.str("filed")
+    private val priced = o.str("priced_to")
+    /** An answer from before #3268 has no such key, and says nothing of prices. */
+    private val asked = "priced_to" in o
     val rows = o.objects("rows").mapIndexed(::trade)
     /** Reports that no program read: who, and the report. */
     val paper: List<Pair<String, Pair<String, String?>>> = o.objects("paper").map { p ->
         "${p.str("member") ?: "Unnamed"} (${p.str("office") ?: ""})" to ("filed ${f13Day(p.str("filed"), now)}" to p.str("url"))
     }
 
+    /** Only a bought share has a tone: a price that rose is no gain to one who sold, and an option is not the share. */
+    private fun since(s: JsonObject?, bought: Boolean): F13Figured {
+        val own = s?.num("pct")
+        if (s == null || own == null) return F13Figured("Price since", DASH)
+        val said = movedOf(own)
+        val under = listOfNotNull(s.num("spy")?.let { "SPY ${movedOf(it)}" }, s.str("to")?.let { "to ${f13Day(it, now)}" }).joinToString(" · ")
+        return F13Figured("Price since", said, if (bought && said != "unchanged") toneOf(own) else "zero", under = under.ifEmpty { null })
+    }
+
     private fun trade(i: Int, t: JsonObject): F13Drawn {
-        val (text, tone) = TRADES[t.str("type")] ?: ((t.str("type_raw") ?: DASH) to "zero")
+        val (text, side) = TRADES[t.str("type")] ?: ((t.str("type_raw") ?: DASH) to "zero")
+        // A bought put is no bet on a rise, so an option has no tone.
+        val tone = if (t.str("tag") == "option") "zero" else side
+        val since = t.obj("since")
         val ticker = t.str("ticker") ?: ""
         return F13Drawn(
             i, ticker, ticker, t.str("tag"), t.str("asset") ?: "",
-            // A bought put is no bet on a rise, so an option has no tone.
-            listOf(F13Figured("Trade", text, if (t.str("tag") == "option") "zero" else tone), F13Figured("Amount", t.str("amount") ?: DASH), F13Figured("Traded", if (t.truthy("date_bad")) "unreadable" else f13Day(t.str("traded"), now))),
-            mapOf("ticker" to ticker, "member" to t.str("member"), "trade" to text, "traded" to t.str("traded"), "filed" to t.str("filed"), "asset" to t.str("asset")),
+            listOf(F13Figured("Trade", text, tone), F13Figured("Amount", t.str("amount") ?: DASH), F13Figured("Traded", if (t.truthy("date_bad")) "unreadable" else f13Day(t.str("traded"), now)), since(since, tone == "pos")),
+            mapOf("ticker" to ticker, "member" to t.str("member"), "trade" to text, "traded" to t.str("traded"), "filed" to t.str("filed"), "asset" to t.str("asset"), "since" to since?.num("pct"), "spy" to since?.num("spy")),
             foot = listOfNotNull(t.str("member") ?: DASH, t.str("office"), t.str("owner")).joinToString(" · "),
             link = "filed ${f13Day(t.str("filed"), now)}" to t.str("url"),
             after = t.num("lag")?.let { " · ${fixed(it, 0)} d" } ?: "",
@@ -279,7 +298,53 @@ class F13Congress(o: JsonObject, private val now: LocalDate) {
         hits == 0 -> "No trade matches."
         else -> (if (query.isBlank()) "" else "${coWhole(hits)} of ") + "${coWhole(rows.size)} trades reported in the last $days days, newest report first (${f13Day(newest, now)})." +
             (if (noTicker > 0) " Not listed: ${count(noTicker)} whose asset we could not match to a US ticker (such as municipal and Treasury bonds)." else "") +
-            (if (repeats > 0) " ${count(repeats)} repeated on a later report, shown once." else "")
+            (if (repeats > 0) " ${count(repeats)} repeated on a later report, shown once." else "") + when {
+                priced != null -> " Price since: the share's move from the close of the trade day to ${f13Day(priced, now)}, without dividends, and SPY's over the same days."
+                asked -> " The prices could not be read, so Price since is empty."
+                else -> ""
+            }
+    }
+}
+
+// ── Insiders ──
+
+/** The insiders' trades of every name we keep (#3259), one company's rows as the ticker page has them ([InsiderTrade]). */
+class F13Insiders(o: JsonObject, private val now: LocalDate) {
+    private val days = o.num("days")?.toInt() ?: 0
+    private val nowMs = now.toEpochDay() * 86_400_000L
+    private val newest = o.objects("rows").firstOrNull()?.str("filed")
+    val rows = o.objects("rows").mapIndexed(::trade)
+    /** Of all trades filed in those days the newest are sent; empty when that is all of them. */
+    private val cut = o.num("total")?.toInt()?.takeIf { it > rows.size }?.let { "the newest ${coWhole(rows.size)} of ${coWhole(it)} trades" } ?: ""
+
+    private fun trade(i: Int, o: JsonObject): F13Drawn {
+        val t = InsiderTrade(o, nowMs)
+        val ticker = o.str("ticker") ?: ""
+        val filed = o.str("filed")
+        return F13Drawn(
+            i, ticker, ticker, null, "",
+            listOf(
+                F13Figured("Trade", t.trade, when (t.side) { "buy" -> "pos"; "sale" -> "neg"; else -> "zero" }), F13Figured("Value", t.worth),
+                F13Figured("Shares", if (t.price == DASH) t.shares else "${t.shares} at ${t.price}"), F13Figured("Traded", f13Day(t.day, now)),
+            ),
+            mapOf("ticker" to ticker, "insider" to t.who, "trade" to t.trade, "traded" to t.day, "filed" to filed, "shares" to o.num("shares"), "price" to o.num("price"), "value" to t.value, "side" to t.side.ifEmpty { null }),
+            foot = listOf(t.who, t.role).filter { it.isNotEmpty() }.joinToString(" · "),
+            link = "filed ${f13Day(filed, now)}" to null,
+            after = if (t.notes.isEmpty()) "" else " · ${t.notes}",
+        )
+    }
+
+    /** The trades of a ticker, a company or an insider: the buys and sales on the open market, or [all]. */
+    fun matching(query: String, all: Boolean, names: Map<String, String> = emptyMap()): List<F13Drawn> {
+        val q = query.trim().lowercase()
+        return rows.filter { r -> (all || r.value("side") != null) && (q.isEmpty() || listOf(r.title, names[r.title], r.value("insider") as? String).any { it?.lowercase()?.contains(q) == true }) }
+    }
+
+    fun caption(shown: List<F13Drawn>, query: String): String {
+        fun count(side: String?, word: String) = shown.count { it.value("side") == side }.let { "${coWhole(it)} $word${if (it == 1) "" else "s"}" }
+        if (shown.isEmpty()) return if (query.isBlank()) "No trade filed in the last $days days." else "No trade matches${if (cut.isEmpty()) "" else " among $cut"}."
+        val other = if (shown.any { it.value("side") == null }) ", ${count(null, "other trade")}" else ""
+        return "Filed in the last $days days, newest first (${f13Day(newest, now)}): ${count("buy", "buy")} and ${count("sale", "sale")} on the open market$other.${if (cut.isEmpty()) "" else " Listed: $cut."}"
     }
 }
 

@@ -156,11 +156,30 @@ it('the four views and the three sets of Full are picked by a press and stand in
   });
 });
 
+it('Scan shows the implied move and the last four reactions, which a header press sorts by their size (#2382)', async () => {
+  open();
+  await settled();
+  const heads = screen.getAllByRole('columnheader').map((h) => h.textContent);
+  const at = heads.indexOf('Implied move'); // the folds under the board have tables of their own
+  expect(heads.slice(at, at + 3)).toEqual(['Implied move', 'Last 4 reactions', 'Gamma levels']);
+  const cell = rowOf('ZQAA').querySelectorAll('[role="cell"]')[heads.indexOf('Last 4 reactions')];
+  expect(cell?.textContent).toBe('-2%+11%+6%-13%');
+  const drawn = () => [...document.querySelectorAll('.rc-tr')].flatMap((r) => r.querySelector('.rc-td-figure')?.textContent?.slice(0, 4) ?? []);
+  const before = drawn();
+  press('Sort by Last 4 reactions');
+  const bySize = ['ZQAA', 'ZQDD', 'ZQEE', 'ZQFF', 'ZQCC', 'ZQBB']; // within each section
+  expect(before).not.toEqual(bySize);
+  expect(drawn()).toEqual(bySize);
+  press('Full');
+  press('GEX & Liquidity');
+  expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toContain('Liquidity');
+});
+
 it("the column picker takes a column out of the table and puts it back; it is kept (ER3f)", async () => {
   open();
   await settled();
-  const box = () => screen.getByRole('menuitemcheckbox', { name: /Rotation$/, hidden: true });
-  const head = () => screen.queryAllByRole('columnheader').some((h) => h.textContent === 'Rotation');
+  const box = () => screen.getByRole('menuitemcheckbox', { name: /Implied move$/, hidden: true });
+  const head = () => screen.queryAllByRole('columnheader').some((h) => h.textContent === 'Implied move');
   expect(head()).toBe(true);
   fireEvent.click(box());
   expect(head()).toBe(false);
