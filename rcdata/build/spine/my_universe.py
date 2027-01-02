@@ -152,6 +152,8 @@ FORM_25_BEFORE = 30
 #: More members than this leaving at once are a short price file, not halted companies (8 on 29 Dec 2026): none of them
 #: leaves (the outside read of #3108). Not counted: one without a trade in the 60 sessions that Compustat still prices.
 MAX_UNPRICED = 20
+#: Calendar days Yahoo's newest bar may stand behind Alpaca's before its folder counts as stopped (a long weekend).
+YAHOO_LAG = 4
 #: How the ``reason`` of a stock that left by this rule begins; the change row is read back (:func:`_untraded_stocks`).
 NO_TRADE, FORM_25 = "no trade", "Form 25 filed"
 #: The ``rule`` of a fund that entered because it is on a list the jobs read (rule E).
@@ -354,35 +356,37 @@ def _etfs(con: duckdb.DuckDBPyConnection, rules: Rules) -> list[dict]:
 def priced_since(tickers: list[str], since: date, traded: bool = False) -> tuple[set[str], set[str]]:
     """``(priced, unknown)``: the ``tickers`` with a bar on or after ``since`` in the raw Alpaca or Yahoo bar Parquet
     (``traded``: a bar with a volume), and those no source can speak for, because a source that stopped is no evidence
-    that a name did. All of them while there is no file, or while Alpaca, which answers on every session, has none since
-    then; and while Yahoo, which is asked for the few names Compustat does not price, has no bar of anybody since then,
-    the ones it holds a file of."""
+    that a name did. All of them while Alpaca, which answers on every session, has no bar since then
+    (without Alpaca files, Yahoo); and while Yahoo, which is asked for the few names Compustat does not price, stands
+    more than :data:`YAHOO_LAG` days behind Alpaca, the ones it holds a file of."""
     root = base.parquet_root()
     stored = list((root / "alpaca" / "bars").glob("date=*/part-0.parquet"))
     alpaca = [f for f in stored if f.parent.name[5:] >= since.isoformat()]
     yahoo = sorted((root / "yfinance" / "bars").glob("ticker=*/part-0.parquet"))
     wanted = {str(t).strip().upper() for t in tickers if str(t or "").strip()}
-    if not stored and not yahoo:
-        return set(), wanted
     files_of = {name: files for name, files in (("alpaca", alpaca), ("yahoo", yahoo)) if files}
-    seen: list[tuple[str, str, bool]] = []
+    seen: list[tuple[str, str, bool, date]] = []
     if files_of:
         bars = " UNION ALL ".join(
-            f"SELECT '{name}' AS source, ticker, {'volume > 0' if traded else 'TRUE'} AS counts FROM read_parquet("
-            f"[{', '.join(base.sql_path(f) for f in files)}], union_by_name = true) "
+            f"SELECT '{name}' AS source, ticker, session_date, {'volume > 0' if traded else 'TRUE'} AS counts "
+            f"FROM read_parquet([{', '.join(base.sql_path(f) for f in files)}], union_by_name = true) "
             f"WHERE session_date >= DATE '{since.isoformat()}'" for name, files in files_of.items())
         con = base.scratch_con()
         try:
-            seen = con.execute(f"SELECT source, ticker, coalesce(bool_or(counts), FALSE) FROM ({bars}) GROUP BY 1, 2"
-                               ).fetchall()
+            seen = con.execute("SELECT source, ticker, coalesce(bool_or(counts), FALSE), max(session_date) "
+                               f"FROM ({bars}) GROUP BY 1, 2").fetchall()
         finally:
             con.close()
-    spoke = {source for source, _, _ in seen}
-    priced = {t for _, t, counts in seen if counts and t in wanted}
-    if stored and "alpaca" not in spoke:
+    newest: dict[str, date] = {}
+    for source, _, _, day in seen:
+        newest[source] = max(day, newest.get(source, day))
+    priced = {t for _, t, counts, _ in seen if counts and t in wanted}
+    if "alpaca" not in newest and (stored or "yahoo" not in newest):
         unknown = wanted
+    elif "yahoo" in newest and newest["yahoo"] >= newest.get("alpaca", since) - timedelta(days=YAHOO_LAG):
+        unknown = set()
     else:
-        unknown = set() if "yahoo" in spoke else {f.parent.name[7:].upper() for f in yahoo} & wanted
+        unknown = {f.parent.name[7:].upper() for f in yahoo} & wanted
     return priced, unknown - priced
 
 

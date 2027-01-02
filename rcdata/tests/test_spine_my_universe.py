@@ -811,10 +811,19 @@ def test_priced_since_reads_the_alpaca_and_yahoo_bars_on_or_after_the_day():
     assert my_universe.priced_since(["ANEW", "ZZZ"], date(2026, 12, 11)) == (set(), {"ANEW", "ZZZ"})
     # Yahoo's are: it can speak for the few names it holds and for no other (2 Jan 2027: none since 24 December)
     (root / "yfinance/bars/ticker=YNEW/part-0.parquet").unlink()
-    got = my_universe.priced_since(["YOLD", "ANEW", "ZZZ"], date(2026, 12, 1))
-    assert got == ({"ANEW"}, {"YOLD"})
+    for since in (date(2026, 12, 1), date(2026, 11, 1)):        # also when the day it stopped is after ``since``
+        got = my_universe.priced_since(["YOLD", "ANEW", "ZZZ"], since, traded=True)
+        assert got == (({"ANEW"}, {"YOLD"}) if since.month == 12 else ({"ANEW", "YOLD"}, set()))
+    con = duckdb.connect()
+    con.execute("COPY (SELECT 'QUIET' AS ticker, DATE '2026-11-01' AS session_date, 0 AS volume) TO "
+                f"'{root / 'yfinance/bars/ticker=YOLD/part-0.parquet'}' (FORMAT PARQUET)")
+    con.close()
+    assert my_universe.priced_since(["YOLD", "ZZZ"], date(2026, 11, 1), traded=True) == (set(), {"YOLD"})
     (root / "yfinance/bars/ticker=YOLD/part-0.parquet").unlink()
     assert my_universe.priced_since(["YOLD"], date(2026, 12, 1)) == (set(), set())
+    for f in (root / "alpaca/bars").glob("date=*/part-0.parquet"):
+        f.unlink()
+    assert my_universe.priced_since(["YOLD"], date(2026, 12, 1)) == (set(), {"YOLD"})       # no source at all
 
 
 # ── stocks that do not trade (#3009, #3320) ─────────────────────────────────────────────────────────────────────────
