@@ -396,7 +396,7 @@ def _risk_rows(a: dict) -> list[dict]:
 
 
 def _simple(a: dict, field: str, text_key: str, amount_key: str | None = None) -> list[dict]:
-    return [_row([_t(it.get(text_key)), _t(_amount(it.get(amount_key), it.get("unit") or "") if amount_key else "",
+    return [_row([_t(_whole(it.get(text_key))), _t(_amount(it.get(amount_key), it.get("unit") or "") if amount_key else "",
                                            "val")], [], _cite(it))
             for it in a.get(field) or []]
 

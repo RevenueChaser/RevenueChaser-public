@@ -379,6 +379,12 @@ def test_a_text_cut_at_the_limit_ends_after_a_whole_word():
     assert rows[0]["parts"][1]["t"].endswith("word …") and rows[1]["parts"][1]["t"] == "a plant"
 
 
+def test_what_the_guide_leaves_out_is_cut_after_a_whole_word_too():
+    full = "word " * 39 + "words"
+    left, short = call_card._simple({"not_in_guide": [{"item": full}, {"item": "a merger"}]}, "not_in_guide", "item")
+    assert left["parts"][0]["t"].endswith("word …") and short["parts"][0]["t"] == "a merger"
+
+
 def test_peers_are_a_note_of_the_same_industry_only(store):
     store["reads"]["1"] = _row("1", _answer())
     store["reads"]["2"] = _row("2", _answer(guide_direction={"value": "cut", "source": "R1", "quote": "lowers"}),
