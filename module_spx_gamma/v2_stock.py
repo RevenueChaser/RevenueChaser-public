@@ -60,6 +60,14 @@ def _exposure(ticker: str, day: date, close: float, levels: list[tuple[str, floa
     return [bars(f"Net gamma exposure by strike — {ticker}, {day}", rows, inside, unit="$ per 1% move"), *outside]
 
 
+def gamma_share(ticker: str, on: date) -> float | None:
+    """How much of the open interest of ``on`` has a gamma, 0 to 1; None when no contract is served for that day: they are
+    served for a window of sessions, the levels for all of them."""
+    chain = [r for r in stock_chain(ticker, on) if r["open_interest"]]
+    whole = sum(r["open_interest"] for r in chain)
+    return sum(r["open_interest"] for r in chain if r["gamma"] is not None) / whole if whole else None
+
+
 def answer(ticker: str | None, day: str | None, offered: list[dict]) -> dict | None:
     """The page of one name of ``offered`` (:func:`names`) on ``day`` (its newest session without one), or ``day`` None with the sentence that says why there
     is none; None for a day that is not stored."""
@@ -78,10 +86,7 @@ def answer(ticker: str | None, day: str | None, offered: list[dict]) -> dict | N
     on, close = row["session_date"], row["close"]
     if not close:
         return {"day": None, "message": f"The stored chain of {ticker} on {on} has no close, so it has no levels. The next nightly run stores a new one."}
-    chain = [r for r in stock_chain(ticker, on) if r["open_interest"]]
-    whole = sum(r["open_interest"] for r in chain)
-    # None: the contracts are served for a window of sessions, the levels for all of them.
-    share = sum(r["open_interest"] for r in chain if r["gamma"] is not None) / whole if whole else None
+    share = gamma_share(ticker, on)
     partial = share is not None and share < WHOLE
     newest = max([n["day"] for n in offered if n["day"]], default=str(on))
     levels = [("Call wall", row["call_wall"], "no strike with open interest above the close"),

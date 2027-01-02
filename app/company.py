@@ -378,7 +378,7 @@ def _options(ticker: str) -> dict:
     iv, chain, levels = (read_(ticker, today) for read_ in (option_figures.volatility, option_figures.chain_day, option_figures.levels))
     if not iv and not chain and not levels:
         return {"state": "absent", "words": "No option figures stored."}
-    expiry, partial = chain.get("expiry"), levels.get("partial", False)
+    expiry, partial = chain.get("expiry"), levels.get("partial")
     return {"state": "data", "words": None, "as_of": max(p["session"] for p in (iv, chain, levels) if p).isoformat(), "figures": {
         **{k: _figure(iv.get(k), iv.get("session")) for k in ("iv30", "iv_rank", "iv_rv")},
         "move": _figure(chain.get("move"), chain.get("session"), expiry=expiry and expiry.isoformat()),

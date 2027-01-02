@@ -2,7 +2,7 @@
 
 Every formula is another module's own: IV rank is Earnings Radar's ``pipeline.iv_summary``, realized volatility
 ``core.vol_metrics.yang_zhang``, the expected move Earnings Radar's ``_straddle_move``, the levels are the ones the
-nightly chain stores and their "partial" mark is SPX Gamma's single-stock page's. Here they are only asked for one
+nightly chain stores and their "partial" mark follows SPX Gamma's single-stock page's rule. Here they are only asked for one
 name, each with the session it is of. Nothing is fetched or written, and a store that cannot be read raises.
 """
 from __future__ import annotations
@@ -71,7 +71,9 @@ def chain_day(ticker: str, today: date) -> dict:
 
 def levels(ticker: str, today: date) -> dict:
     """``{"session", "put_wall", "gamma_flip", "call_wall", "partial"}`` of the newest stored chain: the option watch list's, or
-    the one an earnings report brought. ``{}`` for a name with neither in the days the single-stock page calls recent."""
+    the one an earnings report brought. ``partial``: part of the open interest behind them has no gamma; None when nobody can
+    tell, since no contract is stored beside a report's levels. ``{}`` for a name with neither in the days the single-stock page
+    calls recent."""
     from revenuechaser.module_spx_gamma import v2_stock      # brings the chart library: not before the first ask
     start = today - timedelta(days=v2_stock.RECENT_DAYS)
     listed = v2_stock.stock_levels([ticker], start=start)
@@ -80,9 +82,9 @@ def levels(ticker: str, today: date) -> dict:
     if row is None:
         return {}
     day = read._day(row["session_date"])
-    page = v2_stock.answer(ticker, day.isoformat(), [{"t": ticker, "day": None}]) if row in listed else None
+    share = v2_stock.gamma_share(ticker, day) if row in listed else None
     return {"session": day, **{k: row[k] for k in ("put_wall", "gamma_flip", "call_wall")},
-            "partial": any(c["t"] == "Partial" for c in (page or {}).get("chips", ()))}
+            "partial": None if share is None else share < v2_stock.WHOLE}
 
 
 def beside_a_fit(answer: dict) -> dict:

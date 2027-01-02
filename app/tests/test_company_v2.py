@@ -373,6 +373,7 @@ def test_the_levels_are_the_newest_chains_and_say_when_part_of_it_has_no_gamma(a
     monkeypatch.setattr(read, "option_daily", lambda *a, **k: [])
     figures = _options()["figures"]
     assert (figures["call_wall"]["value"], figures["call_wall"]["as_of"], figures["gamma_flip"]["value"]) == (410.0, "2026-12-18", None)
+    assert figures["call_wall"]["partial"] is None                                    # no contract is stored beside them: not checked
 
 
 def test_an_option_store_that_cannot_be_read_costs_its_own_card_and_the_answer_is_not_kept(at_christmas, monkeypatch):

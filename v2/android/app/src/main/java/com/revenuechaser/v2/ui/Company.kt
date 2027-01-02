@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.time.LocalDate
@@ -200,6 +201,7 @@ class CompanyOptions(o: JsonObject) : CompanyFacts(o) {
     val notes = listOfNotNull(
         "Walls and flip are not tested as price levels.".takeIf { held.isNotEmpty() },
         "* Part of the open interest has no gamma, so this can be off.".takeIf { held.any { it.truthy("partial") } },
+        "Not checked: whether all the open interest behind them has a gamma.".takeIf { held.any { it["partial"] is JsonNull } },
     )
     fun figures(nowMs: Long): List<CompanyFigure> = listOf(
         figure(of("move"), "Expected move", nowMs, lead = true) { "±${fixed(it, 1)}%${of("move")?.str("expiry")?.let { day -> " by ${asofText(day, nowMs)}" } ?: ""}" },

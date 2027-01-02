@@ -62,7 +62,7 @@ export type Short = {
   };
 };
 /** What the stored option chains say (`app/company.py` `_options`): percent, points and dollars, each with its session. */
-export type Level = Figure & { /** Part of the open interest behind it has no gamma. */ partial: boolean };
+export type Level = Figure & { /** Part of the open interest behind it has no gamma; null: not checked. */ partial: boolean | null };
 export type Options = {
   state: State; words: string | null; as_of: string; source: string;
   figures: Record<'iv30' | 'iv_rank' | 'iv_rv' | 'put_call', Figure> & Record<'put_wall' | 'gamma_flip' | 'call_wall', Level> & { move: Figure & { expiry: string | null } };
@@ -368,6 +368,7 @@ export function optionsOf({ figures: f }: Options, nowMs: number): { rows: Figur
     notes: [
       ...(walls.length > 0 ? ['Walls and flip are not tested as price levels.'] : []),
       ...(walls.some((d) => d.partial) ? ['* Part of the open interest has no gamma, so this can be off.'] : []),
+      ...(walls.some((d) => d.partial === null) ? ['Not checked: whether all the open interest behind them has a gamma.'] : []),
     ],
   };
 }

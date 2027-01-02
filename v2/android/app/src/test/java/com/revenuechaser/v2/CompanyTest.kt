@@ -123,6 +123,10 @@ class CompanyTest {
         assertEquals(listOf("Put wall *", "Gamma flip", "Call wall"), partly.figures(companyNow).takeLast(3).map { it.label })
         assertEquals(listOf("—") + listOf("—", "—", "—", "—") + listOf("$380.00", "—", "—"), partly.figures(companyNow).map { it.value })
         assertEquals(2, partly.notes.size)
+        val unseen = JsonObject(level(JsonPrimitive(380)) + ("partial" to JsonNull))
+        val unchecked = CompanyOptions(JsonObject(mapOf("state" to JsonPrimitive("data"), "figures" to JsonObject(mapOf("put_wall" to unseen)))))
+        assertEquals("Put wall", unchecked.figures(companyNow)[5].label)
+        assertEquals("Not checked: whether all the open interest behind them has a gamma.", unchecked.notes.last())
     }
 
     @Test fun theChartMarksTheDaysInsidersBoughtOrSold() {

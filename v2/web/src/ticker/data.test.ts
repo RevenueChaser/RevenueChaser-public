@@ -184,6 +184,11 @@ describe('the option figures', () => {
     expect(rows[5]).toMatchObject({ label: 'Put wall *', value: '$380.00' });
     expect(notes).toHaveLength(2);
   });
+  it('a level whose open interest nobody could look at says so, and wears no mark', () => {
+    const { rows, notes } = said((f) => { for (const d of [f.put_wall, f.gamma_flip, f.call_wall]) d.partial = null; });
+    expect(rows[5]).toMatchObject({ label: 'Put wall', value: '$380.00' });
+    expect(notes).toEqual(['Walls and flip are not tested as price levels.', 'Not checked: whether all the open interest behind them has a gamma.']);
+  });
 });
 
 describe('the short interest', () => {
