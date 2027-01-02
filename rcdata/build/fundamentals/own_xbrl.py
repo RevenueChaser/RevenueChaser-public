@@ -356,14 +356,13 @@ def _wanted(cik: str) -> dict[str, str]:
     return out
 
 
-def _is_whole(content: bytes) -> bool:
-    """Whether ``content`` is a whole XBRL file and not a cut-off one or an error page sent with 200. A whole one that
-    is not valid XML counts (BT Brands' 10-K of March 2026): it would come the same again, and ``merge`` skips it."""
+def _is_xbrl(content: bytes) -> bool:
+    """Whether ``content`` parses as an XBRL file: not a cut-off one, an error page sent with 200, or invalid XML."""
     try:
         for _event, element in ET.iterparse(io.BytesIO(content)):
             element.clear()
     except ET.ParseError:
-        return content.rstrip().endswith((b"</xbrl>", b"</xbrli:xbrl>"))
+        return False
     return element.tag.rpartition("}")[2] == "xbrl"
 
 
@@ -393,13 +392,18 @@ def read_instances(ctx: base.RunContext, cik: str, held: Callable[[], set[str]],
         if r is None:
             ctx.issue("document_missing", f"{cik}:{accn}:{name}", f"the archive holds no {name}")
             continue
-        if not _is_whole(r.content):       # the stored file is the marker: a bad one would never be asked for again
+        # The stored file is the marker: a cut-off one would never be asked for again. A whole one that is not valid XML
+        # (BT Brands' 10-K of March 2026) would come the same again: it is kept, named once, and ``merge`` skips it.
+        valid = _is_xbrl(r.content)
+        if not valid and not r.content.rstrip().endswith((b"</xbrl>", b"</xbrli:xbrl>")):
             raise base.SourceError(f"SEC {url}: not a whole XBRL file")
         out = filings._exhibit_path(cik, accn, name)
         base.write_raw_json(common.meta_path(out), {"cik": cik, "accession": accn, "form": form, "exhibit": name,
                                                     "as_of": as_of.isoformat(), "url": url, "fetched_at": time.time(),
                                                     "run_id": ctx.run_id})
         base.write_raw(out, r.content)
+        if not valid:
+            ctx.issue("xbrl_invalid", f"{cik}:{accn}:{name}", "the SEC's file is whole but not valid XML: kept, not read")
         fetched += 1
     return fetched
 

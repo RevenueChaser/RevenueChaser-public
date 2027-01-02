@@ -13,6 +13,7 @@ import duckdb
 import pytest
 
 from revenuechaser.core.providers import sec_edgar
+from revenuechaser.rcdata import ops
 from revenuechaser.rcdata.build import base
 from revenuechaser.rcdata.build.fundamentals import companyfacts, filings
 
@@ -537,6 +538,19 @@ def test_a_company_without_an_answer_or_a_figure_gets_no_row_and_is_read_once_34
     assert companyfacts.own_xbrl.read_sidecar(folder)["skipped"] == {NEW: "no tagged figure"}
     (folder / "extract_version").write_text("1", encoding="utf-8")
     assert companyfacts._untyped(CIK) == mark
+
+
+def test_a_whole_40f_file_that_is_no_valid_xml_is_named_once_3375(monkeypatch, http_mock):
+    # A cut-off file is asked for again (the test above); this one would come the same again.
+    _sec_runs(monkeypatch, http_mock)
+    fx.run(companyfacts.NAME, mode="backfill", to="2026-10-05")
+    _on_disk("<html><body>cover</body></html>", form="40-F")
+    base.write_raw_json(filings._exhibit_path(CIK, NEW, "index.json"), {"directory": {"item": [{"name": "d1_htm.xml"}]}})
+    http_mock.add("d1_htm.xml", _instance(_fact("Revenue", "50000000000000"), "<x:Note>a < b</x:Note>").encode())
+    for day in ("2026-10-06", "2026-10-07"):
+        fx.run(companyfacts.NAME, day)
+        assert [i["key"] for i in ops.open_issues_of_kind(companyfacts.NAME, "xbrl_invalid")] == [f"{CIK}:{NEW}:d1_htm.xml"]
+    assert len(http_mock.calls("d1_htm.xml")) == 1 and fx.q(NEW_YEAR, CIK) == []
 
 
 def test_no_file_is_asked_for_a_40f_the_sec_holds():
