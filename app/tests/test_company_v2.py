@@ -301,6 +301,11 @@ def test_the_short_interest_has_a_day_per_figure_and_drops_one_that_is_too_old(s
     assert {k for k, f in figures.items() if f["value"] is None} == {"change", "borrow_fee", "available"}
     assert figures["change"]["as_of"] is None and figures["shares"]["value"] == 12840000
 
+    # a 2-for-1 split after the settlement: the counts are of the old shares, the page is read in today's
+    monkeypatch.setattr(read, "_split_factors", lambda ids: {i: [{"valid_from": None, "valid_to": date(2026, 12, 18), "split_factor": 0.5}] for i in ids})
+    figures = _get("?refresh=1&ticker=" + TICKER)["short"]["figures"]
+    assert {k: figures[k]["value"] for k in ("shares", "fails", "days_to_cover")} == {"shares": 25680000, "fails": 96620, "days_to_cover": 2.9}
+
 
 def test_a_short_interest_store_that_cannot_be_read_costs_its_own_card_and_the_answer_is_not_kept(served, monkeypatch):
     def broken(*a, **k):
