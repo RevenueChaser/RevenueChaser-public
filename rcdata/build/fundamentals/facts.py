@@ -2028,8 +2028,11 @@ def _all_kinds(terms: list[dict], kinds: list[dict], out: dict[str, dict], index
     """``kinds`` (``_kinds_apart``) with their parts due within the year, where that is more than ``terms``; else nothing.
 
     Lumentum, 28 Sep 2019: a secured loan of 483.1 m was served, beside convertible notes of 356.5 m and 6.2 m of the loan
-    due within the year. A line of the first pass must be one of them. ``DebtCurrent`` or ``LongTermDebtCurrent``
-    answers for every kind, as in ``_lines_on_one_sheet``; without them each kind has a tag of its own."""
+    due within the year. A line of the first pass must be one of them. ``DebtCurrent`` or ``LongTermDebtCurrent`` answers for
+    every kind, as in ``_lines_on_one_sheet``; without them each kind has a tag of its own. A part due that is the line itself
+    again is none: a credit line under both tags (Coffee Holding 2021: 3.8 m), or an amount that another report moved to the
+    other tag (Idaho Strategic 2020; the sum of the lines, Creative Realities 2020). Two kinds may have one amount (Culp,
+    CleanSpark)."""
     fields = {r["field"] for r in terms}
     if len(kinds) < 2 or fields & set(DEBT_LINES[:4]) and terms[0]["value"] not in {r["value"] for r in kinds}:
         return []
@@ -2039,12 +2042,23 @@ def _all_kinds(terms: list[dict], kinds: list[dict], out: dict[str, dict], index
         """The first of ``names``, fields or tags, with an amount; a field a record lacks is read from its tags."""
         rows = ((out.get(f), *(_tagged(index, tag, end) for tag in sec_edgar.CONCEPTS.get(f, ((f,),))[0])) for f in names)
         return next((r for r in itertools.chain.from_iterable(rows) if r and r["period_end"] == day and r["value"] > 0), None)
+
+    def part(due: dict | None, of: dict) -> dict | None:
+        same = due and due["value"] == of["value"] and (due["accn"] != of["accn"] or of["field"] == "LongTermLineOfCredit")
+        return None if same else due
     every, portion = line("debt_current"), line("lt_debt_current")
-    parts = [every] if every else [*([portion] if portion else [line(*{**LATER_NOTES, **LATER_DEBT}.get(r["field"], ())) for r in kinds]),
-                                   line("short_term_borrowings", COMMERCIAL_PAPER, "short_term_bank_loans")]
+    if portion and portion["accn"] not in {r["accn"] for r in kinds} and _closes(portion["value"], sum(r["value"] for r in kinds)):
+        portion = None
+    if portion and portion["value"] not in {r["value"] for r in terms}:       # left out by the first pass for the same reason
+        for r in kinds:
+            portion = part(portion, r) if r["field"] in LATER_MAIN else portion
+    parts = [every] if every else [*([portion] if portion else [
+        part(line(*{**LATER_NOTES, **LATER_DEBT}.get(r["field"], ())), r) for r in kinds]),
+        line("short_term_borrowings", COMMERCIAL_PAPER, "short_term_bank_loans")]
     soon = list({r["value"]: r for r in parts if r}.values())       # one amount is one debt (#2978)
-    other = _best_of({f: r for f, r in out.items() if r["period_end"] == day}, ("convertible_debt_current", *FALLBACK_CURRENT_DEBT))
-    if not every and other and other["value"] not in {r["value"] for r in kinds} and other["value"] > sum(r["value"] for r in soon):
+    other = _best_of({f: r for f, r in out.items() if r["period_end"] == day and r["value"] not in {k["value"] for k in kinds}},
+                     ("convertible_debt_current", *FALLBACK_CURRENT_DEBT))
+    if not every and other and other["value"] > sum(r["value"] for r in soon):
         soon = [other]
     answered = terms[0]["field"] if terms else FALLBACK_LONG_TERM_DEBT[0]      # tells ``_year_end_debt`` which pass it was
     lines = [{**r, "field": answered} for r in kinds + soon]

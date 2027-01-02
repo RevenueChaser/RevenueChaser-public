@@ -1228,6 +1228,25 @@ def test_each_debt_brings_its_own_part_due_and_none_twice():
     assert _lumentum(cpi) == 30_350
 
 
+def test_a_part_due_that_is_the_debt_itself_again_is_not_added():
+    # Coffee Holding, October 2021: the credit line stands under the tags of both parts.
+    coffee = {"Assets": 43_313, "Liabilities": 13_943, "LiabilitiesCurrent": 6_517, "OtherLiabilitiesNoncurrent": 3_612,
+              "LongTermNotesPayable": 13, "NotesPayableCurrent": 4, "LongTermLineOfCredit": 3_801, "LinesOfCreditCurrent": 3_801}
+    assert _lumentum(coffee) == 3_818
+
+    def year(now: dict[str, float], then: dict[str, float]) -> float | None:
+        """The debt of 2025 by the next 10-K, with lines that only the year's own has."""
+        reports = (now, ("K26", "2027-02-28", "10-K", "FY")), (then, ("K25", "2026-02-28", "10-K", "FY"))
+        return fx.total_debt({tag: [fx.thousands(val, "2025-12-31", *report)] for sheet, report in reports
+                              for tag, val in sheet.items()}, "annual", "2025-12-31")
+    # Idaho Strategic, 2020: the next 10-K moves the notes of 1.01 m beyond the year. In one report it is two notes.
+    idaho, due = {"Assets": 14_669, "LiabilitiesNoncurrent": 2_196, "LongTermDebtNoncurrent": 709, "LongTermLoansFromBank": 161,
+                  "ConvertibleDebtNoncurrent": 1_010, "OtherLiabilitiesNoncurrent": 316, "NotesPayableCurrent": 340}, {"ConvertibleDebtCurrent": 1_010}
+    assert year(idaho, due) == 2_220
+    assert year({**idaho, **due}, {}) == 2_890
+
+
+
 # ── #3479, #3491, #3324, #3376: a figure beside the sheet ─────────────────────────────────────────────────────
 
 _k = fx.thousands
