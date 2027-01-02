@@ -194,11 +194,26 @@ class Sec13fTabsTest {
         assertEquals("Imani Ortega · House · TX-05 · spouse", rows[1].foot)
     }
 
+    @Test fun thePriceSinceTheTradeStandsOverSpysAndOnlyABoughtShareHasATone() {
+        val since = congress.rows.map { r -> r.figures.single { it.label == "Price since" }.let { Triple(it.text, it.tone, it.under) } }
+        assertEquals(Triple("+12.4%", "pos", "SPY +2.6%"), since[0])
+        assertEquals(Triple("-22.8%", "neg", "SPY +3.4%"), since[8])
+        assertEquals("an option", Triple("-6.3%", "zero", "SPY +2.7%"), since[1])
+        assertEquals("a sale: the price rose, no gain to who sold", Triple("+15.7%", "zero", "SPY +3.1%"), since[5])
+        assertEquals("zero", since[4].second)
+        assertEquals("it left the exchange", "SPY +3.2% · to Dec 4", since[6].third)
+        assertEquals("not listed", Triple("—", "zero", null), since[7])
+        assertEquals("HALO.B", f13Ranked(congress.rows, Sort("since", false)).first().title)
+        assertNull(f13Ranked(congress.rows, Sort("since", false)).last().value("since"))
+        assertTrue(F13Congress(JsonObject(f13Sample("congress") + ("priced_to" to JsonNull)), now).caption(60, "").endsWith("The prices could not be read, so Price since is empty."))
+    }
+
     @Test fun searchesTickerCompanyAndMemberAndCountsWhatIsShownAndWhatIsNot() {
         assertEquals(20, congress.matching(" hale ").size)
         assertEquals(5, congress.matching("brio holdings").size)
         assertEquals(
-            "60 trades reported in the last 365 days, newest report first (Dec 18). Not listed: 1 whose asset we could not match to a US ticker (such as municipal and Treasury bonds). 1 repeated on a later report, shown once.",
+            "60 trades reported in the last 365 days, newest report first (Dec 18). Not listed: 1 whose asset we could not match to a US ticker (such as municipal and Treasury bonds). 1 repeated on a later report, shown once. " +
+                "Price since: the share's move from the close of the trade day to Dec 22, without dividends, and SPY's over the same days.",
             congress.caption(60, ""),
         )
         assertTrue(congress.caption(20, "hale").startsWith("20 of 60 trades reported"))

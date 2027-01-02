@@ -446,7 +446,7 @@ private fun F13RowCard(r: F13Drawn, onList: Boolean, onWatch: () -> Unit) {
             r.tag?.let { Chip(it, c.amber, c.amberSoft) }
         }
         val n = if (r.figures.size == 4) 2 else 3
-        r.figures.chunked(n).forEach { line -> F13Columns(n, line) { F13Figure(it.label, it.text, it.tone, it.filed?.let { said -> said to "zero" }, it.filed != null) } }
+        r.figures.chunked(n).forEach { line -> F13Columns(n, line) { F13Figure(it.label, it.text, it.tone, (it.filed ?: it.under)?.let { said -> said to "zero" }, it.filed != null) } }
         r.link?.let { Reported(r.foot, it, r.after) }
     }
 }

@@ -41,8 +41,11 @@ export type Trade = {
   filed: string;
   lag: number | null;
   url: string | null;
+  /** The share's move in percent from the trade day's close to its newest, and SPY's over the same sessions (#3268). `to`
+   * is that newest session where it is an old one. */
+  since?: { pct: number; spy: number | null; to: string | null } | null;
 };
-export type Congress = { days: number; rows: Trade[]; no_ticker: number; repeats: number; paper: Array<{ member: string | null; office: string; filed: string; url: string | null }> };
+export type Congress = { days: number; priced_to?: string | null; rows: Trade[]; no_ticker: number; repeats: number; paper: Array<{ member: string | null; office: string; filed: string; url: string | null }> };
 
 const count = (v: number | null | undefined) => (v === null || v === undefined ? '—' : Math.round(v).toLocaleString('en-US'));
 const pct = (v: number | null | undefined, digits = 1) => (v === null || v === undefined ? '—' : `${v.toFixed(digits)}%`);
@@ -262,15 +265,24 @@ export const CONGRESS_COLUMNS: ColumnSpec[] = [
   { key: 'trade', label: 'Trade', kind: 'text' },
   { key: 'amount', label: 'Amount', kind: 'text', sortable: false }, // a band in words: nothing to rank by
   { key: 'traded', label: 'Traded', kind: 'text', subSort: { key: 'filed', label: 'Filed', about: 'the day it was filed' } },
+  { key: 'since', label: 'Price since', kind: 'number', subSort: { key: 'spy', label: 'SPY', about: 'what SPY did over the same days' } },
 ];
+/** Only a bought share has a tone: a price that rose is no gain to one who sold, and an option is not the share. */
+function sinceOf(t: Trade, now: Date): Drawn {
+  if (!t.since) return { text: '—', tone: 'zero' };
+  const { pct: own, spy, to } = t.since;
+  const drawn = moved(own);
+  return { ...drawn, tone: tradeOf(t).tone === 'pos' && drawn.text !== 'unchanged' ? drawn.tone : 'zero', sub: (spy === null ? '' : `SPY ${moved(spy).text}`) + (to === null ? '' : `${spy === null ? '' : ' · '}to ${dayOf(to, now)}`) };
+}
 export const congressRows = (trades: readonly Trade[], now: Date): Drawing[] =>
   trades.map((t, i) => ({
-    row: { id: String(i), symbol: t.ticker, cells: { ticker: t.ticker, member: t.member, trade: tradeOf(t).text, amount: t.amount, traded: t.traded, filed: t.filed } },
+    row: { id: String(i), symbol: t.ticker, cells: { ticker: t.ticker, member: t.member, trade: tradeOf(t).text, amount: t.amount, traded: t.traded, filed: t.filed, since: t.since?.pct ?? null, spy: t.since?.spy ?? null } },
     drawn: {
       ticker: { text: t.ticker, tag: t.tag ?? undefined, sub: t.asset ?? '' },
       member: { text: t.member || '—', sub: t.office + (t.owner ? ` · ${t.owner}` : '') },
       trade: tradeOf(t),
       traded: { text: dayOf(t.traded, now), sub: t.date_bad ? 'date unreadable · ' : '', link: { text: `filed ${dayOf(t.filed, now)}`, url: t.url }, after: t.lag === null ? '' : ` · ${t.lag} d` },
+      since: sinceOf(t, now),
     },
   }));
 export function matchTrades(trades: readonly Trade[], query: string): readonly Trade[] {
@@ -285,7 +297,8 @@ export function congressCaption(d: Congress, hits: number, query: string, now: D
     (query.trim() === '' ? '' : `${n(hits)} of `) +
     `${n(d.rows.length)} trades reported in the last ${d.days} days, newest report first (${dayOf(d.rows[0].filed, now)}).` +
     (d.no_ticker ? ` Not listed: ${n(d.no_ticker)} whose asset we could not match to a US ticker (such as municipal and Treasury bonds).` : '') +
-    (d.repeats ? ` ${n(d.repeats)} repeated on a later report, shown once.` : '')
+    (d.repeats ? ` ${n(d.repeats)} repeated on a later report, shown once.` : '') +
+    (d.priced_to ? ` Price since: the share's move from the close of the trade day to ${dayOf(d.priced_to, now)}, without dividends, and SPY's over the same days.` : d.priced_to === null ? ' The prices could not be read, so Price since is empty.' : '')
   );
 }
 

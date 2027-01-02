@@ -3536,14 +3536,17 @@ def api_sec13f_reveals():
 
 @app.route("/api/sec_13f/congress")
 def api_sec13f_congress():
-    """The 13F Congress view (#1864): the trades members of Congress reported in the last year, newest filing first.
-    503 when the store cannot be read."""
+    """The 13F Congress view (#1864): the trades members of Congress reported in the last year, newest filing first, each
+    with the share's move since and SPY's (#3268, which v2 shows). 503 when the store cannot be read."""
     from revenuechaser.core import ownership
     from revenuechaser.module_sec_13f.report import congress_view
+    from revenuechaser.module_sec_13f.v2_split import congress_returns
     rows = ownership.congress_reports()
     if rows is None:
         return jsonify({"ok": False, "error": "store unreadable"}), 503
-    return jsonify({"ok": True, "days": ownership.CONGRESS_DAYS, **congress_view(rows)})
+    view = congress_view(rows)
+    returns = _memo_whole("module_sec_13f_congress", view["rows"], lambda: congress_returns(view["rows"]), lambda a: a["priced_to"] is not None)
+    return jsonify({"ok": True, "days": ownership.CONGRESS_DAYS, **view, **returns})
 
 
 @app.route("/api/sec_13f/types/<tag>")

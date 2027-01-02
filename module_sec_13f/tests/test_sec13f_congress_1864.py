@@ -2,8 +2,9 @@
 invented here, the builders' own tests (``rcdata/tests/test_ownership_house.py``, ``..._senate.py``) make real ones."""
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import date, timedelta
 
+import pandas as pd
 import pytest
 
 from revenuechaser.core import calendar, ownership
@@ -97,6 +98,74 @@ def test_the_route_answers_the_trades_and_says_when_the_store_cannot_be_read(mon
     monkeypatch.setattr(ownership, "congress_reports", lambda: None)
     answer = _client().get("/api/sec_13f/congress")
     assert answer.status_code == 503 and answer.get_json()["ok"] is False
+
+
+# ── the share's move since each trade (#3268) ──
+
+def _bars(monkeypatch, closes, asked=None):
+    """The stored daily closes: ``{ticker: {day: close}}``, as ``read.ticker_bars`` gives them."""
+    from revenuechaser.rcdata import read as rcread
+
+    def ticker_bars(tickers, start=None, end=None, basis="split"):
+        if asked is not None:
+            asked.append((sorted(tickers), start, basis))
+        return pd.DataFrame([{"ticker": t, "session_date": pd.Timestamp(d), "close": c} for t in sorted(tickers)
+                             for d, c in closes.get(t, {}).items() if date.fromisoformat(d) >= start],
+                            columns=["ticker", "session_date", "close"])
+    monkeypatch.setattr(rcread, "ticker_bars", ticker_bars)
+    monkeypatch.setattr(calendar, "today_ny", lambda *a: date(2026, 12, 23))
+
+
+SPY = {"2026-11-27": 500.0, "2026-12-01": 500.0, "2026-12-04": 510.0, "2026-12-22": 520.0}
+
+
+def _since(rows):
+    from revenuechaser.module_sec_13f.v2_split import congress_returns
+    got = congress_returns(report.congress_view(rows)["rows"])
+    return {(r["ticker"], r["tag"]): r["since"] for r in got["rows"]}, got["priced_to"]
+
+
+def test_each_trade_has_the_shares_move_since_and_spys_over_the_same_sessions(monkeypatch):
+    asked = []
+    _bars(monkeypatch, {"SPY": SPY, "NVDA": {"2026-12-01": 100.0, "2026-12-22": 112.0},
+                        "WKND": {"2026-11-27": 10.0, "2026-12-01": 11.0, "2026-12-22": 9.0},
+                        "GONE": {"2026-12-01": 20.0, "2026-12-04": 25.0}}, asked)
+    got, to = _since([_t(), _t("WKND", traded="2026-11-29"), _t("GONE", txn_type="sell")])
+    assert to == "2026-12-22"
+    assert got == {("NVDA", None): {"pct": 12.0, "spy": 4.0, "to": None},
+                   ("WKND", None): {"pct": -10.0, "spy": 4.0, "to": None},                 # from the last close before a Sunday
+                   ("GONE", None): {"pct": 25.0, "spy": 2.0, "to": "2026-12-04"}}          # it left the exchange: SPY stops there too
+    assert asked == [(["GONE", "NVDA", "SPY", "WKND"], date(2026, 11, 19), "split")]       # one read, on today's share basis
+
+
+def test_a_trade_with_nothing_to_measure_has_no_return_and_a_late_report_reads_its_own_years(monkeypatch):
+    asked = []
+    _bars(monkeypatch, {"SPY": {"2024-05-01": 400.0, **SPY}, "NVDA": {"2026-12-01": 100.0, "2026-12-22": 112.0},
+                        "OLD": {"2024-05-01": 50.0, "2026-12-22": 100.0}, "NEW": {"2026-12-18": 30.0, "2026-12-22": 33.0}}, asked)
+    got, _ = _since([_t("NONE"), _t("NEW"), _t("NVDA", traded="3031-04-30"), _t("NVDA", asset_type="CS"),
+                     _t("NVDA", asset_type="OP"), _t("NEW", asset_type="OP", traded="2026-12-22", filed="2026-12-23"),
+                     _t("OLD", traded="2024-05-01")])
+    assert got == {("NONE", None): None, ("NEW", None): None,          # no listed price, and listed after the trade
+                   ("NVDA", None): None, ("NVDA", "bond"): None,       # an unreadable date, and a bond moves on its own
+                   ("NVDA", "option"): {"pct": 12.0, "spy": 4.0, "to": None},
+                   ("NEW", "option"): None,                            # no session since
+                   ("OLD", None): {"pct": 100.0, "spy": 30.0, "to": None}}
+    assert [(names, start) for names, start, _ in asked] == [(["NEW", "NONE", "NVDA"], date(2026, 11, 21)),
+                                                             (["OLD", "SPY"], date(2024, 4, 21))]
+
+
+def test_the_route_lists_the_trades_without_prices_too(monkeypatch):
+    from revenuechaser.rcdata import read as rcread
+
+    def broken(*a, **kw):
+        raise OSError("no prices store")
+    monkeypatch.setattr(rcread, "ticker_bars", broken)
+    monkeypatch.setattr(ownership, "congress_reports", lambda: [_t()])
+    body = _client().get("/api/sec_13f/congress").get_json()
+    assert body["priced_to"] is None and [(r["ticker"], r["since"]) for r in body["rows"]] == [("NVDA", None)]
+    _bars(monkeypatch, {"SPY": SPY, "NVDA": {"2026-12-01": 100.0, "2026-12-22": 112.0}})
+    body = _client().get("/api/sec_13f/congress").get_json()                                # the failed read was not kept
+    assert body["priced_to"] == "2026-12-22" and body["rows"][0]["since"] == {"pct": 12.0, "spy": 4.0, "to": None}
 
 
 def test_the_reader_asks_for_a_year_and_a_broken_store_is_not_an_empty_one(monkeypatch):

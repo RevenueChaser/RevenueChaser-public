@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { CategoricalChartBlocked, seriesTokens } from '../components/series';
 import type { ChartBody } from '../board/envelope';
 import {
-  congressCaption, congressRows, etfRows, etfTiles, filerRows, filerTiles, flowBodies, holdingsBody, HOME, managersOf, matchTrades, placeFrom, placeToSearch,
+  CONGRESS_COLUMNS, congressCaption, congressRows, etfRows, etfTiles, filerRows, filerTiles, flowBodies, holdingsBody, HOME, managersOf, matchTrades, placeFrom, placeToSearch,
   placeToView, remember, reportedCaption, sectorBodies, styleLines, tradeOf, withRemembered, type Congress, type Etf, type Filer, type Lines, type Place, type ReportedBy, type TypePart,
 } from './tabs';
 import sample from './tabs.sample.json';
@@ -162,12 +162,26 @@ describe('Congress (OF16)', () => {
     expect(rows[1].drawn.member).toEqual({ text: 'Imani Ortega', sub: 'House · TX-05 · spouse' });
   });
 
+  it("the share's move since the trade stands over SPY's, and only a bought share has a tone (#3268)", () => {
+    const rows = congressRows(congress.rows, now);
+    expect(CONGRESS_COLUMNS.at(-1)).toMatchObject({ key: 'since', label: 'Price since', subSort: { key: 'spy', label: 'SPY' } });
+    expect(rows[0].drawn.since).toEqual({ text: '+12.4%', tone: 'pos', sub: 'SPY +2.6%' });
+    expect(rows[8].drawn.since).toMatchObject({ text: '-22.8%', tone: 'neg' });
+    expect(rows[4].drawn.since).toMatchObject({ text: 'unchanged', tone: 'zero' });
+    expect([congress.rows[1].tag, rows[1].drawn.since]).toEqual(['option', { text: '-6.3%', tone: 'zero', sub: 'SPY +2.7%' }]);
+    expect([congress.rows[5].type, rows[5].drawn.since.tone, rows[5].drawn.since.text]).toEqual(['sell', 'zero', '+15.7%']); // the price rose: no gain to who sold
+    expect(rows[6].drawn.since).toMatchObject({ text: '+41.2%', sub: 'SPY +3.2% · to Dec 4' }); // it left the exchange
+    expect([rows[7].drawn.since, rows[7].row.cells.since]).toEqual([{ text: '—', tone: 'zero' }, null]); // not listed
+    expect(congressRows([{ ...congress.rows[0], since: { pct: 1, spy: null, to: null } }], now)[0].drawn.since.sub).toBe('');
+    expect(congressCaption({ ...congress, priced_to: null }, 60, '', now)).toMatch(/The prices could not be read, so Price since is empty\.$/);
+  });
+
   it('searches ticker, company and member, and the caption counts what is shown and what is not', () => {
     const hale = matchTrades(congress.rows, ' hale ');
     expect(hale).toHaveLength(20);
     expect(matchTrades(congress.rows, 'brio holdings')).toHaveLength(5);
     expect(congressCaption(congress, 60, '', now)).toBe(
-      '60 trades reported in the last 365 days, newest report first (Dec 18). Not listed: 1 whose asset we could not match to a US ticker (such as municipal and Treasury bonds). 1 repeated on a later report, shown once.',
+      '60 trades reported in the last 365 days, newest report first (Dec 18). Not listed: 1 whose asset we could not match to a US ticker (such as municipal and Treasury bonds). 1 repeated on a later report, shown once. Price since: the share\'s move from the close of the trade day to Dec 22, without dividends, and SPY\'s over the same days.',
     );
     expect(congressCaption(congress, 20, 'hale', now)).toMatch(/^20 of 60 trades reported/);
     expect(congressCaption(congress, 0, 'zz', now)).toBe('No trade matches.');
