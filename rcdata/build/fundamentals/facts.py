@@ -66,6 +66,7 @@ today. What this layer adds:
   years it falls due adds up to it (#3328).
 - **A year's debt that fell further than the filer can have paid down is unknown** (#3318, ``_paid_down``): the line is
   then one part of the debt.
+- **A debt of 0 beside liabilities subject to compromise is unknown** (#3324, ``IN_COURT``).
 - **A share count filed in thousands or millions is put right** (#3000, ``_share_units``), and is then ``derived``.
 - **A credit line that never moves while no interest is paid is its size, no debt** (#3491, ``_drop_unused_line``).
 - **A figure in a wrong unit gives way** where another report proves it (#3092, ``wrong_unit.py``); put right, it is
@@ -288,6 +289,9 @@ DUE = "LongTermDebtMaturitiesRepaymentsOfPrincipal"     # #3328: the tags of the
 FACE_VALUE = 1.01
 # #3187: the equity that, taken from the assets, leaves what the filer owes (``_most_owed``).
 EQUITY_TAGS = ("StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest")
+# #3324: what a filer under Chapter 11 owes, its notes among it. A total debt of 0 beside it is not served: Wolfspeed's
+# 7.3 bn of September 2025. A total above 0 stays: whether these notes are in it, no tag says.
+IN_COURT = "LiabilitiesSubjectToCompromise"
 # How close a sum must be to the filer's own figure to be proven by it.
 CLOSES = 0.001
 # How far below the financing liabilities all of an IFRS filer's loan lines may stay, and how far below two of the three
@@ -1562,7 +1566,8 @@ def _rows_of(facts: dict, rec: dict, period_type: str, index: _Index, counts: di
     # A total that is too large is not served, but ``_year_end_debt`` still holds the others against it.
     fits = _within_liabilities(found, index)
     terms = fits or found
-    if terms:
+    court = _tagged(index, IN_COURT, balance_end)
+    if terms and not (court and court["value"] > 0 and not any(r["value"] for r in terms)):
         newest = max(terms, key=lambda r: (r["filed"], r["accn"]))
         out["total_debt"] = {"field": "total_debt", "period_type": period_type, "fiscal_year": fiscal_year,
                              "period_start": None, "period_end": max(r["period_end"] for r in terms),
