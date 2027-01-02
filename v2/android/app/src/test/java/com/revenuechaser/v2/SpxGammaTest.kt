@@ -10,6 +10,7 @@ import com.revenuechaser.v2.ui.SPX_NEAREST
 import com.revenuechaser.v2.ui.SpxBar
 import com.revenuechaser.v2.ui.SpxBlock
 import com.revenuechaser.v2.ui.SpxDay
+import com.revenuechaser.v2.ui.SpxExpiry
 import com.revenuechaser.v2.ui.SpxPage
 import com.revenuechaser.v2.ui.SpxRung
 import com.revenuechaser.v2.ui.SpxState
@@ -75,7 +76,7 @@ class SpxGammaTest {
     private val chain = spxAnswer("chain").page!!
 
     @Test fun theGroupsKeepV1sOrderAndItsClosedOnes() {
-        assertEquals(listOf("g1", "g2", "g3", "g4", "g5", "g6", "g6b", "g7", "g8", "g9", "g10", "g11"), uw.groups.map { it.id })
+        assertEquals(listOf("g1", "g2", "g3", "g4", "g5", "g5b", "g6", "g6b", "g7", "g8", "g9", "g10", "g11"), uw.groups.map { it.id })
         assertEquals(listOf("g6b", "g7", "g8", "g9", "g10", "g11"), uw.groups.filter { it.fold }.map { it.id })
         assertEquals(listOf("2026-08-14", "2026-08-14", "stored snapshot"), listOf(uw.day, uw.newest, uw.builtFrom))
         assertEquals(SpxText("● Short gamma · spot < HVL", "neg"), uw.chips[0])
@@ -101,6 +102,15 @@ class SpxGammaTest {
         assertEquals("+116.0 · largest |GEX|", spxLadder(uw.first("g2"))[0].note)
         val none = SpxBlock.Levels(7784.0, listOf(SpxRung("Put wall", "N/A", "", null), SpxRung("Call wall", "N/A", "", null), SpxRung("Magnet", "7,900", "", 7900.0)))
         assertEquals("A level without a price stands last, under its own name", listOf("Magnet 7,900", "Spot 7,784", "Put wall N/A", "Call wall N/A"), said(none))
+    }
+
+    @Test fun theExpiriesStandOnOneScaleWithZeroInItAndTheNextOneIsMarked() {
+        val sent = chain.first<SpxBlock.Expiries>("g5b")
+        assertEquals(listOf("gone tonight", ""), sent.rows.map { it.mark })
+        assertEquals("+700.0K", sent.total)
+        val both = SpxBlock.Expiries(listOf(SpxExpiry("a", -100.0, "-100", ""), SpxExpiry("b", 300.0, "+300", "")), "+200")
+        assertEquals(listOf(0f, 0.25f, 1f), listOf(-100.0, 0.0, 300.0).map(both::at))
+        assertEquals("No bar, no fault", 0f, SpxBlock.Expiries(emptyList(), "").at(0.0))
     }
 
     @Test fun noDayIsASentenceAndARefusalIsItsReason() {

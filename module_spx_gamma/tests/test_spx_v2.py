@@ -112,6 +112,36 @@ def test_a_level_the_day_has_not_is_sent_without_a_price(served):
     assert [r["label"] for r in line["rows"] if r["at"] is None] == ["Put wall"]
 
 
+def test_the_bars_by_expiry_add_up_to_the_net_gamma_and_the_next_one_is_marked(served):
+    snapshot, body = served[rows.CHAIN_DAY.isoformat()], _get(f"?day={rows.CHAIN_DAY}")
+    bars, = _blocks(body, "expiries")
+    assert sum(r["value"] for r in bars["rows"]) == pytest.approx(snapshot["net_gamma_total"])
+    assert bars["total"] == render.fmt_signed_compact(snapshot["net_gamma_total"]) == _blocks(body, "pairs")[0]["rows"][1]["v"]
+    assert [(r["name"], r["mark"]) for r in bars["rows"]] == [("2026-12-11", "gone tonight"), ("2027-01-15", "")]
+    # Unusual Whales summed the strikes and the expiries on its own, so a day of theirs can say two sums.
+    assert "the source's own sum over the expiries differs" in json.dumps(_get()["groups"]) and "sum over the expiries differs" not in json.dumps(body)
+
+
+def test_the_later_expiries_are_one_bar_and_a_settled_one_is_none():
+    days = ["2026-12-10"] + [f"2026-12-{d}" for d in range(11, 31)]
+    live = [{"expiry": d, "dte": float(i), "net_gex": 10.0 * i - 45.0} for i, d in enumerate(days)]
+    total = sum(r["net_gex"] for r in live[1:])
+    snapshot = {**rows.chain_snapshot(), "expiry_distribution": live, "net_gamma_total": total,
+                "front_expiry_share": {"expiry": "2026-12-11", "front_net_gex": -35.0, "total_net_gex": total, "share_pct": 0.0}}
+    bars = v2_split._expiry_group(snapshot, {})["blocks"][0]["rows"]
+    assert len(bars) == v2_split.EXPIRIES + 1 and (bars[0]["name"], bars[-1]["name"]) == ("2026-12-11", "Later (9)")
+    assert sum(r["value"] for r in bars) == pytest.approx(total)
+    assert v2_split._expiry_group({"front_expiry_share": None}, {}) is None
+
+
+@pytest.mark.parametrize(("dollars", "up", "down"), [(2.5e9, "sell $2.5B", "buy $2.5B"), (-2.5e9, "buy $2.5B", "sell $2.5B")])
+def test_dealers_hedge_against_the_move_when_gamma_is_positive_and_with_it_when_not(dollars, up, down):
+    table = v2_split._hedge({"current_level": 6800.0, "strike_exposures": [{"dollar_gamma_oi": dollars * 2}, {"dollar_gamma_oi": -dollars}, {"dollar_gamma_oi": None}]})
+    assert table["rows"] == [["+1% to 6,868", up], ["−1% to 6,732", down]]
+    assert "dealers are long the calls and short the puts" in table["note"]
+    assert v2_split._hedge({"current_level": 6800.0, "strike_exposures": []})["kind"] == "note"
+
+
 @pytest.mark.parametrize(("front", "label", "note"), [
     ({"dte": 1.0, "share_pct": 50.0}, "Expires tonight", "2026-12-11, 50% of net gamma"),
     ({"dte": 3.0, "share_pct": 50.0}, "Expires next", "2026-12-11, 50% of net gamma"),        # a Friday's chain: Monday is next
@@ -196,8 +226,8 @@ def test_a_bar_past_the_cap_is_marked_as_v1_marks_it(served):
 
 def test_the_panels_v1_closes_are_folds_and_the_others_are_not(served):
     groups = _get()["groups"]
-    assert [g["id"] for g in groups] == ["g1", "g2", "g3", "g4", "g5", "g6", "g6b", "g7", "g8", "g9", "g10", "g11"]
-    assert [g["fold"] for g in groups] == [False] * 6 + [True] * 6
+    assert [g["id"] for g in groups] == ["g1", "g2", "g3", "g4", "g5", "g5b", "g6", "g6b", "g7", "g8", "g9", "g10", "g11"]
+    assert [g["fold"] for g in groups] == [False] * 7 + [True] * 6
 
 
 def test_what_v1_never_reaches_is_not_moved(served, monkeypatch):
