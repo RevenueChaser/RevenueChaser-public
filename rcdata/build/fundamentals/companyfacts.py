@@ -11,6 +11,9 @@ next day's run, while the filing is inside the last ``sec_index.LOOKBACK_DAYS`` 
 facts at all is read too, up to ``NEW_PER_RUN`` a run (a new name; the first fill is the backfill). Requests are
 through the shared SEC bucket (``common.SEC_INTERVAL_S`` apart if it falls back) and counted under ``sec``.
 
+A foreign company files its quarters on a 6-K, the form of its press releases too. One that carries tagged figures, by
+the stored filing list, makes its company due as a statement form does (#3435, ``_quarter_reports``).
+
 A report filed jointly with a subsidiary can be missing from the company's own answer and stand in the co-filer's
 (#2743). After the re-reads, a run looks there for each 10-Q and 10-K of the last ``co_filer.GAP_DAYS`` days that the
 company's filing list or the daily index shows and its facts do not hold; ``co_filer.py`` has the rule and the files.
@@ -31,8 +34,8 @@ refuses their type, so it can come back without a retype) and ``.../company.parq
 ``.../extract_version`` holding the ``sec_edgar.EXTRACT_VERSION`` they were typed under: a bump now retypes every
 company from its held raw at the next fetch, with no SEC request.
 
-A 20-F or 40-F the SEC's answer lacks is read from the report's own XBRL while a company is typed (#2174,
-``own_xbrl.py``); ``.../own_xbrl.json`` says which report, and a company with a new one is typed again with no request.
+A 20-F or 40-F the SEC's answer lacks, and a 10-Q or 10-K that no co-filer's answer holds either (#3364), is read
+from the report's own XBRL while a company is typed (#2174, ``own_xbrl.py``); ``.../own_xbrl.json`` says which report, and a company with a new one is typed again with no request.
 The SEC is asked for such a company again every ``ABSENT_DAYS``: the daily index names a filing for a week only.
 
 Staging: ``stg_sec_facts``, ``stg_sec_company``.
@@ -57,6 +60,7 @@ NAME = "sec/companyfacts"
 NEW_PER_RUN = 9000
 ABSENT_DAYS = 30
 STALE_DAYS = 120
+QUARTER_6K = ("6-K", "6-K/A")
 FILING_LISTS = "filing lists"        # the issue key of the stored filing lists, which belong to no one company
 STAGING = {"facts": "stg_sec_facts", "company": "stg_sec_company"}
 
@@ -88,7 +92,8 @@ def _untyped(cik: str) -> Path | None:
     folder = common.parquet_dir(NAME) / f"cik={cik}"
     part = folder / "company.parquet"
     # shortcut: mtime order, not the as-of in company.parquet; a restore that bumps mtimes only retypes (no request).
-    if not part.exists() or part.stat().st_mtime < max(raws[-1].stat().st_mtime, co_filer.newest_mtime(cik_dir(cik))):
+    if not part.exists() or part.stat().st_mtime < max(raws[-1].stat().st_mtime, co_filer.newest_mtime(cik_dir(cik)),
+                                                       own_xbrl.newest_mtime(cik)):
         return raws[-1]
     try:
         version = int((folder / "extract_version").read_text(encoding="utf-8").strip())
@@ -106,6 +111,33 @@ def _ask_again(cik: str, as_of: date) -> bool:
         return False
     asked = max(filter(None, (_newest_read(cik), _absent_since(cik))), default=None)
     return asked is None or as_of - asked >= timedelta(days=ABSENT_DAYS)
+
+
+def _quarter_reports(ctx: base.RunContext, companies: list[str], as_of: date) -> dict[str, set[str]]:
+    """``{cik: accessions}`` of the 6-Ks with tagged figures the newest own answer lacks (#3435). Each is asked for
+    until an answer read more than ``LOOKBACK_DAYS`` after its filing lacks it too: some the SEC never loads. An
+    unreadable filing list is noted, and stops neither the other companies nor the yearly reports."""
+    out, unread = {}, []
+    try:
+        listed = co_filer.listed(companies, as_of, QUARTER_6K)
+    except Exception as e:  # noqa: BLE001
+        ctx.notes.append(f"the stored filing lists cannot be read, no 6-K looked for: {type(e).__name__}: {e}")
+        return out
+    for cik, reports in listed.items():
+        read = _newest_read(cik)
+        late = {a for a, day in reports.items() if read and (read - day).days <= sec_index.LOOKBACK_DAYS}
+        if not late or CompanyFacts._recently_absent(cik, as_of):
+            continue
+        try:
+            tagged = {f["accession"] for f in filings.parse(cik, base.read_raw_json(filings._subs_raws(cik)[-1]))
+                      if f["xbrl"]}
+            if lacking := (late & tagged) - _own_held(cik):
+                out[cik] = lacking
+        except Exception:  # noqa: BLE001
+            unread.append(cik)
+    if unread:
+        ctx.notes.append(f"{len(unread)} companies not looked at for a 6-K, unreadable files: {', '.join(unread[:5])}")
+    return out
 
 
 def _absent_since(cik: str) -> date | None:
@@ -226,6 +258,9 @@ class CompanyFacts:
         # The own answer alone: a report taken from a co-filer is asked for again until the company's answer holds it.
         due = {cik: accs - _own_held(cik) for cik, accs in wanted.items()}
         due = {cik: accs for cik, accs in due.items() if accs}
+        quarters = _quarter_reports(ctx, companies, as_of)
+        for cik, accs in quarters.items():
+            due.setdefault(cik, set()).update(accs)
         new = [c for c in companies if c not in due and not _raws(c) and not self._recently_absent(c, as_of)]
         out, pending = [], []
         for cik in sorted(due, key=int):
@@ -246,7 +281,7 @@ class CompanyFacts:
                 fetched = own_xbrl.read_instances(ctx, cik, lambda: _held_by_facts(cik), as_of)
             except base.CapReached:
                 raise
-            except base.SourceError:          # one 40-F's file must not keep the facts read above untyped
+            except Exception:  # noqa: BLE001 - one report's file must not keep the facts read above untyped
                 unread.append(cik)
                 in_a_row += 1
                 if in_a_row >= base.MISSING_RUN:       # the host refuses: ask for no other file in this run
@@ -264,10 +299,12 @@ class CompanyFacts:
         held = (p.name[4:] for p in sorted(common.parquet_dir(NAME).glob("cik=*")))
         untyped = [r for c in dict.fromkeys([*companies, *held]) if (r := _untyped(c)) and r not in out]
         out += untyped
-        ctx.notes.append(f"{len(due)} companies filed a statement, {min(len(new), NEW_PER_RUN)} new companies read"
+        ctx.notes.append(f"{len(due)} companies filed a statement"
+                         + (f" ({len(quarters)} on a 6-K)" if quarters else "")
+                         + f", {min(len(new), NEW_PER_RUN)} new companies read"
                          + (f", {len(new) - NEW_PER_RUN} new left for the next run" if len(new) > NEW_PER_RUN else "")
-                         + (f", {len(again)} asked again for a 20-F or 40-F the SEC lacks" if again else "")
-                         + (f", {instances} XBRL files of 40-Fs the SEC lacks fetched" if instances else "")
+                         + (f", {len(again)} asked again for a report the SEC lacks" if again else "")
+                         + (f", {instances} XBRL files of reports the SEC lacks fetched" if instances else "")
                          + (f", {len(unread)} not served (asked again): {', '.join(unread[:5])}" if unread else "")
                          + (f", {len(untyped)} read earlier typed now" if untyped else ""))
         if pending:
@@ -399,7 +436,7 @@ class CompanyFacts:
         if rescaled:
             ctx.notes.append(f"{rescaled} share count(s) filed in the wrong unit put right")
         if own:
-            ctx.notes.append("20-F or 40-F the SEC lacks, read from the report itself: "
+            ctx.notes.append("reports the SEC lacks, read from the report itself: "
                              + "; ".join(f"{why} {len(c)} ({', '.join(c[:5])})" for why, c in sorted(own.items())))
         if failed:
             ctx.notes.append(f"{len(failed)} company(ies) not typed from their raw: " + ", ".join(failed[:5]))
