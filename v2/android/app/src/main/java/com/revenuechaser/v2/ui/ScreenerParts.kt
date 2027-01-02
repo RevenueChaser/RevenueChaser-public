@@ -301,7 +301,7 @@ fun ScanPanel(head: JsonObject?, kit: ScreenKit = FUND_KIT, tiles: List<Tile> = 
             tiles.chunked(2).forEach { pair ->
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     pair.forEach { t ->
-                        Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(8.dp)).background(c.card2).padding(10.dp)) {
+                        Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(8.dp)).background(c.card).border(1.dp, c.border, RoundedCornerShape(8.dp)).padding(10.dp)) {
                             Text(t.label, color = c.muted, fontSize = 11.sp, maxLines = 1)
                             Text(t.value, color = c.bright, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, style = Tabular)
                             Text(t.comparison, color = c.muted, fontSize = 11.sp, maxLines = 3)

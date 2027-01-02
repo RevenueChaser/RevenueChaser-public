@@ -115,11 +115,11 @@ export function pathsOf(d: Board, p: Place): Path[] {
     .filter((f) => shows(f, d, p) && f.points !== null && f.points[f.points.length - 1] !== null)
     .map((f) => ({ ticker: f.ticker, label: f.ticker, quadrant: f.quadrant, differs: f.differs, points: (f.points ?? []).slice(-p.weeks), note: dotWords(f) }));
 }
-/** What v1's tooltip says of a dot (`rrgTip`). */
+/** What v1's tooltip says of a dot (`rrgTip`), but a move that reads as zero takes no sign, as in the table. */
 export function dotWords(f: Fund): string[] {
   const last = f.points?.[f.points.length - 1];
   // Written by v1's page script, not by its server: an exact half goes up here.
-  const move = (v: number | null) => (v === null ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(1)}%`);
+  const move = (v: number | null) => (v === null ? '—' : `${Number(v.toFixed(1)) > 0 ? '+' : ''}${v.toFixed(1).replace(/^-(?=0\.0$)/, '')}%`);
   return [
     `${f.ticker} ${f.name}`,
     ...(last == null ? [] : [`Ratio ${last[0].toFixed(1)} · Momentum ${last[1].toFixed(1)}`]),

@@ -91,7 +91,8 @@ component row changed.
 `contract_version 22` (2 Jan 2027, avo: "renkler birbiriyle çok aynı", "Renkleri de değiştir"): §2.2 takes stronger values for
 most colours and gains fifteen tokens: `--on-accent`, the nine `--shell` ones of the navy frame, `--heat-pos`, `--heat-neg`
 and `--tint-1 … --tint-3` of the monograms.
-A chosen segment or menu item is the accent's solid ground with `--on-accent` on it; card heads and table heads stand on
+A chosen segment, the chosen board of the web's rail and the chosen menu of the phone's bar are the accent's solid ground
+with `--on-accent` on it; a chosen row of a list keeps the quiet `--nav-on` or `--accent-soft`; card heads and table heads stand on
 `--card-2`, a table on `--card`. No component row changed.
 
 ## 1. Where every value in this file comes from
@@ -228,7 +229,8 @@ stored (`v2/web/src/theme/theme.ts`). Android follows the same three values and 
   The old dashboard (`core/reporting_common.py` `THEME_TOKENS`) keeps its own values of 12 Nov 2026.
 - **The categorical series ramp `--c1 … --c6` is in `tokens.css` (19 Dec 2026).** `DESIGN.md` §4 decides it —
   `#0C87CC #C77C09 #0A9E6E #8B5CF6 #E8445F #2F9E8F`, in that order, validated for lightness band, chroma floor,
-  colour-blind separation of adjacent pairs and 3:1 against both surfaces — and both
+  colour-blind separation of adjacent pairs and 3:1 against both surfaces (since version 22: against `--card`; the
+  light page is darker, and a chart stands on a card) — and both
   `ref/design-system/tokens.css` and `v2/web/src/theme/tokens.css` now define it after `--data-2`, identically
   in dark and light. A one- or two-series chart uses `--data-1` / `--data-2`; a categorical chart of three to
   six series uses `--c1 … --c6` in order (§10). The order is part of the decision — a reorder needs

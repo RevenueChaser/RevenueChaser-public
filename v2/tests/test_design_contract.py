@@ -148,6 +148,31 @@ def test_every_text_colour_reads_on_every_ground_it_stands_on(scheme):
     assert low == {}
 
 
+def test_every_series_colour_stands_out_on_a_card(scheme):
+    card = _rgba(scheme["card"])
+    weak = {t: round(_contrast(_rgba(scheme[t]), card), 2) for t in (f"c{n}" for n in range(1, 7))
+            if _contrast(_rgba(scheme[t]), card) < 3}
+    assert weak == {}
+
+
+def _rules(css: str) -> list[tuple[str, str]]:
+    return re.findall(r"([^{}]+)\{([^{}]*)\}", re.sub(r"/\*.*?\*/", "", css, flags=re.S))
+
+
+def test_text_made_for_the_accent_stands_only_on_the_accent():
+    """`--on-accent` is white in light and near black in dark: on any other ground it cannot be read."""
+    rules = [(file.name, selector.strip(), body) for file in (V2 / "web" / "src").rglob("*.css")
+             for selector, body in _rules(file.read_text(encoding="utf-8")) if re.search(r"(?<![\w-])color:\s*var\(--on-accent\)", body)]
+    assert rules
+    assert [r[:2] for r in rules if not re.search(r"background:\s*var\(--(accent|shell-on)\)", r[2])] == []
+
+
+def test_the_mouse_does_not_take_the_ground_of_a_pressed_button():
+    css = (V2 / "web" / "src" / "components" / "components.css").read_text(encoding="utf-8")
+    hovers = [selector for selector, body in _rules(css) if ".rc-button:hover" in selector and "background" in body]
+    assert hovers and all("[aria-pressed='true']" in s and "[data-variant='primary']" in s for s in hovers)
+
+
 def test_every_scale_token_in_the_contract_has_the_value_the_token_file_gives_it(contract):
     css = TOKENS.read_text(encoding="utf-8")
     dark = _css_block(css, ":root{")

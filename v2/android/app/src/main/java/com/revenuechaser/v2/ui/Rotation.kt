@@ -251,9 +251,9 @@ fun rotPaths(d: RotBoard, p: RotPlace): List<RotPath> = d.rows
     .filter { rotShows(it.ticker, it.group, d, p) && it.points?.lastOrNull() != null }
     .map { RotPath(it.ticker, it.ticker, it.quadrant, it.differs, it.points!!.takeLast(p.weeks), rotDotWords(it)) }
 
-/** What v1's tooltip says of a dot (`rrgTip`); written by its script, so an exact half goes up. */
+/** What v1's tooltip says of a dot (`rrgTip`); written by its script, so an exact half goes up. A move that reads as zero takes no sign, as in the table. */
 fun rotDotWords(f: RotFund): List<String> {
-    fun move(v: Double?) = if (v == null) DASH else "${if (v > 0) "+" else ""}${fixed(v, 1)}%"
+    fun move(v: Double?) = if (v == null) DASH else if (fixed(v, 1).toDouble() == 0.0) "0.0%" else "${if (v > 0) "+" else ""}${fixed(v, 1)}%"
     val last = f.points?.lastOrNull()
     return listOfNotNull(
         "${f.ticker} ${f.name}",

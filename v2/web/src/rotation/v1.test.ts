@@ -90,9 +90,10 @@ describe("v1's map (SR4)", () => {
     const funds = board.rows.filter((f) => f.points !== null && f.points.at(-1) !== null);
     for (const f of [...funds, { ...funds[0], weeks_at_least: true }]) {
       map.rrgTip({ clientX: 0, clientY: 0 }, f);
-      const tip = document.querySelector('#rrg-tip')!.innerHTML.split('<br>').map((part) => Object.assign(document.createElement('i'), { innerHTML: part }).textContent);
+      const tip = document.querySelector('#rrg-tip')!.innerHTML.split('<br>').map((part) => Object.assign(document.createElement('i'), { innerHTML: part }).textContent!.replace(/[+-]0\.0%/g, '0.0%'));
       expect(dotWords(f)).toEqual(tip);
     }
+    expect(dotWords({ ...funds[0], rs_1m: -0.03, rs_3m: 0.03 }).join()).toContain('4w 0.0% · 12w 0.0%');
     expect(funds.some((f) => f.differs !== '')).toBe(true);
     expect(dotWords({ ...funds[0], weeks_at_least: true }).join()).toContain(`for at least ${funds[0].weeks_in_quadrant} wk`);
   });

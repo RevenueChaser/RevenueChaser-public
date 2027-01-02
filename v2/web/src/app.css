@@ -40,7 +40,7 @@ body {
   --focus: var(--shell-fg);
   --muted: var(--shell-muted);
   --border: var(--shell-line);
-  --input-border: var(--shell-line);
+  --input-border: color-mix(in srgb, var(--shell-muted) 65%, var(--shell-2));
   --pos: var(--shell-pos);
   --neg: var(--shell-neg);
   --amber: var(--shell-amber);
@@ -193,8 +193,10 @@ body {
   cursor: pointer;
 }
 .rc-command-row:hover,
-.rc-command-row[aria-selected='true'] { background: var(--hover); color: var(--on-accent); }
-:is(.rc-command-row:hover, .rc-command-row[aria-selected='true']) .rc-command-group { color: inherit; }
+.rc-command-row[aria-selected='true'] { background: var(--hover); }
+/* In the navy bar the picked row is the accent's solid ground; the same box on a board keeps the quiet one. */
+.rc-appbar .rc-command-row:is(:hover, [aria-selected='true']) { background: var(--shell-on); color: var(--on-accent); }
+.rc-appbar .rc-command-row:is(:hover, [aria-selected='true']) .rc-command-group { color: inherit; }
 .rc-suggest { flex: 1; }
 .rc-suggest .rc-command-row > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rc-command-group { color: var(--muted); font-size: var(--fs-xs); }

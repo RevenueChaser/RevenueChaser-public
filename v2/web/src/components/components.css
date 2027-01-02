@@ -24,7 +24,8 @@ input:is([type='checkbox'], [type='radio']) { accent-color: var(--accent); }
   font-size: var(--fs-sm);
   cursor: pointer;
 }
-.rc-button:hover:not(:disabled) { background: var(--hover); }
+/* A pressed or a primary button keeps its ground under the mouse: its text was chosen for that ground. */
+.rc-button:hover:not(:disabled, [aria-pressed='true'], [data-variant='primary']) { background: var(--hover); }
 .rc-button:disabled { color: var(--muted); cursor: not-allowed; }
 .rc-button[data-variant='primary'] { background: var(--primary-bg); color: var(--primary-fg); border-color: transparent; }
 

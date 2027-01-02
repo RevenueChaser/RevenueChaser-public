@@ -108,7 +108,7 @@
 .rc-er-rail h3 { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); color: var(--bright); font-size: var(--fs-md); font-weight: 600; }
 .rc-er-rail h4 { margin-top: var(--sp-2); color: var(--muted); font-size: var(--fs-xs); font-weight: 600; }
 .rc-er-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
-.rc-er-tiles li { display: flex; flex-direction: column; padding: var(--sp-2); background: var(--card-2); border-radius: var(--r-sm); }
+.rc-er-tiles li { display: flex; flex-direction: column; padding: var(--sp-2); background: var(--card); border: 1px solid var(--border); border-radius: var(--r-sm); }
 .rc-er-tiles li:first-child { grid-column: 1 / -1; }
 .rc-er-tiles b { font-weight: 600; }
 .rc-er-rules li { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: var(--sp-2); padding: var(--sp-1) 0; border-bottom: 1px solid var(--grid); }

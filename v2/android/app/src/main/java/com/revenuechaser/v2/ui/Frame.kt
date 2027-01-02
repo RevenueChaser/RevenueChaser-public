@@ -381,7 +381,7 @@ fun RcBottomBar(
                             V1Icon(g.icon, tint, 16.dp)
                             // A job writes one of the menu's boards; the menu says which.
                             jobs.firstOrNull { job -> g.boards.any { it.key in job.produces } }?.let { job ->
-                                Box(Modifier.align(Alignment.TopEnd).size(6.dp).clip(CircleShape).background(c.shellAmber).semantics { contentDescription = jobWord(job) })
+                                Box(Modifier.align(Alignment.TopEnd).size(8.dp).clip(CircleShape).background(c.shellAmber).border(1.dp, c.shell, CircleShape).semantics { contentDescription = jobWord(job) })
                             }
                         }
                         Text(g.label, color = tint, fontSize = 11.sp, maxLines = 1)

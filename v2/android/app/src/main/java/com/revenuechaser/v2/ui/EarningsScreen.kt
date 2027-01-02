@@ -2,6 +2,7 @@ package com.revenuechaser.v2.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -401,7 +402,7 @@ internal fun EarningsNameSheet(p: ErPage, n: ErName, window: Int, onWindow: (Int
     n.card.tiles.chunked(2).forEach { pair ->
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             pair.forEach { t ->
-                Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(10.dp)).background(c.card2).padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(10.dp)).background(c.card).border(1.dp, c.border, RoundedCornerShape(10.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     CoQuiet(t.label)
                     Text(t.value, color = c.said(t.tone), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     CoQuiet(t.note)
