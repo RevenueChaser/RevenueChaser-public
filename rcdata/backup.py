@@ -6,7 +6,11 @@ One job a week (Sunday 03:30, registry row ``RC-Backup-Weekly``), everything ont
 written), the newest ``KEEP`` (4) copies of every file kept, the oldest deleted only after the new copy verified.
 Raw downloads and Parquet get no backup (they are fetched again) -- the one exception is Unusual Whales, whose
 raw **and** Parquet folders are both copied, because neither can be fetched again after 6 Dec 2026 (#1337, #1283).
-Nothing leaves the machine.
+
+This job sends nothing off the machine and its ``KEEP`` knows no months. The longer memory is on Google Drive: the
+home-server job ``homeops/offsite.py`` sends the finished copies there each day, and the raw downloads too. Its rule
+for what may leave Drive keeps the last 28 days, never fewer than the newest four of a file, **and the first copy of
+each of the last six months** (avo, 26 Dec 2026, #3027); while ``OFFSITE_EXPIRE=0`` nothing leaves Drive at all.
 
 The steps, in the order they run (``--only`` picks some of them, or one DuckDB kind for a copy by hand):
 
