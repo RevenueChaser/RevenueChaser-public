@@ -73,6 +73,7 @@ object AlertNotices {
 
     @Synchronized
     private fun none(ctx: Context, door: Door, by: String, why: String): Watch? {
+        Mute.expire(ctx)
         if (!door.hasVpn()) AlertReceiver.onVpn(ctx)
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (!prefs.contains(SINCE)) prefs.edit { putLong(SINCE, System.currentTimeMillis()) }
