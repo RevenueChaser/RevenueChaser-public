@@ -357,7 +357,8 @@ it('the watch lists open from the tile of the stock: its count, the groups, a re
 it('says what the last passes missed; the help and the sources stand below; there is no Fetch (SH6k, SH10, SH11, NE8)', async () => {
   open();
   await settled();
-  expect(document.querySelector('[data-rc="banner"]')?.textContent).toContain('Data incomplete. 2 of 10 Interactive Brokers calls failed (e.g. historicalNews: timeout). This board may be missing rows — the timer asks again within the hour.');
+  expect(document.querySelector('[data-rc="banner"]')?.textContent).toBe('Data incomplete. 2 of 10 Interactive Brokers calls failed. This board may be missing rows — the timer asks again within the hour.Error texthistoricalNews: timeout');
+  expect((document.querySelector('[data-rc="banner"] [data-rc="raw-error"]') as HTMLDetailsElement).open).toBe(false);
   expect((part('news-help') as HTMLDetailsElement).open).toBe(false);
   for (const p of board.help) expect(part('news-help').textContent).toContain(p);
   expect(part('panel-footer').textContent).toBe(board.foot);
