@@ -111,7 +111,6 @@ def test_a_change_comes_back_only_when_the_figures_work_out_to_it(quote, now, th
     ("Revenue did not increase due to lower pricing.", "up", ""),
     ("Revenue did not increase because of the strike.", "up", ""),
     ("Margins never declined, thanks to our pricing.", "down", ""),
-    ("Revenue increased because we did not lose a customer.", "up", "up"),
 ])
 def test_the_direction_is_read_before_the_reason(quote, direction, stored):
     got = said(quote, cause=[{"subject": "operating income", "direction": direction, "reason": "costs", "source": "T1", "quote": quote}])

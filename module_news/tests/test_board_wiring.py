@@ -141,27 +141,30 @@ def test_the_five_minute_pass_reloads_no_frame_and_a_down_gateway_raises_no_aler
     assert page.count('class="rc-provider-health"') == 1
 
 
-@pytest.mark.parametrize(("at", "gap"), [
+RESETS = (
     ("2027-01-04T05:20:00", False),         # Monday 00:20 in New York: Interactive Brokers resets its servers (#3470)
     ("2027-01-04T07:20:00", True),          # 02:20, after it
     ("2027-01-04T05:14:00", True),          # a minute before it
     ("2027-07-05T04:20:00", False),         # 00:20 in summer
     ("2027-07-05T05:50:00", True),          # 01:50 in summer, 00:50 in winter: the window is New York's
-    ("2027-01-02T05:20:00", True),          # Saturday: no reset is published
-])
-def test_a_gateway_that_resets_is_no_gap(monkeypatch, tmp_path, at, gap):
+    ("2027-01-02T05:20:00", True))          # Saturday: no reset is published
+
+
+def test_a_gateway_that_resets_is_no_gap(monkeypatch, tmp_path):
     from datetime import datetime, timezone
     from revenuechaser.core import calendar
     from revenuechaser.module_news import headlines, report
     monkeypatch.setattr(report, "OUTPUT_DIR", tmp_path)
-    monkeypatch.setattr(calendar, "_now", lambda: datetime.fromisoformat(at).replace(tzinfo=timezone.utc))
     monkeypatch.setattr(headlines, "load_tape", lambda **kw: {"read": 0, "stored": 0})
     monkeypatch.setattr(headlines, "fetch", lambda names, **kw:
                         {"tickers": len(names), "stored": 0, "skipped": [], "error": "no API session"})
-    headlines.mark_lane_ok("stocks", now=5.0)
-    page = runners.run_news_headlines().read_text(encoding="utf-8")
-    assert ('class="rc-provider-health"' in page, "stocks" in headlines.lane_health()) == (gap, gap)
-    assert headlines.lane_ok()["stocks"] == 5.0          # not a clean pass either, so a lane that stays down still rings
+    for at, gap in RESETS:
+        monkeypatch.setattr(calendar, "_now", lambda at=at: datetime.fromisoformat(at).replace(tzinfo=timezone.utc))
+        headlines.mark_lane_ok("stocks", now=5.0)
+        headlines.keep_health("stocks", None)
+        page = runners.run_news_headlines().read_text(encoding="utf-8")
+        assert ('class="rc-provider-health"' in page, "stocks" in headlines.lane_health()) == (gap, gap), at
+        assert headlines.lane_ok()["stocks"] == 5.0, at      # not a clean pass either, so a lane that stays down still rings
 
 
 def test_the_history_drops_the_five_minute_passes_first(monkeypatch):
