@@ -12,6 +12,7 @@ import threading
 import time
 from datetime import date, datetime, timezone
 
+import duckdb
 import httpx
 import pytest
 
@@ -338,9 +339,17 @@ def _stored_when_asked(http_mock, until):
     the requests before this one. Returns the list of what was stored at each request."""
     seen: list[list[str]] = []
 
+    def stored() -> list[str] | None:
+        # One read_parquet opens the file more than once, so a read fails (TProtocolException) when the run replaces the
+        # file in between: ask again. Only these tests read while the run writes.
+        try:
+            return sorted(r["cik"] for r in reads.held("test.products").values())
+        except duckdb.Error:
+            return None
+
     def reply(req):
         end = time.monotonic() + 10
-        while not until(got := sorted(r["cik"] for r in reads.held("test.products").values()), len(seen)) and time.monotonic() < end:
+        while ((got := stored()) is None or not until(got, len(seen))) and time.monotonic() < end:
             time.sleep(0.02)
         seen.append(got)
         return 200, json.dumps(chat('{"products": ["x"]}')), {}
