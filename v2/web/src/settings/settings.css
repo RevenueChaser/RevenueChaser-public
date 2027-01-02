@@ -162,6 +162,7 @@
 .rc-more-kv dt { color: var(--muted); }
 .rc-more-kv dd { margin: 0; }
 .rc-more-params { margin: var(--sp-2) 0; padding-left: var(--sp-5); color: var(--fg); font-size: var(--fs-sm); }
+.rc-more-errors { margin: var(--sp-1) 0; padding: 0; list-style: none; }
 
 .rc-more-stack { display: grid; gap: 2px; justify-items: inherit; }
 .rc-more-sub { margin: var(--sp-3) 0 var(--sp-1); color: var(--bright); font-size: var(--fs-sm); }

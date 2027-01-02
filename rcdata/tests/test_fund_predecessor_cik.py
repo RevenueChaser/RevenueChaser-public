@@ -34,7 +34,7 @@ def test_the_seed_holds_the_hand_reviewed_pairs_as_predecessor_to_successor():
     pairs = cik_history.seed()
     assert pairs[XOM_OLD] == XOM_NEW
     assert pairs["96021"] == "2134688"            # Sysco Corp -> Sysco Holdings Corp, 16 Dec 2026
-    assert len(pairs) == 25 and all(p.isdigit() and s.isdigit() for p, s in pairs.items())
+    assert len(pairs) == 26 and all(p.isdigit() and s.isdigit() for p, s in pairs.items())
     days = cik_history.moved_on()                 # #3099: a pair without its day loses the reports before the takeover
     assert days.keys() == pairs.keys() and days["96021"] == date(2026, 12, 16)
 

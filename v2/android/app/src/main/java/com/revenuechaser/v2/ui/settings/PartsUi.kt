@@ -38,6 +38,7 @@ import com.revenuechaser.v2.ui.LocalRc
 import com.revenuechaser.v2.ui.RcBanner
 import com.revenuechaser.v2.ui.RcButton
 import com.revenuechaser.v2.ui.RcNotice
+import com.revenuechaser.v2.ui.RcRawError
 import com.revenuechaser.v2.ui.RcSkeletonRows
 import com.revenuechaser.v2.ui.Tabular
 import com.revenuechaser.v2.ui.Text
@@ -96,7 +97,7 @@ fun ReadLine(age: PartAge?, nowMs: Long, help: String, onRefresh: () -> Unit) {
             RcBanner("Stale: these numbers are from ${age.clock(nowMs)}", c.amber, c.amberSoft)
             RcButton("Refresh", onRefresh)
         }
-        age?.staleError?.let { Dim("The last rebuild failed: $it", c.neg) }
+        age?.staleError?.let { RcRawError("The last rebuild failed", it, c.neg) }
         Fold("What am I looking at?", age?.let { "Read ${it.clock(nowMs)} (Amsterdam)" } ?: "") { Text(help, color = c.fg, fontSize = 12.5.sp) }
     }
 }
@@ -233,7 +234,7 @@ fun ControlParts(part: ControlPart?, snapshot: Snapshot?, busy: Boolean, presses
     part?.errors?.takeIf { it.isNotEmpty() }?.let { errors ->
         SettingsCard {
             RcBanner("Some queries failed", c.neg, c.negSoft)
-            errors.forEach { Dim("${it.table} · ${it.where}: ${it.error}", c.fg) }
+            errors.forEach { RcRawError("${it.table} could not be read", "${it.where}: ${it.error}", c.fg) }
         }
     }
     SettingsCard {
@@ -338,7 +339,10 @@ private fun Health(d: DatasetHealth) {
             d.issues.forEach { Dim(it, c.fg) }
             if (d.open > d.issues.size) Dim("… ${fmtNum(d.open - d.issues.size)} more in build_issues")
         }
-        if (d.runs.isEmpty()) Dim("no run on record") else d.runs.forEach { Dim(it) }
+        if (d.runs.isEmpty()) Dim("no run on record") else d.runs.forEach {
+            Dim(it.line)
+            if (it.error != null) RcRawError("The build did not finish", it.error)
+        }
         HorizontalDivider(color = c.border)
     }
 }

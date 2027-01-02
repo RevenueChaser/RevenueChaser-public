@@ -13,9 +13,9 @@ from . import fund_fixture as fx
 M = 1_000_000
 
 
-def _rows(tags: dict[str, list[dict]], taxonomy: str = "us-gaap") -> dict[tuple, dict]:
+def _rows(tags: dict[str, list[dict]], taxonomy: str = "us-gaap", cik: str = "5") -> dict[tuple, dict]:
     body = {"cik": 5, "entityName": "X", "facts": {taxonomy: {t: {"units": {"USD": found}} for t, found in tags.items()}}}
-    return {(r["field"], r["period_type"], str(r["period_end"])): r for r in facts.fact_rows(body, "5")[0]}
+    return {(r["field"], r["period_type"], str(r["period_end"])): r for r in facts.fact_rows(body, cik)[0]}
 
 
 def _year(val, year, accn=None, start=None, filed=None):
@@ -271,6 +271,27 @@ def test_itub_keeps_the_capital_spending_of_its_earlier_report():
     spend = [_year(1_833, 2024, "K2024"), _year(46_811, 2024, "0001132597-26-000132", filed="2026-04-28")]
     rows = _rows({"PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities": spend}, "ifrs-full")
     assert rows[("capex", "annual", "2024-12-31")]["value"] == 1_833
+
+
+def test_income_taxes_filed_as_interest_are_not_read():
+    paid = [_year(13_000, 2021, "K2021", filed="2022-03-31"), _year(4_037_000, 2021, "K2022", filed="2023-03-31"),
+            _year(3_320_000, 2022, "K2022", filed="2023-03-31")]
+    income: list[dict] = []
+
+    def served(cik, kind="annual"):
+        rows = _rows({"Assets": [_at(400_000_000, f"{y}-12-31", "K2022", "2023-03-31", "10-K", "FY") for y in (2021, 2022)],
+                      "InterestPaidNet": paid, "NetIncomeLoss": income}, cik=cik)
+        return {k[2]: r["value"] for k, r in rows.items() if k[:2] == ("interest_paid", kind)}
+    assert served("1777921") == {"2021-12-31": 13_000}      # AvePoint's own interest of 2021 stays
+    assert served("5") == {"2021-12-31": 4_037_000, "2022-12-31": 3_320_000}      # any other company's is read
+    # Nor the 80,000 of the nine months before that 10-K, which left -67,000 for the last quarter, nor the taxes of a
+    # first quarter. A quarter is served where the company has an income for it.
+    nine, first = ("0001437749-21-026771", "2021-11-15", "10-Q", "Q3", 2021), ("Q122", "2022-05-16", "10-Q", "Q1", 2022)
+    income += [fx._fact(5, "2021-03-31", *first, "2021-01-01"), fx._fact(15, "2021-09-30", *nine, "2021-01-01"),
+               fx._fact(5, "2021-09-30", *nine, "2021-07-01"), _year(20, 2021, "K2021", filed="2022-03-31")]
+    paid += [fx._fact(304_000, "2021-03-31", *first, "2021-01-01"), fx._fact(80_000, "2021-09-30", *nine, "2021-01-01")]
+    assert served("1777921", "quarterly") == {}
+    assert served("5", "quarterly") == {"2021-03-31": 304_000, "2021-12-31": 3_957_000}
 
 
 # ── #2902: a balance a later report dates a year too early as well ──────────────────────────────────────────────
@@ -892,6 +913,20 @@ def test_debt_is_never_more_than_all_the_filer_owes(lines, debt):
         assert fits[("total_debt", "quarterly", "2026-08-31")]["value"] == 974.2
 
 
+@pytest.mark.parametrize("lines, due, debt", [
+    ({"LongTermDebt": 1_005}, {"InYearThree": 5, "AfterYearFive": 1_000}, 1_005),                     # NXRT 2025
+    ({"LongTermDebt": 1_005}, {"InYearThree": 5, "AfterYearFive": 900}, None),                        # not the same debt
+    ({"LongTermDebt": 1_522}, {"InNextTwelveMonths": 22, "AfterYearFive": 1_500}, None),              # Focus Universal
+    ({"LongTermDebt": 1_020}, {"InYearThree": 20, "AfterYearFive": 1_000}, None),                     # Harrow 2023: interest
+    # The figure on the balance sheet goes before the face value of the same debt (NEOGEN).
+    ({"LongTermDebtNoncurrent": 980, "LongTermDebtCurrent": 1_005}, {"AfterYearFive": 1_005}, 980),
+])
+def test_a_debt_at_face_value_stays_when_the_years_it_falls_due_add_up_to_it_3328(lines, due, debt):
+    table = {f"LongTermDebtMaturitiesRepaymentsOfPrincipal{when}": val for when, val in due.items()}
+    row = _sheet({**lines, **table}, Assets=1_200, Liabilities=1_000).get(("total_debt", "quarterly", "2026-08-31"))
+    assert (row and row["value"]) == debt
+
+
 def test_a_debt_that_is_too_large_is_unknown_and_never_reads_as_debt_free():
     # Invivyd: 1 bn it may borrow, beside liabilities of 60 m. The line stays on the record, so no board infers 0.
     from revenuechaser.module_fundamentals import debt
@@ -978,6 +1013,17 @@ def test_a_year_is_held_against_last_years_quarterly_sheet_where_the_year_itself
     assert rows[("total_debt", "annual", "2025-12-31")]["value"] == 6.8
 
 
+def test_a_repayment_filed_before_its_year_began_proves_nothing():
+    # A planned repayment is no payment: the figures that are served leave it out, so the proof does too (#3358).
+    before, now = ("2024-12-31", "K24", "2025-02-20", "10-K", "FY"), ("2025-12-31", "K25", "2026-02-20", "10-K", "FY")
+    def debt(accn, filed):
+        rows = _rows({"Assets": [_at(900, *before), _at(900, *now)], "Liabilities": [_at(500, *before), _at(500, *now)],
+                      "LongTermDebtNoncurrent": [_at(100, *before)], "NotesPayable": [_at(2, *now)],
+                      "RepaymentsOfLongTermDebt": [fx._fact(98, "2025-12-31", accn, filed, "10-K", "FY", 2025, "2025-01-01")]})
+        return rows.get(("total_debt", "annual", "2025-12-31"), {}).get("value")
+    assert (debt("K25", "2026-02-20"), debt("K23", "2024-02-20")) == (2, None)
+
+
 def test_a_part_of_what_is_owed_is_no_bound():
     # NextEra and others tag no total of the liabilities, and the current ones alone say nothing about long-term debt.
     def debt(liabilities):
@@ -995,19 +1041,20 @@ def test_equity_without_the_assets_of_its_report_is_no_bound():
                       "StockholdersEquity": [_at(val, day, *report) for val, *report in later]})
         return rows.get(("total_debt", "annual", day), {}).get("value")
     assert debt((-1_081, "Q26", "2026-05-05")) == 5_000
+    assert debt((1_000, "Q26", "2026-05-05")) == 5_000
     assert debt((0, "K25", "2026-02-20", "10-K", "FY")) == 5_000
     assert debt((1_000, "K25", "2026-02-20", "10-K", "FY")) is None
 
 
 def test_the_largest_liabilities_any_report_gives_for_the_day_are_the_bound():
     # SLM's day stands in two reports, and the debt is the one of the report with the larger liabilities.
-    def debt(liabilities):
+    def debt(liabilities, told_later=2_000):
         day, first, later = "2025-12-31", ("K25", "2026-02-20", "10-K", "FY"), ("Q26", "2026-05-05")
         rows = _rows({"Assets": [_at(9_000, day, *first), _at(9_000, day, *later)],
-                      "Liabilities": [_at(liabilities, day, *first), _at(2_000, day, *later)],
+                      "Liabilities": [_at(liabilities, day, *first), _at(told_later, day, *later)],
                       "LongTermDebtNoncurrent": [_at(5_000, day, *first)]})
         return rows.get(("total_debt", "annual", day), {}).get("value")
-    assert (debt(8_000), debt(2_000)) == (5_000, None)
+    assert (debt(8_000), debt(2_000, 8_000), debt(2_000)) == (5_000, 5_000, None)
 
 
 # ── #3246: a year's figures copied from the year beside it ──────────────────────────────────────────────────────
@@ -1041,6 +1088,15 @@ def test_one_copied_profit_goes_and_the_right_figures_beside_it_stay():
                     GrossProfit={2017: {2017: 7}, 2018: {2017: 6, 2018: 7}})
     got = {(field, end[:4]): r["value"] for (field, kind, end), r in rows.items() if kind == "annual"}
     assert (got["net_income", "2017"], got["gross_profit", "2017"], got["revenue", "2017"]) == (-9, 6, 18)
+
+
+def test_a_copied_line_goes_beside_a_right_one():
+    # Fidus' 10-K for 2024 gives 2021 the cash flow of 2022 too; one figure that is right kept it (#3358).
+    rows = _reports(Revenues={2021: {2021: 90}, 2022: {2021: 90, 2022: 95}, 2024: {2021: 90, 2024: 120}},
+                    NetIncomeLoss={2021: {2021: 116}, 2022: {2021: 116, 2022: 36}, 2024: {2021: 36, 2024: 78}},
+                    NetCashProvidedByUsedInOperatingActivities={2021: {2021: 167}, 2022: {2021: 167, 2022: -105}, 2024: {2021: -105, 2024: 50}})
+    got = {(field, end[:4]): r["value"] for (field, kind, end), r in rows.items() if kind == "annual"}
+    assert (got["net_income", "2021"], got["operating_cash_flow", "2021"], got["revenue", "2021"]) == (116, 167, 90)
 
 
 def test_a_restated_year_that_equals_its_neighbour_by_chance_stays():

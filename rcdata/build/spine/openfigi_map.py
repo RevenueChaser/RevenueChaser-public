@@ -137,11 +137,11 @@ def wanted_cusips() -> list[str]:
     two quarters' 13F long-equity CUSIPs (the ownership store's fallback, PR 16). From Parquet only."""
     from . import funds, sec_tickers, wrds
     out: set[str] = set()
-    sec = stage.partitions(sec_tickers.parquet_dir(), "date")
+    sec = sec_tickers.in_use()
     company = wrds._parquet_files("wrds/sec_idhist", "company")
     security = wrds._parquet_files("wrds/sec_idhist", "security")
     if sec and company and security:
-        ciks = {r[0] for r in _query(f"SELECT DISTINCT cik FROM read_parquet({base.sql_path(sec[-1][1])})")}
+        ciks = {r[0] for r in _query(f"SELECT DISTINCT cik FROM read_parquet({base.sql_path(sec)})")}
         rows = _query(f"SELECT c.cik, s.cusip FROM read_parquet([{', '.join(base.sql_path(f) for f in company)}]) c "
                       f"JOIN read_parquet([{', '.join(base.sql_path(f) for f in security)}]) s USING (gvkey) "
                       f"WHERE s.cusip IS NOT NULL AND s.secstat = 'A'")

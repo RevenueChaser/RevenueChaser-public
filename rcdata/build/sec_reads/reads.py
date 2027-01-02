@@ -31,7 +31,8 @@ is asked there instead (:func:`questions.backup_of`, avo 28 Dec 2026); a writer 
 five-unusable stop), a pause and the owner's cap still fail it.
 
 **The raw replies** are kept with the answer (``raw``) and in one raw file per run and question, written before the run
-can stop, so an answer that was paid for is stored even when the run ends on a pause or a provider error. The
+can stop, so an answer that was paid for is stored even when the run ends on a pause or a provider error. A long run also
+stores what it has every ``asker.KEEP_S``, so a power cut costs the answers of those minutes and not the whole pass. The
 Parquet tree is the durable copy of the answers (plan risk R4: it must be in the backup set before the first real
 run).
 
@@ -61,6 +62,9 @@ from .questions import QUESTIONS, Question, backup_of
 NAME = "sec/reads"
 TABLE = "read_answer"
 PARTITION = "answers.parquet"
+#: How many times in all the build reads the answers before it fails. A long read replaces a file every ``asker.KEEP_S`` beside the build, and
+#: DuckDB opens a file more than once in one read: a read that meets the replacement fails, 3 in 100 in a loop (#3504).
+LOAD_TRIES = 3
 #: Unusable replies on one key before the company waits for a new filing or prompt (the Relatedness rule).
 MAX_ATTEMPTS = 3
 #: ...or this long: a key at its attempts is tried once more after it, so nothing a passing fault caused (a gate
@@ -530,8 +534,16 @@ class Reads:
                 break
             jobs, prior, rows = _plan(q, ctx, tried.get(q.id, set()) if on_backup else None)
             failed: list[str] = []
-            replies, stop, left = asker.ask(ctx, jobs, _share_started(started, ctx.clock(), limit, share), failed)
-            rows += [row_of(ctx, r, prior[_job_key(r.job)]) for r in replies]
+            path = raw_path(f"{ctx.run_id}.{q.id}" + (".backup" if on_backup else ""))
+            no_text = len(rows)
+
+            def keep(got: list[asker.Reply], rows=rows, prior=prior, path=path, no_text=no_text) -> None:
+                # Every row so far, so the raw stays one file per question and a portion that was not written comes with the next.
+                rows += [row_of(ctx, r, prior[_job_key(r.job)]) for r in got[len(rows) - no_text:]]
+                self.to_parquet_all(ctx, [base.write_raw_json(path, {"run_id": ctx.run_id, "rows": rows})])
+
+            replies, stop, left = asker.ask(ctx, jobs, _share_started(started, ctx.clock(), limit, share), failed, keep)
+            rows += [row_of(ctx, r, prior[_job_key(r.job)]) for r in replies[len(rows) - no_text:]]
             if not on_backup:                   # one that a stop cut short was not answered
                 tried[q.id] = {_text_key(_job_key(r.job)) for r in replies if r.stop is None}
             asked += len(jobs)
@@ -540,8 +552,7 @@ class Reads:
                 by_status[r["status"]] = by_status.get(r["status"], 0) + 1
             if rows:
                 # Written and converted before the next question (and before a stop), so nothing paid for is lost.
-                raw = base.write_raw_json(raw_path(f"{ctx.run_id}.{q.id}" + (".backup" if on_backup else "")),
-                                          {"run_id": ctx.run_id, "rows": rows})
+                raw = base.write_raw_json(path, {"run_id": ctx.run_id, "rows": rows})
                 self.to_parquet_all(ctx, [raw])
                 raws.append(raw)
             if (stop is None and failed and left and not on_backup and backup_of(q)[0] is not None
@@ -589,8 +600,14 @@ class Reads:
         if files:
             cols = ", ".join(f'"{c}"' for c, _ in SCHEMA)
             src = f"read_parquet([{', '.join(base.sql_path(f) for f in files)}], union_by_name = true)"
-            con.execute(f"INSERT INTO {TABLE} SELECT {cols} FROM {base.with_all(con, SCHEMA, src)} "
-                        f"ORDER BY question, cik, fetched_at")
+            for tries_left in reversed(range(LOAD_TRIES)):
+                try:
+                    con.execute(f"INSERT INTO {TABLE} SELECT {cols} FROM {base.with_all(con, SCHEMA, src)} "
+                                f"ORDER BY question, cik, fetched_at")
+                    break
+                except duckdb.Error:
+                    if not tries_left:
+                        raise
             links = [(old, new) for old, news in _heirs().items() for new in news]
             if links:
                 take = ", ".join("m.new" if c == "cik" else f't."{c}"' for c, _ in SCHEMA)

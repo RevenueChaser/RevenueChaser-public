@@ -124,7 +124,7 @@ fun vixTerm(r: VixRun): List<VixPanel> {
                 title, "At-the-money implied volatility for every expiry, against days to expiry.",
                 F13Panel(
                     title, "ATM IV", false, r.term.map { vixExpiryLabel(it.expiry, it.dte) }, r.term.map { it.iv }, null, 1, "IV at the strike nearest the expiry's own forward, from the call and put quotes at the close; no value where those quotes are missing or too wide.", unit = F13Unit.Percent,
-                    across = F13Across(at = days, ticks = listOf(days.first(), (days.first() + days.last()) / 2, days.last()).distinct().map { "${Math.round(it)}d" }),
+                    across = F13Across(at = days, ticks = listOf(days.first(), (days.first() + days.last()) / 2, days.last()).distinct().map { "${Math.round(it)}d" }, names = true),
                 ),
                 null, "Front expiry ${vixDay(near.expiry)}: ATM IV ${iv(near.iv)}$farText.",
             ),

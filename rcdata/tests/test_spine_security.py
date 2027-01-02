@@ -278,14 +278,14 @@ def test_a_line_with_its_own_old_cusip_or_an_unknown_one_still_matches(built):
               "AND ticker IN ('MSFT', 'WFC') ORDER BY ticker", funds.NAME) == [("MSFT", None), ("WFC", None)]
 
 
-def test_an_acquired_member_keeps_its_history_after_it_leaves_the_sec_file(built):
+def test_an_acquired_member_keeps_its_history_after_it_leaves_the_sec_file(built, monkeypatch):
     """Should-fix 4b: each day's lines match that day's SEC snapshot, so NVR's period survives NVR leaving."""
+    monkeypatch.setattr(serving, "MAX_SHRINK", 1.0)          # one name of this tiny file is 7 % of it
     without_nvr = dict(fx.SEC_FILE, data=[r for r in fx.SEC_FILE["data"] if r[2] != "NVR"])
     built.routes[:] = [r for r in built.routes if r[0] != "company_tickers_exchange.json"]
     built.add("company_tickers_exchange.json", without_nvr)
     _funds_answer(built, sp500=[h for h in fx.SP500 if h[0] != "NVR"])
-    # One row of 14 leaving is over the swap's 1% shrink guard: in this tiny fixture the drop is allowed.
-    base.run_request({"dataset": sec_tickers.NAME, "params": {"as_of": "2026-11-03", "allow_shrink": True}})
+    base.run_request({"dataset": sec_tickers.NAME, "params": {"as_of": "2026-11-03"}})
     run_all("2026-11-03", names=(funds.NAME,))
     assert _q("SELECT valid_from, valid_to FROM index_membership WHERE source = ? AND index_slug = 'sp500' "
               "AND ticker = 'NVR'", funds.NAME) == [(date(2026, 10, 27), date(2026, 11, 3))]
@@ -357,12 +357,13 @@ def test_a_line_is_not_looked_for_more_than_three_weeks_ahead(built):
     assert ("member_not_in_sec", "sp500:NEWCO") in _issues()
 
 
-def test_a_past_members_cik_is_its_own_not_the_reused_tickers_new_owner(built):
+def test_a_past_members_cik_is_its_own_not_the_reused_tickers_new_owner(built, monkeypatch):
     """Delta S3: NVR leaves on 3 Nov (acquired); on 10 Nov the ticker NVR belongs to another CIK. NVR's S&P 500
     period keeps NVR Inc's CIK."""
+    monkeypatch.setattr(serving, "MAX_SHRINK", 1.0)          # one name of this tiny file is 7 % of it
     without_nvr = [r for r in fx.SEC_FILE["data"] if r[2] != "NVR"]
     _sec_answer(built, without_nvr)
-    base.run_request({"dataset": sec_tickers.NAME, "params": {"as_of": "2026-11-03", "allow_shrink": True}})
+    base.run_request({"dataset": sec_tickers.NAME, "params": {"as_of": "2026-11-03"}})
     _sec_answer(built, without_nvr + [[7777777, "NEW NVR HOLDER INC", "NVR", "NYSE"]])
     base.run_request({"dataset": sec_tickers.NAME, "params": {"as_of": "2026-11-10"}})
     _funds_answer(built, sp500=[h for h in fx.SP500 if h[0] != "NVR"])
@@ -392,13 +393,14 @@ def test_a_past_member_keeps_its_history_once_the_reused_tickers_new_owner_is_li
               "AND ticker = 'VYLR'", funds.NAME) == [("2000001", date(2026, 10, 28), None)]
 
 
-def test_a_member_still_held_after_it_left_the_sec_file_is_not_matched_to_the_tickers_next_owner(built):
+def test_a_member_still_held_after_it_left_the_sec_file_is_not_matched_to_the_tickers_next_owner(built, monkeypatch):
     """Delta-2 SF1: NVR leaves the SEC file on 3 Nov, the fund files still hold it that day, and on 10 Nov the
     ticker NVR belongs to another CIK. The 3 Nov line is not matched ahead to the new owner: NVR's period keeps NVR
     Inc's CIK and ends on 3 Nov, and the line is an unmatched member, not a current one."""
+    monkeypatch.setattr(serving, "MAX_SHRINK", 1.0)          # one name of this tiny file is 7 % of it
     without_nvr = [r for r in fx.SEC_FILE["data"] if r[2] != "NVR"]
     _sec_answer(built, without_nvr)
-    base.run_request({"dataset": sec_tickers.NAME, "params": {"as_of": "2026-11-03", "allow_shrink": True}})
+    base.run_request({"dataset": sec_tickers.NAME, "params": {"as_of": "2026-11-03"}})
     _sec_answer(built, without_nvr + [[7777777, "NEW NVR HOLDER INC", "NVR", "NYSE"]])
     base.run_request({"dataset": sec_tickers.NAME, "params": {"as_of": "2026-11-10"}})
     _funds_answer(built, sp500=fx.SP500)
@@ -408,12 +410,13 @@ def test_a_member_still_held_after_it_left_the_sec_file_is_not_matched_to_the_ti
     assert ("member_not_in_sec", "sp500:NVR") in _issues()
 
 
-def test_a_member_the_sec_file_drops_for_a_week_keeps_one_period(built):
+def test_a_member_the_sec_file_drops_for_a_week_keeps_one_period(built, monkeypatch):
     """Delta-3 SF-A: NVR is missing from the 3 Nov SEC file and back, same CIK, on 10 Nov; the fund files hold it
     with its CUSIP throughout. The 3 Nov line matches NVR ahead (the same company): one continuous period."""
+    monkeypatch.setattr(serving, "MAX_SHRINK", 1.0)          # one name of this tiny file is 7 % of it
     without_nvr = [r for r in fx.SEC_FILE["data"] if r[2] != "NVR"]
     _sec_answer(built, without_nvr)
-    base.run_request({"dataset": sec_tickers.NAME, "params": {"as_of": "2026-11-03", "allow_shrink": True}})
+    base.run_request({"dataset": sec_tickers.NAME, "params": {"as_of": "2026-11-03"}})
     _sec_answer(built, fx.SEC_FILE["data"])
     base.run_request({"dataset": sec_tickers.NAME, "params": {"as_of": "2026-11-10"}})
     _funds_answer(built, sp500=fx.SP500)

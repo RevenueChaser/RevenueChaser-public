@@ -83,6 +83,7 @@ class VixTest {
         // The IV stands against days, not side by side, and an expiry without one is a gap.
         assertEquals(listOf(5.0, 12.0, 19.0, 33.0, 61.0, 89.0), term[0].chart!!.across!!.at)
         assertEquals(listOf("5d", "47d", "89d"), term[0].chart!!.across!!.ticks)
+        assertTrue("the last point is the farthest expiry, not today's (#3452)", term[0].chart!!.across!!.names)
         assertNull(term[0].values(0)[2])
         assertEquals("81.2%", term[0].chart!!.said(term[0].values(0)[0]))
     }

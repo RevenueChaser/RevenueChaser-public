@@ -6,6 +6,7 @@ import com.revenuechaser.v2.repo.parseAutomations
 import com.revenuechaser.v2.repo.parseNeeds
 import com.revenuechaser.v2.ui.settings.ControlPart
 import com.revenuechaser.v2.ui.settings.FilesPart
+import com.revenuechaser.v2.ui.settings.HealthRun
 import com.revenuechaser.v2.ui.settings.PART_PRESSES
 import com.revenuechaser.v2.ui.settings.PartAge
 import com.revenuechaser.v2.ui.settings.clock
@@ -83,7 +84,13 @@ class PartsTest {
         assertNull(never.coverage!!.ok)
         assertEquals(0.97f, bars.coverage!!.share!!, 0f)
         assertEquals(listOf("gap: no bar for 2026-10-27 · XYZW · since 28 Oct"), bars.issues)
-        assertEquals(listOf("2026-10-29 · loaded · as of 2026-10-28 · +5,600 / −2 rows · 12 calls · one session"), bars.runs)
+        assertEquals(
+            listOf(
+                HealthRun("2026-10-29 · loaded · as of 2026-10-28 · +5,600 / −2 rows · 12 calls · one session", null),
+                HealthRun("2026-10-28 · failed · as of — · — rows · 3 calls", "swap failed: SwapRefused: price_bar_daily has 9.5% fewer rows than the live file"),
+            ),
+            bars.runs,
+        )
         assertNull(parseControlPart("""{"ok":false,"error":"no model"}""".toByteArray()))
         assertNull(parseFilesPart("""{"files":[]}""".toByteArray()))
     }

@@ -4,7 +4,7 @@
  * v1 the page is read from the store when it is opened and then asks every two seconds for headlines newer than its own. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { providerHealth } from '../board/health';
+import { healthError, providerHealth } from '../board/health';
 import { readLive } from '../board/live';
 import { AppBar, Banner, CommandBox, Notice, ScreenToolbar, SegmentedControl, Shell, SkeletonRows, StatusLine } from '../components';
 import { nowFromSearch, openBoard, useSearch, V2_BOARDS } from '../components/boards';
@@ -116,7 +116,7 @@ export default function NewsScreen() {
   const label = (key: Page, name: string) => (d === null || key === 'cal' ? name : `${name} ${key === 'x' ? d.lanes.x.rows.length : heads}`);
   const pages = PAGES.map(([key, name]) => label(key, name));
   const rows = d === null ? 0 : place.page === 'cal' ? d.calendar.econ.rows.length + d.calendar.fda.rows.length : place.page === 'x' ? d.lanes.x.rows.length : heads;
-  const missed = (d?.health ?? []).map((health) => providerHealth(health, 'the timer asks again within the hour')).filter((line) => line !== null);
+  const missed = (d?.health ?? []).map((health) => ({ line: providerHealth(health, 'the timer asks again within the hour', false), error: healthError(health) })).filter((m) => m.line !== null);
 
   return (
     <Shell
@@ -162,7 +162,7 @@ export default function NewsScreen() {
             {d === null ? `The board did not load (${loaded.detail}). Press Refresh to try again.` : `The board below was read before; it could not be read now (${loaded.detail}).`}
           </Notice>
         )}
-        {missed.map((line) => <Banner key={line}>{line}</Banner>)}
+        {missed.map((m) => <Banner key={m.line} error={m.error}>{m.line}</Banner>)}
         {stopped !== null && <Notice tone="amber">{`New headlines do not come in now (${stopped}). The page keeps asking.`}</Notice>}
         {d === null && loaded.status === 'loading' && <SkeletonRows widths={['12%', '48%', '20%', '20%']} rows={10} running="Reading the board…" />}
         {d !== null && (

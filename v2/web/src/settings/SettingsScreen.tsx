@@ -12,7 +12,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { AppBar, CommandBox, FormatPreview, Shell, ThemeSwitch } from '../components';
+import { AppBar, CommandBox, FormatPreview, RawError, Shell, ThemeSwitch } from '../components';
 import { V2_BOARDS, openBoard } from '../components/boards';
 import type { SettingsGroup } from '../components/catalogue';
 import { Automations } from './Automations';
@@ -120,7 +120,7 @@ function ReadLine({ age, onRefresh, children }: { age: Age | null; onRefresh: ()
           <b>Stale</b> these numbers are from {clock} <button type="button" className="rc-button" onClick={onRefresh}>Refresh</button>
         </p>
       )}
-      {age?.staleError && <p className="rc-more-dim">The last rebuild failed: {age.staleError}</p>}
+      {age?.staleError && <RawError words="The last rebuild failed">{age.staleError}</RawError>}
       <details className="rc-settings-help">
         <summary>{clock === null ? '' : `Read ${clock} (Amsterdam) · `}What am I looking at?</summary>
         {children}

@@ -452,6 +452,7 @@ def report_evidence(rows, later: dict, today: date) -> dict[tuple[str, date], re
     if not past:
         return {}
     ciks, first = {cik for cik, _ in past}, min(day for _, day in past)
+    older = timedelta(days=report_day.SAME_REPORT_DAYS + OWN_REPORT_DAYS)
     accepted: dict[str, list] = {}
     periodic: dict[str, list[tuple[date, str, date, datetime | None]]] = {}
     try:
@@ -459,7 +460,7 @@ def report_evidence(rows, later: dict, today: date) -> dict[tuple[str, date], re
             if f.get("item") == "2.02":
                 accepted.setdefault(str(f["cik"]), []).append(f.get("accepted_at"))
         for form in PERIODIC_FORMS:
-            for f in market_read.filing_items(ciks, form, first):
+            for f in market_read.filing_items(ciks, form, first - older):
                 filing, period = _as_date(f.get("filing_date")), _as_date(f.get("report_date"))
                 if filing is not None and period is not None and filing <= today:
                     periodic.setdefault(str(f["cik"]), []).append((filing, form, period, f.get("accepted_at")))
@@ -483,11 +484,12 @@ def report_evidence(rows, later: dict, today: date) -> dict[tuple[str, date], re
             own = [(filing, form, at) for filing, form, period, at in sorted(periodic.get(cik, ()), key=lambda f: f[:3]) if filing >= day
                    and (abs(period - awaited).days <= OWN_REPORT_DAYS if awaited
                         else (day - period).days <= SAME_PERIOD_DAYS and (filing - day).days <= OWN_REPORT_DAYS)]
+            papers = tuple((filing, _of_period((period,), awaited)) for filing, _, period, _ in periodic.get(cik, ()) if day - older <= filing < day)
             times = sorted(a.replace(tzinfo=timezone.utc).astimezone(NY) for a in accepted.get(cik, ()))
             out[cik, day] = report_day.Evidence(tuple(a for a in times if a.date() <= today), tuple(own),
                                                 tuple(d for d, _ in reported.get(cik, ()) if d <= today and (
                                                     (cik, d) not in bare or d >= day - timedelta(days=OWN_REPORT_DAYS))),
-                                                listed.get(cik), later.get((cik, day)))
+                                                listed.get(cik), later.get((cik, day)), papers)
     except Exception as exc:  # noqa: BLE001 - the calendar's own day stands then
         _note_once("the signs of a report", exc)
         return {}
@@ -525,7 +527,8 @@ def av_calendar_items(days, today=None) -> tuple[dict, date | None]:
     that one was asked for: the page of today must not lose a company because its report came out earlier.
 
     A report whose day has come takes the day ``report_day.decide`` finds, with its ``day_state`` and ``day_note`` (#2990), and
-    stands under it by the same rule. So a report that came late is found although its calendar day was not asked for.
+    stands under it by the same rule. So a report that came up to ``OWN_REPORT_DAYS`` late is found although its calendar day was not
+    asked for.
 
     ``cik`` and ``awaited_period`` (the end of the period a calendar names, or None) say which report it is (#3183).
 

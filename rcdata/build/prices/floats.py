@@ -108,9 +108,10 @@ def _refused(text: str) -> bool:
     return bool(STOP.search(text)) or "YFRateLimitError" in text
 
 
-def _lookup_waiting(ctx: base.RunContext, ticker: str) -> dict:
-    """:func:`_lookup`, asking the same name again after the keyless ladder's wait while Yahoo refuses
-    (``base.HTTP_ATTEMPTS``, ``base.HTTP_BACKOFF_S``: no pace of our own invented here).
+def _lookup_waiting(ctx: base.RunContext, ticker: str, lookup=None):
+    """:func:`_lookup` (or ``lookup``, as ``yfinance/bars`` has its own), asking the same name again after the keyless
+    ladder's wait while Yahoo refuses (``base.HTTP_ATTEMPTS``, ``base.HTTP_BACKOFF_S``: no pace of our own
+    invented here).
 
     Yahoo publishes no rate limit, so its refusal is the only pace there is, and a transient one must not end the
     day's run (avo, 26 Nov 2026: "gercek rate limit ne ise onu uygula"). The waits happen **only** after a refusal:
@@ -119,7 +120,7 @@ def _lookup_waiting(ctx: base.RunContext, ticker: str) -> dict:
     for attempt in range(1, base.HTTP_ATTEMPTS + 1):
         ctx.count("yfinance", calls=1)
         try:
-            return _lookup(ticker)
+            return (lookup or _lookup)(ticker)
         except Exception as e:  # noqa: BLE001 - the caller decides what one name's failure means
             if attempt == base.HTTP_ATTEMPTS or not _refused(f"{type(e).__name__}: {e}"):
                 raise

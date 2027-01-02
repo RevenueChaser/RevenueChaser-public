@@ -12,6 +12,7 @@ import threading
 import time
 from datetime import date, datetime, timezone
 
+import duckdb
 import httpx
 import pytest
 
@@ -331,6 +332,111 @@ def test_a_provider_stop_keeps_the_answers_already_paid_for(http_mock):
     assert check["result"] == "failed"
     held = reads.held("test.products")
     assert [r["status"] for r in held.values()].count("ok") == 1
+
+
+def _stored_when_asked(http_mock, until):
+    """Answer every request with a product; before each answer wait up to 10 s until ``until(stored rows, n)`` holds, where n counts
+    the requests before this one. Returns the list of what was stored at each request."""
+    seen: list[list[str]] = []
+
+    def stored() -> list[str] | None:
+        # One read_parquet opens the file more than once, so a read fails (TProtocolException) when the run replaces the
+        # file in between: ask again. Only these tests read while the run writes.
+        try:
+            return sorted(r["cik"] for r in reads.held("test.products").values())
+        except duckdb.Error:
+            return None
+
+    def reply(req):
+        end = time.monotonic() + 10
+        while ((got := stored()) is None or not until(got, len(seen))) and time.monotonic() < end:
+            time.sleep(0.02)
+        seen.append(got)
+        return 200, json.dumps(chat('{"products": ["x"]}')), {}
+
+    http_mock.add("/chat/completions", reply)
+    return seen
+
+
+def test_a_long_run_stores_its_answers_while_it_still_asks(http_mock, monkeypatch, one_evren_worker):
+    # #3504: a power cut lost every answer of the pass, and a pass of the long call read takes up to 21 hours.
+    monkeypatch.setattr(asker, "KEEP_S", 0.0, raising=False)
+    monkeypatch.setattr(asker, "TURN_GAP_S", 0.0)
+    many = {str(1000 + i): f"company {i}" for i in range(3)}
+    seen = _stored_when_asked(http_mock, lambda got, n: len(got) >= n)
+    question(ciks=tuple(many), text=many)
+    check = run()
+    assert check["result"] == "changed"
+    assert [len(got) for got in seen] == [0, 1, 2]
+    assert rows() == [(c, "ok", 1) for c in many]          # each stored once, one attempt
+    raws = list(reads.raw_path("x").parent.glob("*.json.gz"))
+    assert len(raws) == 1 and sorted(r["cik"] for r in base.read_raw_json(raws[0])["rows"]) == sorted(many)
+
+
+def test_a_run_shorter_than_the_keep_time_stores_once_at_its_end(http_mock, monkeypatch, one_evren_worker):
+    calls = []
+    real = reads.Reads.to_parquet_all
+    monkeypatch.setattr(reads.Reads, "to_parquet_all", lambda self, ctx, raws: calls.append(len(raws)) or real(self, ctx, raws))
+    http_mock.add("/chat/completions", chat('{"products": ["x"]}'))
+    question(ciks=("789019", "320193"))
+    run()
+    assert calls.count(1) == 1 and len(rows()) == 2
+
+
+@pytest.mark.parametrize("fails", [1, 2])
+def test_a_portion_that_is_not_written_loses_no_answer_and_the_second_in_a_row_stops_the_asking(
+        http_mock, monkeypatch, one_evren_worker, fails):
+    monkeypatch.setattr(asker, "KEEP_S", 0.0, raising=False)
+    monkeypatch.setattr(asker, "TURN_GAP_S", 0.3)          # time for a failed write between two requests
+    real, failed = reads.Reads.to_parquet_all, []
+
+    def full(self, ctx, raws):
+        if raws and len(failed) < fails:
+            failed.append(1)
+            raise OSError("No space left on device")
+        return real(self, ctx, raws)
+
+    monkeypatch.setattr(reads.Reads, "to_parquet_all", full)
+    many = {str(1000 + i): f"company {i}" for i in range(6)}
+    http_mock.add("/chat/completions", chat('{"products": ["x"]}'))
+    question(ciks=tuple(many), text=many)
+    check = run()
+    assert "No space left" in check["note"]
+    assert (check["result"] == "failed", len(http_mock.requests) < len(many)) == ((True, True) if fails == 2 else (False, False))
+    held = reads.held("test.products").values()
+    assert len(held) == len(http_mock.requests) and {(r["status"], r["attempts"]) for r in held} == {("ok", 1)}
+
+
+def test_an_answer_whose_row_was_not_made_comes_with_the_next_portion(http_mock, monkeypatch, one_evren_worker):
+    monkeypatch.setattr(asker, "KEEP_S", 0.0, raising=False)
+    monkeypatch.setattr(asker, "TURN_GAP_S", 0.0)
+    real, failed = reads.row_of, []
+
+    def once(ctx, reply, old):
+        if not failed:
+            failed.append(1)
+            raise MemoryError("no memory for the row")
+        return real(ctx, reply, old)
+
+    monkeypatch.setattr(reads, "row_of", once)
+    many = {str(1000 + i): f"company {i}" for i in range(4)}
+    http_mock.add("/chat/completions", chat('{"products": ["x"]}'))
+    question(ciks=tuple(many), text=many)
+    check = run()
+    assert check["result"] == "changed" and "no memory for the row" in check["note"]
+    assert rows() == [(c, "ok", 1) for c in many]
+    raw, = reads.raw_path("x").parent.glob("*.json.gz")
+    assert sorted(r["cik"] for r in base.read_raw_json(raw)["rows"]) == sorted(many)
+
+
+def test_unusable_first_replies_are_not_stored_in_a_portion_either(http_mock, monkeypatch, one_evren_worker):
+    monkeypatch.setattr(asker, "KEEP_S", 0.0, raising=False)
+    many = {str(1000 + i): f"company {i}" for i in range(8)}
+    http_mock.add("/chat/completions", chat('{"products": []}'))
+    question(ciks=tuple(many), text=many)
+    check = run()
+    assert check["result"] == "failed" and "all unusable" in check["note"]
+    assert reads.held("test.products") == {}
 
 
 def test_a_writer_that_is_down_skips_its_questions_and_does_not_fail_the_run(http_mock, monkeypatch, one_evren_worker):

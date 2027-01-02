@@ -98,8 +98,8 @@ class NewsTest {
         assertNull(cal.ipoEmpty)
     }
 
-    @Test fun whatThePassesMissedIsSaidWithTheTimerNotAFetch() =
-        assertEquals(listOf("Data incomplete. 2 of 10 Interactive Brokers calls failed (e.g. historicalNews: timeout). This board may be missing rows — the timer asks again within the hour."), d.missed)
+    @Test fun whatThePassesMissedIsSaidInASentenceAndTheErrorStandsApart() =
+        assertEquals(listOf("Data incomplete. 2 of 10 Interactive Brokers calls failed. This board may be missing rows — the timer asks again within the hour." to "historicalNews: timeout"), d.missed)
 
     @Test fun aNewHeadlineTakesItsPlaceByTimeOnceAndTheListKeepsItsLength() {
         var rows = emptyList<Headline>()

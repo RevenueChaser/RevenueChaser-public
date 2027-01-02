@@ -78,6 +78,18 @@ def test_two_spellings_of_one_party_are_one_company():
     assert parties("Retailers", "distributors") == set()        # a kind of customer is no shared company
 
 
+def test_a_truck_suppliers_daimler_is_not_the_car_maker_3521():
+    """Allison sells transmissions to Daimler Truck and calls it "Daimler AG"; Cooper-Standard sells to the car maker. The two
+    share no customer, and Kirby's truck engines are not the car maker's either."""
+    names = aliases.spine_names([{"ticker": "MBGAF", "name": "DAIMLER AG", "security_type": "common", "tier": "C"}])
+    pjs = {t: _pj("", customers=[{"name": n}], business_model=t, stage=t)
+           for t, n in (("ALSN", "Daimler AG"), ("CPS", "Mercedes-Benz"), ("KEX", "Daimler"), ("XPER", "Daimler"))}
+    blend = similarity.Blend({t: _prof(products=["x"]) for t in pjs}, pjs, {}, names=names)
+    channel, bonus = config.W_STRUCT / 4, config.W_CHAIN * config.W_CHAIN_NAMES
+    for a, b, shared in (("ALSN", "CPS", 0), ("KEX", "CPS", 0), ("XPER", "CPS", 1)):
+        assert blend.row(a)[blend.index[b]] == pytest.approx(channel + shared * bonus, abs=1e-5), a
+
+
 def test_a_company_that_names_the_other_earns_no_party_bonus():
     """#2396: AMKR names Nvidia as a customer. A customer is no peer: the bonus needs a third company both name."""
     profiles = {t: _prof(products=["x"]) for t in ("AMKR", "NVDA", "ZZZ")}

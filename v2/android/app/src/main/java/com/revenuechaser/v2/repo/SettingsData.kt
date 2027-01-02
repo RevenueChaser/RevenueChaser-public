@@ -230,7 +230,7 @@ fun queueState(q: BuildQueue, id: String): PressState {
         "running" -> PressState("r", "running", true)
         "done" -> PressState("d", "done · ${row.note?.ifEmpty { null } ?: "see the queue in the board above"}", false)
         "skipped" -> PressState("p", "skipped · ${row.note?.ifEmpty { null } ?: "see the queue in the board above"}", false)
-        else -> PressState("f", "${row.status} · ${row.note?.ifEmpty { null } ?: "see the open problems of its file"}", false)
+        else -> PressState("f", "${row.status} · ${if (row.note.isNullOrEmpty()) "see the open problems of its file" else "its error stands in the build queue"}", false)
     }
 }
 

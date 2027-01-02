@@ -12,18 +12,26 @@ fetch that changed, every snapshot kept (``security_history`` is built from them
 identity job does (``BRK.B`` -> ``BRK-B``); a repeated ticker keeps its first row. An empty or malformed body is a
 failed run, never an empty snapshot.
 
-Staging: ``stg_sec`` (the newest snapshot) and ``stg_sec_all`` (every snapshot).
+**A list that lost many names at once waits for the next one** (#3517). The spine has one ``security`` row per ticker
+of this list, so one short list drops a company with all its identifiers. A list that is shorter than the one in use
+by more than the swap guard lets a table shrink (``serving.MAX_SHRINK``) is kept in Parquet but not used, until a list
+fetched ``CONFIRM_AFTER`` or more later has about the same size; that later list is then used. Until then the list
+before the drop stays in use: the run's note gives its day and age, one ``sec_list_short`` issue its day. A name that
+left for a known reason (a Form 15, a new ticker) waits with the rest.
+
+Staging: ``stg_sec`` (the list in use) and ``stg_sec_all`` (every list that was used; one held back never counts).
 """
 from __future__ import annotations
 
 import time
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import duckdb
 
 from ....core import calendar
 from ....core.identity.sources import norm_ticker
+from ... import serving
 from .. import base
 from . import DERIVED, KIND, stage
 
@@ -32,6 +40,10 @@ PROVIDER = "sec"
 PATH = "/files/company_tickers_exchange.json"
 SCHEMA = [("ticker", "TEXT"), ("cik", "TEXT"), ("name", "TEXT"), ("exchange", "TEXT"), ("source_as_of", "DATE"),
           ("last_modified", "TEXT"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
+
+# How much later the list that confirms a short one is fetched: the next weekly run, never a second look by hand the
+# same week.
+CONFIRM_AFTER = timedelta(days=6)
 
 
 def url() -> str:
@@ -72,6 +84,49 @@ def parse(body: dict) -> list[dict]:
     if not rows:
         raise base.SourceError(f"sec {PATH}: the file came back empty")
     return list(rows.values())
+
+
+def too_short(rows: int, in_use: int) -> bool:
+    """Whether a list of ``rows`` names waits for the next one: where the swap guard would refuse ``security``, which
+    has one row per name, and nowhere else. The largest drop between two stored lists from 28 Oct to 25 Dec 2026 was
+    62 of 10,400 names (0.6 %); the list of 1 Jan 2027 lost 924 (9 %)."""
+    return rows < in_use * (1 - serving.MAX_SHRINK)
+
+
+def lists(con: duckdb.DuckDBPyConnection) -> tuple[list[tuple[date, Path, int]], list[tuple[date, Path, int]]]:
+    """``(used, held)``, each ``[(day, file, rows)]`` by day: the stored lists the spine reads (the last one is the list
+    in use) and the short ones after it that no later list has confirmed yet."""
+    used: list[tuple[date, Path, int]] = []
+    held: list[tuple[date, Path, int]] = []
+    for value, path in stage.partitions(parquet_dir(), "date"):
+        day, rows = date.fromisoformat(value), stage.count(con, f"read_parquet({base.sql_path(path)})")
+        confirmed = any(day - d >= CONFIRM_AFTER and not too_short(min(rows, n), max(rows, n)) for d, _, n in held)
+        if used and too_short(rows, used[-1][2]) and not confirmed:
+            held.append((day, path, rows))
+        else:
+            used.append((day, path, rows))
+            held = []
+    return used, held
+
+
+def in_use() -> Path | None:
+    """The Parquet file of the list in use, for a reader outside the build; None before the first fetch."""
+    con = base.scratch_con()
+    try:
+        used, _ = lists(con)
+    finally:
+        con.close()
+    return used[-1][1] if used else None
+
+
+def held_back(con: duckdb.DuckDBPyConnection) -> tuple[date, date, str] | None:
+    """``(day of the list in use, day of the newest short list, one sentence on both)``; None when nothing waits."""
+    used, held = lists(con)
+    if not held:
+        return None
+    (day, _, rows), (last, _, n) = used[-1], held[-1]
+    return day, last, (f"the SEC list of {last} has {n:,} names, {rows - n:,} fewer than the list in use of {day}: not "
+                       f"used until a list fetched {CONFIRM_AFTER.days} or more days later is as short")
 
 
 class SecTickers:
@@ -134,9 +189,13 @@ class SecTickers:
         return out
 
     def build(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict[str, int]:
-        parts = stage.partitions(parquet_dir(), "date")
-        stage.create(con, "stg_sec_all", SCHEMA, [f for _, f in parts])
-        stage.create(con, "stg_sec", SCHEMA, [parts[-1][1]] if parts else [])
+        used, _ = lists(con)
+        stage.create(con, "stg_sec_all", SCHEMA, [f for _, f, _ in used])
+        stage.create(con, "stg_sec", SCHEMA, [used[-1][1]] if used else [])
+        short = held_back(con)
+        if short:
+            day, _, text = short
+            ctx.notes.append(f"{text}; the list in use is {(calendar.today_ny() - day).days} days old")
         return {}
 
     def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:
