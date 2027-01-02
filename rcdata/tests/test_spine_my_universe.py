@@ -750,7 +750,7 @@ def test_a_renamed_fund_keeps_its_entry_day_and_exit_floor_and_says_renamed(live
 
 def test_a_fund_with_ncen_aum_only_and_no_recent_bar_is_no_member(monkeypatch):
     """BSCP's shape: a matured fund keeps its last N-CEN AUM for a year, has no Compustat volume and no bar."""
-    monkeypatch.setattr(my_universe, "priced_since", lambda tickers, since: set())
+    monkeypatch.setattr(my_universe, "priced_since", lambda tickers, since: (set(), set()))
     rows, _, issues = _rows(_con([], [_etf("BSCP", aum=3.6e9, aum_source="ncen_series")]))
     assert "BSCP" not in rows
     assert [k for k, _, d in issues if k == "my_universe_etf_dead" and "BSCP" in d]
@@ -758,7 +758,7 @@ def test_a_fund_with_ncen_aum_only_and_no_recent_bar_is_no_member(monkeypatch):
 
 def test_a_fund_with_ncen_aum_only_and_a_recent_bar_stays(monkeypatch):
     """DVAL's shape: no Compustat series, but Yahoo priced it within the window."""
-    monkeypatch.setattr(my_universe, "priced_since", lambda tickers, since: {"DVAL"})
+    monkeypatch.setattr(my_universe, "priced_since", lambda tickers, since: ({"DVAL"}, set()))
     rows, _, issues = _rows(_con([], [_etf("DVAL", aum=1.2e9, aum_source="ncen_series")]))
     assert rows["DVAL"]["rule"] == "etf_aum"
     assert not [k for k, _, _ in issues if k == "my_universe_etf_dead"]
@@ -766,21 +766,21 @@ def test_a_fund_with_ncen_aum_only_and_a_recent_bar_stays(monkeypatch):
 
 def test_no_bar_source_at_all_drops_nothing(monkeypatch):
     """An outage of both bar sources is no evidence that a fund stopped trading."""
-    monkeypatch.setattr(my_universe, "priced_since", lambda tickers, since: None)
+    monkeypatch.setattr(my_universe, "priced_since", lambda tickers, since: (set(), set(tickers)))
     rows, _, _ = _rows(_con([], [_etf("BSCP", aum=3.6e9, aum_source="ncen_series")]))
     assert "BSCP" in rows
 
 
 def test_an_outage_brings_no_dead_fund_back(live_my_universe, monkeypatch):
     live_my_universe(rows=[{"ticker": "DVAL", "kind": "etf", "rule": "etf_aum", "entered_on": date(2026, 8, 1)}])
-    monkeypatch.setattr(my_universe, "priced_since", lambda tickers, since: None)
+    monkeypatch.setattr(my_universe, "priced_since", lambda tickers, since: (set(), set(tickers)))
     rows = _rows(_con([], [_etf(t, aum=3.6e9, aum_source="ncen_series") for t in ("BSCP", "DVAL")]))[0]
     assert sorted(rows) == ["DVAL"]
 
 
 def test_a_fund_with_a_compustat_volume_or_its_own_shares_aum_is_never_asked(monkeypatch):
     asked = []
-    monkeypatch.setattr(my_universe, "priced_since", lambda tickers, since: asked.extend(tickers) or set())
+    monkeypatch.setattr(my_universe, "priced_since", lambda tickers, since: asked.extend(tickers) or (set(), set()))
     rows, _, _ = _rows(_con([], [_etf("SPY", aum=6e11, aum_source="shares_x_close"),
                                  _etf("XLK", aum=6e10, adv=5e8, aum_source="ncen_series")]))
     assert {"SPY", "XLK"} <= set(rows) and asked == []
@@ -803,17 +803,18 @@ def test_priced_since_reads_the_alpaca_and_yahoo_bars_on_or_after_the_day():
     finally:
         con.close()
     got = my_universe.priced_since(["aold", "ANEW", "YOLD", "YNEW", "ZZZ"], date(2026, 12, 1))
-    assert got == {"ANEW", "YNEW"}
+    assert got == ({"ANEW", "YNEW"}, set())
     # ``traded``: Yahoo's day without a volume is a price and no trade (SVA, 20 Nov 2026)
-    assert my_universe.priced_since(["ANEW", "YNEW"], date(2026, 12, 1), traded=True) == {"ANEW"}
-    # files that are only old are an outage, not a silence of every name (outside read of PR 3331, point 1)
-    assert my_universe.priced_since(["ANEW"], date(2026, 12, 11)) is None
-    assert my_universe.priced_since(["ZZZ"], date(2026, 12, 10)) == set()
-    # one source out is an outage of the names only it covers
+    assert my_universe.priced_since(["ANEW", "YNEW"], date(2026, 12, 1), traded=True) == ({"ANEW"}, set())
+    assert my_universe.priced_since(["ZZZ"], date(2026, 12, 10)) == (set(), set())
+    # Alpaca's files are only old: an outage, not a silence of every name (outside read of PR 3331, point 1)
+    assert my_universe.priced_since(["ANEW", "ZZZ"], date(2026, 12, 11)) == (set(), {"ANEW", "ZZZ"})
+    # Yahoo's are: it can speak for the few names it holds and for no other (2 Jan 2027: none since 24 December)
     (root / "yfinance/bars/ticker=YNEW/part-0.parquet").unlink()
-    assert my_universe.priced_since(["YOLD"], date(2026, 12, 1)) is None
+    got = my_universe.priced_since(["YOLD", "ANEW", "ZZZ"], date(2026, 12, 1))
+    assert got == ({"ANEW"}, {"YOLD"})
     (root / "yfinance/bars/ticker=YOLD/part-0.parquet").unlink()
-    assert my_universe.priced_since(["ANEW"], date(2026, 12, 1)) == {"ANEW"}
+    assert my_universe.priced_since(["YOLD"], date(2026, 12, 1)) == (set(), set())
 
 
 # ── stocks that do not trade (#3009, #3320) ─────────────────────────────────────────────────────────────────────────
@@ -833,7 +834,7 @@ def _bars(monkeypatch, *tickers):
     def priced_since(wanted, since, traded=False):
         assert traded                                             # a price without a volume is no trade
         asked.append((sorted(wanted), since))
-        return set(tickers) & set(wanted)
+        return set(tickers) & set(wanted), set()
     monkeypatch.setattr(my_universe, "priced_since", priced_since)
     return asked
 
@@ -932,14 +933,15 @@ def test_a_filing_list_that_cannot_be_read_is_no_form_25(live_my_universe, monke
 
 def test_a_missing_price_source_drops_no_stock(live_my_universe, monkeypatch):
     live_my_universe(rows=[_live_stock("RZRA", date(2026, 9, 1))])
-    con, bars = _con([_sec("RZRA")]), set()
-    monkeypatch.setattr(my_universe, "priced_since", lambda tickers, since, traded=False: bars)
+    con, out = _con([_sec("RZRA")]), False
+    monkeypatch.setattr(my_universe, "priced_since", lambda tickers, since, traded=False: (
+        set(), set(tickers) if out else set()))
     assert "RZRA" in _rows(con)[0]                              # no Compustat file
     put_secd(_MARKET[:59])
     assert "RZRA" in _rows(con)[0]                              # one that holds fewer than 60 sessions
     put_secd(_MARKET)
     assert "RZRA" not in _rows(con)[0]                          # both there, and neither has a trade
-    bars = None
+    out = True
     assert "RZRA" in _rows(con)[0]                              # no bar source at all
 
 
