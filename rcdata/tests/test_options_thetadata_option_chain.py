@@ -775,13 +775,16 @@ def test_new_contracts_on_a_round_payout_day_leave_the_root_empty_not_with_a_nei
     assert oc.on_own_strikes(ours | new, ois) == {}
 
 
-def test_a_payout_as_large_as_the_strike_step_leaves_the_root_empty():
-    """An ordinary day that lists a strike below and drops the highest one shows the same two lists."""
-    ours = _strikes(*range(20, 60))
-    ois = {(e, k + 1.0, r): (k, r) for e, k, r in ours}
-    assert oc.on_own_strikes(ours, ois) == {}
-    new = {("2027-02-19", 20.0, right) for right in "CP"}
-    assert oc.on_own_strikes(ours | new, ois) == {}, "a contract listed that day"
+def test_a_payout_as_large_as_the_strike_step_or_larger_is_seen_by_one_to_one_pairs_in_every_expiry():
+    for by in (1.0, 1.17, 2.35):
+        one = _strikes(*range(20, 60))
+        assert oc.on_own_strikes(one, {(e, round(k + by, 3), r): 1 for e, k, r in one}) == {}, \
+            "one expiry that gains its lowest strike and loses its highest shows the same two lists"
+        ours = one | {("2027-02-19", k, r) for _, k, r in one}
+        ois = {(e, round(k + by, 3), r): (e, k, r) for e, k, r in ours}
+        assert oc.on_own_strikes(ours, ois) == {key: key for key in ours}, by
+        new = {("2027-03-19", 20.0, right) for right in "CP"}
+        assert oc.on_own_strikes(ours | new, ois) == {}, "a contract listed that day: no longer one to one, so empty"
     few = _strikes(*range(5, 14))
     assert oc.on_own_strikes(few, {(e, k + 1.0, r): 1 for e, k, r in few}) == {}, "too few to prove it"
 
