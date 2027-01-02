@@ -158,7 +158,8 @@ def test_sec13f_refresh_is_a_write_and_only_its_v2_reads_are_open():
     assert proxy.decide("GET", "/run/module_sec_13f", LOGIN).status == 405
     for path in ("/api/sec_13f/v2/state", "/api/sec_13f/BRK.B/extras", "/api/sec_13f/filers",
                  "/api/sec_13f/v2/filers/1067983", "/api/sec_13f/reported_by", "/api/sec_13f/reveals",
-                 "/api/sec_13f/etfs", "/api/sec_13f/etfs/VTI", "/api/sec_13f/congress"):
+                 "/api/sec_13f/etfs", "/api/sec_13f/etfs/VTI", "/api/sec_13f/congress",
+                 "/api/sec_13f/insiders"):
         d = proxy.decide("GET", path, {})
         assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == path
         assert proxy.decide("POST", path, LOGIN).status == 405

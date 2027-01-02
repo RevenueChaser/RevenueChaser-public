@@ -87,12 +87,50 @@ def _close_check(c: dict) -> dict:
          "note": c["close_check"]["note"]}]}
 
 
-def _glance(c: dict) -> dict:
+#: The levels of v1's first four tiles, which v2 draws on one line in price order (#3265).
+_LEVELS = ("gamma_flip_all", "upper_resistance_band", "lower_support_band", "equilibrium_point")
+
+
+def _iv30(snapshot: dict) -> float | None:
+    """The 30-day IV of the board's own chain, by the rule of every other name's (``iv_at_30``)."""
+    from ..rcdata.build.options.thetadata_option_chain import IV_MIN_DTE, iv_at_30
+
+    return iv_at_30([(r["dte"], r["volatility"]) for r in snapshot.get("vol_term") or []
+                     if r.get("volatility") and r.get("dte") is not None and r["dte"] >= IV_MIN_DTE])
+
+
+def _expires(front: dict, rows: list[dict]) -> str:
+    """"Expires tonight" of the nearest expiry, unless a weekend or a holiday stands before it."""
+    dte = next((r.get("dte") for r in rows if r.get("expiry") == front["expiry"]), None)
+    return "Expires tonight" if dte is not None and dte <= 1 else "Expires next"
+
+
+def _chain_tiles(snapshot: dict, c: dict) -> dict[str, dict]:
+    """What a day of the ThetaData chain shows in the three tiles v1 has no figure for there (#3264), by v1's name of the
+    tile. The chain holds no quotes, so the move is the one its volatility implies; nothing stands in for the net premium."""
+    em, iv, front = expected_move.shown(snapshot), _iv30(snapshot), c["front_share"]
+    out = {}
+    if iv is not None:
+        out["IV30"] = {"label": "IV30", "value": f"{iv:.1%}", "note": "at the money, from the chain", "tone": ""}
+    if em:
+        out["Straddle"] = {"label": "Expected move", "value": f"±{em['points']:,.1f}", "note": "one session, from IV", "tone": ""}
+    if front:
+        share = snapshot["front_expiry_share"]["share_pct"]
+        out["Net premium"] = {
+            "label": _expires(front, snapshot["expiry_distribution"]), "value": front["front"], "tone": _sign(snapshot["front_expiry_share"]["front_net_gex"]),
+            "note": f"{front['expiry']}, " + (f"{share:.0f}% of net gamma" if 0 <= share <= 100 else f"all expiries {front['total']}")}
+    return out
+
+
+def _glance(snapshot: dict, c: dict) -> dict:
     g, h = c["glance"], c["header_strip"]
+    tiles = [{"label": x["label"], "value": x["value"], "note": x["note"], "tone": _tone(x.get("tone"))} for x in g["cells"]]
+    own, at = _chain_tiles(snapshot, c) if c["from_chain"] else {}, snapshot.get("levels") or {}
     return {"id": "g2", "title": "At a glance", "label": "", "blocks": [
         {"kind": "hero", "label": "SPX", "value": g["spot"], "note": g["to_flip"]},
-        {"kind": "tiles", "tiles": [{"label": x["label"], "value": x["value"], "note": x["note"], "tone": _tone(x.get("tone"))}
-                                    for x in g["cells"]]},
+        {"kind": "levels", "spot": snapshot.get("current_level"), "flip": at.get("gamma_flip_all"),
+         "rows": [{"label": x["label"], "value": x["value"], "note": x["note"], "at": at.get(key)} for x, key in zip(tiles, _LEVELS)]},
+        {"kind": "tiles", "tiles": [own.get(x["label"], x) for x in tiles[len(_LEVELS):]]},
         _pairs(("Regime", h["regime"], ""),
                ("Net GEX (OI, UW units) · 1D / 1W", h["net_gex"], _tone(h["net_gex_tone"]),
                 f" · {h['net_gex_delta_1d']} / {h['net_gex_delta_1w']}"),
@@ -149,6 +187,43 @@ def _week(c: dict) -> dict | None:
         *chart,
         _pairs(("Turning point", f"{w['turning_point']} · {w['expiries']} expiries", "")),
         {"kind": "zones", "rows": zones}, _note(w["rule"], "foot")]}
+
+
+EXPIRIES = 11        # as many as stand under each other at a glance; the later ones are one bar
+
+
+def _hedge(snapshot: dict) -> dict:
+    """What dealers long the calls and short the puts would trade to stay hedged after a 1 % move, in dollars: the board's own
+    dollar gamma per 1 % move (``core/gex.py``), summed over every strike. Against the move while it is positive, with it while not."""
+    spot, dollars = snapshot.get("current_level"), [r["dollar_gamma_oi"] for r in snapshot.get("strike_exposures") or [] if r.get("dollar_gamma_oi") is not None]
+    if not spot or not dollars:
+        return _note("Not enough of this day is stored to say what dealers would trade.")
+    book = sum(dollars)
+    size = compact(abs(book)).lstrip("+")
+    return _table(["SPX moves", "Dealers would"], [
+        [f"{'+' if up else '−'}1% to {num(spot * (1.01 if up else 0.99))}", f"{'sell' if up == (book > 0) else 'buy'} ${size}"]
+        for up in (True, False)],
+        "Assumes that dealers are long the calls and short the puts; whether they are is not known. Read from the gamma at this day's spot, which "
+        "changes as the price moves.")
+
+
+def _expiry_group(snapshot: dict, c: dict) -> dict | None:
+    """Net GEX by expiry with the one that goes next marked, and the hedge for 1 % (#3261). The bars are the live expiries
+    ``front_expiry_share`` reads, so they add up to its total."""
+    front = snapshot.get("front_expiry_share")
+    if not front:
+        return None
+    live = [r for r in snapshot["expiry_distribution"] if r.get("net_gex") is not None and str(r.get("expiry") or "") >= front["expiry"]]
+    later, total, top = live[EXPIRIES:], front["total_net_gex"], snapshot.get("net_gamma_total")
+    gone = "gone tonight" if _expires(front, live) == "Expires tonight" else "expires next"
+    rows = [{"name": r["expiry"], "value": r["net_gex"], "text": compact(r["net_gex"]), "mark": "" if i else gone} for i, r in enumerate(live[:EXPIRIES])]
+    if later:
+        rest = sum(r["net_gex"] for r in later)
+        rows.append({"name": f"Later ({len(later)})", "value": rest, "text": compact(rest), "mark": ""})
+    blocks = [{"kind": "expiries", "rows": rows, "total": compact(total)}, _head("Hedging a 1% move"), _hedge(snapshot)]
+    if top is not None and compact(top) != compact(total):
+        blocks.append(_note(f"The Net GEX at a glance, {compact(top)}, is summed over the strikes; the source's own sum over the expiries differs.", "foot"))
+    return {"id": "g5b", "title": "Gamma by expiry", "label": "", "blocks": blocks}
 
 
 def _butterfly(b: dict, signal: str, historical: bool, from_chain: bool) -> dict:
@@ -562,7 +637,7 @@ def page(snapshot: dict, prev_snapshot: dict | None = None) -> dict:
     """v1's page of ``snapshot``: every sentence and number it prints, in its order."""
     c = render.build_context(snapshot, prev_snapshot, data_root=run.DATA_ROOT)
     head = c["header"]
-    groups = [_close_check(c), _glance(c), _regime(c), _scenarios(c), _week(c), _structures(c), _map_group(snapshot, c), _greeks(c),
+    groups = [_close_check(c), _glance(snapshot, c), _regime(c), _scenarios(c), _week(c), _expiry_group(snapshot, c), _structures(c), _map_group(snapshot, c), _greeks(c),
               _volatility(c), _flow(c), _positioning(c), _reference(c)]
     return {
         "day": head["report_date"], "from_chain": c["from_chain"],

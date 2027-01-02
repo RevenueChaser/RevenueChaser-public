@@ -1,7 +1,7 @@
 /** Draws the blocks of a group. The words are the server's; this file only says how each kind looks. */
 import type { Tone, Row } from '../board/envelope';
 import { Badge, ChartBlock, Chip, DataTable, Legend, Tile } from '../components';
-import { LevelMap, token, WeekMap } from './Charts';
+import { LevelMap, PriceLine, token, WeekMap } from './Charts';
 import { cumulativeBody, strikeText, tagText, tornadoBody, type Block, type Card, type Cell, type Mark, type Tornado } from './data';
 
 export const chipTone = (tone: Mark): Tone => (tone === 'pos' || tone === 'neg' || tone === 'amber' ? tone : 'neutral');
@@ -73,6 +73,8 @@ function Part({ b, day }: { b: Block; day: string }) {
           <span className="rc-spx-quiet">{b.label}</span> <strong>{b.value}</strong> <span className="rc-spx-quiet">{b.note}</span>
         </p>
       );
+    case 'levels':
+      return <PriceLine c={b} />;
     case 'tiles':
       return (
         <div className="rc-tile-strip">
@@ -83,6 +85,8 @@ function Part({ b, day }: { b: Block; day: string }) {
           ))}
         </div>
       );
+    case 'expiries':
+      return <Expiries rows={b.rows} total={b.total} />;
     case 'rules':
       return (
         <dl className="rc-spx-rules">
@@ -175,6 +179,34 @@ function Part({ b, day }: { b: Block; day: string }) {
     case 'cumulative':
       return <ChartBlock body={cumulativeBody(b)} dataAsof={day} height={260} label={b.title} />;
   }
+}
+
+/** Net GEX by expiry on one scale with 0 in it; the one that goes next is striped. */
+function Expiries({ rows, total }: { rows: Extract<Block, { kind: 'expiries' }>['rows']; total: string }) {
+  const low = Math.min(0, ...rows.map((r) => r.value));
+  const span = Math.max(0, ...rows.map((r) => r.value)) - low || 1;
+  const at = (v: number) => `${((v - low) / span) * 100}%`;
+  return (
+    <ul className="rc-spx-expiries">
+      {rows.map((r) => (
+        <li key={r.name}>
+          <span>{r.name}</span>
+          <span className="rc-spx-quiet">{r.mark}</span>
+          <span className="rc-spx-diverge" aria-hidden="true">
+            <i data-tone={r.value < 0 ? 'neg' : 'pos'} data-gone={r.mark !== '' || undefined} style={{ left: at(Math.min(0, r.value)), width: `${(Math.abs(r.value) / span) * 100}%` }} />
+            <b style={{ left: at(0) }} />
+          </span>
+          <b data-tone={r.value < 0 ? 'neg' : 'pos'}>{r.text}</b>
+        </li>
+      ))}
+      <li>
+        <span>All expiries</span>
+        <span />
+        <span />
+        <b>{total}</b>
+      </li>
+    </ul>
+  );
 }
 
 /** v1 ends every zone's line in the same words ("of the window's |gamma|"): the head says them once, a row its number. */

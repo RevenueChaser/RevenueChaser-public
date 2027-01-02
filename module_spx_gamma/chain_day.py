@@ -17,7 +17,8 @@ report's pin is defined on that sum, and its strike sets a scenario edge.
 
 **What has no source** (owner's K5: shown as n/a): the volume-mode levels and flips, net premium, IV rank, the
 variance risk premium, realized vol, the intraday flows, the 30-minute SPY bars and the VIX greeks. The core levels
-are **ours** (``core/gex.py``'s rule, owner's K2), never UW's ``gex-levels``.
+are **ours** (``core/gex.py``'s rule, owner's K2), never UW's ``gex-levels``. v2 alone fills the three empty tiles of the
+overview with what the chain does say (#3264, ``v2_split._chain_tiles``); none of these figures gets a stand-in.
 
 The chain carries no quotes per contract on this table: the contracts built for the structures, the skew and the dealer
 book are one per strike and side with SPXW's IV and delta (the dealer book: the OI-weighted IV), so their prices come out "modeled"

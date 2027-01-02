@@ -113,7 +113,7 @@ export function idsOf(d: Page, { tab, page }: Place): string[] {
   const all = d.columns ?? [];
   const inView = d.views?.find((v) => v.key === tab)?.columns ?? [];
   const set = SETS.find((s) => s.key === page) as (typeof SETS)[number];
-  const ids = tab === 'full' ? ['ticker', 'price', ...all.filter((c) => (set.groups as readonly string[]).includes(c.group)).map((c) => c.id)] : inView;
+  const ids = tab === 'full' ? ['ticker', 'price', ...all.filter((c) => inView.includes(c.id) && (set.groups as readonly string[]).includes(c.group)).map((c) => c.id)] : inView;
   return [...new Set(ids)].filter((id) => id !== 'name' && all.some((c) => c.id === id));
 }
 /** The report's day and session, the last day to trade before it (v1's Trade By), and v1's words on both: why the day is not

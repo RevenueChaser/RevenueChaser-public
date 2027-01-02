@@ -51,9 +51,11 @@ function words(x: unknown): string[] {
   if (Array.isArray(x)) return x.flatMap(words);
   if (x === null || typeof x !== 'object') return [];
   const b = x as Record<string, unknown> & { kind?: string };
-  if (['week', 'map', 'tornado', 'cumulative'].includes(b.kind ?? '')) return [];
+  if (['levels', 'week', 'map', 'tornado', 'cumulative'].includes(b.kind ?? '')) return [];
   // The words every zone's line ends in stand once, in the head of the zones.
   if (b.kind === 'zones') return (b.rows as Extract<Block, { kind: 'zones' }>['rows']).flatMap((z) => [z.name, z.range, z.gamma, z.note.split(' ')[0]]);
+  // A bar's value is drawn; its words are beside it.
+  if (b.kind === 'expiries') return [...(b.rows as Extract<Block, { kind: 'expiries' }>['rows']).flatMap((r) => [r.name, r.mark, r.text]), String(b.total)];
   const named = typeof b.title === 'string' && !('t' in b) ? [b.title] : [];
   // A card writes its badges beside its head.
   if ('legs' in b) return [...named, ...words([tagText(String(b.tag)), b.badges ?? [], b.legs, b.blocks])];
@@ -107,7 +109,7 @@ it.each(['uw', 'later', 'chain'] as const)("%s: every panel holds v1's sentences
   }
 });
 
-it('the close check marks the step to read next and colours each state; the hero has eight cells (SP3)', async () => {
+it('the close check marks the step to read next and colours each state; the hero has its levels and four cells (SP3)', async () => {
   open(`&day=${sample.chain.day}`);
   await settled(sample.chain);
   const steps = blocks(sample.chain, 'steps')[0].rows;
@@ -115,7 +117,41 @@ it('the close check marks the step to read next and colours each state; the hero
   expect(drawn.map((li) => li.hasAttribute('data-on'))).toEqual(steps.map((s) => s.on));
   expect(steps.filter((s) => s.on)).toHaveLength(1);
   expect(drawn.map((li) => li.querySelector('.rc-badge')?.getAttribute('data-tone'))).toEqual(steps.map((s) => s.tone || 'neutral'));
-  expect(part('spxgamma-g2').querySelectorAll('.rc-spx-tile')).toHaveLength(8);
+  expect(part('spxgamma-g2').querySelectorAll('.rc-spx-tile')).toHaveLength(4);
+  for (const r of blocks(sample.chain, 'levels')[0].rows) for (const text of [r.label, r.value, r.note]) expect(part('spxgamma-line').textContent).toContain(text);
+});
+
+it('the levels stand on one line in price order with spot among them, two at one price as one (SP3, #3265)', async () => {
+  const [{ rows }] = blocks(sample.uw, 'levels');
+  expect(rows.map((r) => r.at)).toEqual([7820.63, 7900, 7500, 7900]);
+  open();
+  await settled(sample.uw);
+  const line = () => part('spxgamma-line');
+  const drawn = () => [...line().querySelectorAll('g[data-at]')].map((g) => [...g.querySelectorAll('text')].map((t) => t.textContent));
+  expect(drawn()).toEqual([['Put wall', '7,500', '−284.0'], ['HVL (flip)', '7,821', 'UW OI · vol 7,692'], ['Call wall · Magnet', '7,900', '+116.0 · largest |GEX|']]);
+  expect(line().querySelector('svg')?.getAttribute('aria-label')).toBe('From the lowest price up: Put wall 7,500, spot 7,784, HVL (flip) 7,821, Call wall · Magnet 7,900');
+  // A level the day has not is said, not drawn at a made-up place.
+  cleanup();
+  const none = structuredClone(raw.uw);
+  const sent = blocks(none, 'levels')[0];
+  sent.rows[2] = { ...sent.rows[2], value: 'N/A', at: null };
+  open('', [[/\/api\/spxgamma\/v2$/, none]]);
+  await settled(sample.uw);
+  expect(drawn().map((d) => d[0])).toEqual(['HVL (flip)', 'Call wall · Magnet']);
+  expect(line().querySelector('p')?.textContent).toBe('Put wall N/A');
+});
+
+it('gamma by expiry: a bar for each on one scale with zero in it, the next one marked, and the sum (#3261)', async () => {
+  const sent = structuredClone(raw.uw);
+  const [bars] = blocks(sent, 'expiries');
+  bars.rows = [{ name: '2026-08-14', value: -100, text: '-100', mark: 'gone tonight' }, { name: 'Later (4)', value: 300, text: '+300', mark: '' }];
+  open('', [[/\/api\/spxgamma\/v2$/, sent]]);
+  await settled(sample.uw);
+  const box = part('spxgamma-g5b');
+  expect([...box.querySelectorAll('.rc-spx-expiries li')].map((li) => li.textContent)).toEqual(['14 Aug 2026gone tonight-100', 'Later (4)+300', 'All expiries+64.5K']);
+  const drawn = [...box.querySelectorAll<HTMLElement>('.rc-spx-diverge > i')];
+  expect(drawn.map((i) => [i.style.left, i.style.width, i.dataset.tone, 'gone' in i.dataset])).toEqual([['0%', '25%', 'neg', true], ['25%', '75%', 'pos', false]]);
+  expect(box.textContent).toContain('dealers are long the calls and short the puts');
 });
 
 it('the week map: a bar and a sentence for every strike, the spot and the flip, and its colours named (SP5)', async () => {

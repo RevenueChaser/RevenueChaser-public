@@ -1,14 +1,13 @@
 /** The Investors tab (v1's `INVESTORS_JS`): one filer, or a group of them by type, and under both the filers another
  * manager reports for and the late reveals. A filer is a live read of the store; a group comes with the board's draw. */
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 
 import { ChartBlock, Chip, Notice, SegmentedControl } from '../components';
-import { loadTickerNames } from '../components/tickers';
 import { asofText, DAY_ONLY } from '../format/format';
 import { money, quarterOf, type Envelope, type Head } from './data';
 import { List } from './Extras';
 import { useLookup, usePart, type useBoard } from './load';
-import { Answer, Card, Finder, Tiles, TopTable, useSettled, type Watch } from './parts';
+import { Answer, Card, Finder, Tiles, TopTable, useNames, useSettled, type Watch } from './parts';
 import {
   DEFAULTS, FILER_COLUMNS, filerRows, filerTiles, flowBodies, holdingsBody, managersOf, remember, reportedCaption, sectorBodies, styleLines, WINDOWS,
   type Filer, type Place, type ReportedBy, type Reveal, type TypePart,
@@ -41,19 +40,6 @@ export function Investors(props: Props) {
       </div>
     </>
   );
-}
-
-/** Company names for the holdings: the same list the ticker boxes read, once a page. */
-function useNames(): (ticker: string) => string {
-  const [names, setNames] = useState<ReadonlyMap<string, string>>(new Map());
-  useEffect(() => {
-    let live = true;
-    void loadTickerNames().then((rows) => live && setNames(new Map(rows.map((r) => [r.ticker, r.name]))));
-    return () => {
-      live = false;
-    };
-  }, []);
-  return useMemo(() => (ticker: string) => names.get(ticker) ?? '', [names]);
 }
 
 const markOf = (head: Head | undefined) => head?.arriving_mark ?? '*';

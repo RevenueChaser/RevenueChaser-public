@@ -3539,14 +3539,39 @@ def api_sec13f_reveals():
 
 @app.route("/api/sec_13f/congress")
 def api_sec13f_congress():
-    """The 13F Congress view (#1864): the trades members of Congress reported in the last year, newest filing first.
-    503 when the store cannot be read."""
+    """The 13F Congress view (#1864): the trades members of Congress reported in the last year, newest filing first, each
+    with the share's move since and SPY's (#3268, which v2 shows). 503 when the store cannot be read."""
     from revenuechaser.core import ownership
     from revenuechaser.module_sec_13f.report import congress_view
+    from revenuechaser.module_sec_13f.v2_split import congress_returns
     rows = ownership.congress_reports()
     if rows is None:
         return jsonify({"ok": False, "error": "store unreadable"}), 503
-    return jsonify({"ok": True, "days": ownership.CONGRESS_DAYS, **congress_view(rows)})
+    view = congress_view(rows)
+    returns = _memo_whole("module_sec_13f_congress", view["rows"], lambda: congress_returns(view["rows"]), lambda a: a["priced_to"] is not None)
+    return jsonify({"ok": True, "days": ownership.CONGRESS_DAYS, **view, **returns})
+
+
+@app.route("/api/sec_13f/insiders")
+def api_sec13f_insiders():
+    """The insiders' trades of all names we keep, from the Form 4 filings of the last month (#3259; v2's Insiders tab): the
+    buys and sales on the open market, or with ``?trades=all`` the grants, exercises and the rest too. Re-used while no data
+    file changed; 503 when the store cannot be read."""
+    from datetime import timedelta
+    from revenuechaser.core import calendar, ownership
+    from revenuechaser.module_sec_13f.v2_split import INSIDER_DAYS, insiders_view
+    every, today = request.args.get("trades") == "all", calendar.today_ny()
+
+    def checked(view):                                  # an unread prices store leaves every price unchecked: not kept
+        sided = [r for r in view["rows"] if r["side"]]
+        return not sided or any(ownership.PRICE_UNCHECKED not in r["notes"] for r in sided)
+    try:
+        view = _memo_whole("module_sec_13f_insiders" + "_all" * every, today, lambda: insiders_view(ownership.insider_trades_filed(
+            today - timedelta(days=INSIDER_DAYS), 0, today, sided=not every, checked=False)), checked)
+    except Exception as exc:  # noqa: BLE001 - the tab says so, never "no trades"
+        logger.warning("insider trades of all names unreadable: %s: %s", type(exc).__name__, exc)
+        return jsonify({"ok": False, "error": "store unreadable"}), 503
+    return jsonify({"ok": True, **view})
 
 
 @app.route("/api/sec_13f/types/<tag>")

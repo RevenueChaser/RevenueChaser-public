@@ -9,6 +9,7 @@
 :where(.rc-spx) small { color: var(--muted); font-size: var(--fs-xs); font-weight: 400; }
 .rc-spx svg { display: block; }
 .rc-spx svg text { fill: var(--muted); font-size: 11px; }
+.rc-spx svg .rc-spx-at { fill: var(--bright); font-size: var(--fs-md); font-weight: 600; font-variant-numeric: tabular-nums; }
 .rc-spx-quiet { color: var(--muted); font-size: var(--fs-xs); }
 .rc-spx-note { max-width: 110ch; color: var(--fg); }
 :where(.rc-spx) [data-tone='pos']:not(.rc-badge, .rc-chip, .rc-spx-tile) { color: var(--pos); }
@@ -33,6 +34,21 @@
 [data-rc='spxgamma-g5'] .rc-spx-body > .rc-legend { grid-row: 4; }
 [data-rc='spxgamma-g5'] .rc-spx-body > :is(.rc-pairs, .rc-spx-zones) { grid-column: 2; }
 [data-rc='spxgamma-g5'] .rc-spx-body > .rc-spx-quiet { grid-column: 1 / -1; }
+
+[data-rc='spxgamma-g5b'] .rc-spx-body { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); grid-template-rows: auto auto 1fr; gap: var(--sp-2) var(--sp-4); }
+[data-rc='spxgamma-g5b'] .rc-spx-body > * { grid-column: 2; }
+[data-rc='spxgamma-g5b'] .rc-spx-body > .rc-spx-expiries { grid-column: 1; grid-row: 1 / 4; }
+[data-rc='spxgamma-g5b'] h3 { margin-top: 0; }
+.rc-spx-expiries li { display: grid; grid-template-columns: 88px 76px minmax(0, 1fr) 72px; align-items: center; gap: var(--sp-2); min-height: 24px; border-bottom: 1px solid var(--grid); font-variant-numeric: tabular-nums; }
+.rc-spx-expiries li > b { font-weight: 400; text-align: right; }
+.rc-spx-expiries li:last-child { border-bottom: 0; color: var(--bright); }
+.rc-spx-expiries li:last-child > b { font-weight: 600; }
+.rc-spx-diverge { position: relative; height: 12px; }
+.rc-spx-diverge > i { position: absolute; top: 0; height: 100%; min-width: 2px; border-radius: 2px; background: var(--pos); }
+.rc-spx-diverge > i[data-tone='neg'] { background: var(--neg); }
+.rc-spx-diverge > i[data-gone] { background: repeating-linear-gradient(-45deg, var(--pos) 0 3px, var(--pos-soft) 3px 6px); }
+.rc-spx-diverge > i[data-gone][data-tone='neg'] { background: repeating-linear-gradient(-45deg, var(--neg) 0 3px, var(--neg-soft) 3px 6px); }
+.rc-spx-diverge > b { position: absolute; top: -6px; bottom: -6px; width: 1px; background: var(--border); }
 
 .rc-spx-steps { display: flex; flex-direction: column; gap: var(--sp-1); }
 .rc-spx-steps li { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: var(--sp-2); min-height: 28px; padding: 0 var(--sp-2); border: 1px solid var(--grid); border-radius: var(--r-sm); }
