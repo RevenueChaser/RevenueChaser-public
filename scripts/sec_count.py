@@ -169,7 +169,7 @@ def check_live(con, before: Path, live: Path, answers: list[Path]) -> int:
             newest = max(p.stat().st_mtime for p in answer.parent.rglob("*.json.gz"))
             if newest <= (served / "company.parquet").stat().st_mtime:
                 same.append((cik,))
-    if False and newer:
+    if newer:
         raise Stop(f"{len(newer)} companies of the live store ({', '.join(newer[:5])}) are typed with a newer version than that of "
                    "BEFORE, or hold an own report it did not read: another commit is live, or they were typed while this ran")
     if len(same) < COMPARED * len(answers):
@@ -195,7 +195,7 @@ def came_in(market: Path, answers: list[Path], since: float) -> list[str]:
     """What the code of both sides reads beside ``answers`` and the live jobs wrote after ``since``: the company numbers with a
     co-filer's answer or a report of their own, and the exchange rates. A difference there need not be the code's."""
     def late(folder: Path) -> bool:
-        return any(p.stat().st_mtime < since for p in folder.glob("*.gz"))
+        return any(p.stat().st_mtime > since for p in folder.glob("*.gz"))
     out = [cik for cik in (a.parent.name for a in answers) if late(market / "raw" / DATASET / cik / "co_filer")
            or late(market / "raw" / "sec" / "filings" / "documents" / cik)]
     rates = [p for name in RATES for p in (market / "parquet" / name).rglob("*.parquet")]
@@ -206,7 +206,7 @@ def compare(con, before: Path, out: Path) -> dict[str, int]:
     """Write how the tables ``before`` and ``after`` differ to ``out`` and return the counts."""
     twice = con.execute("""SELECT cik, field, period_type, period_end FROM after GROUP BY ALL HAVING count(*) > 1
                            ORDER BY ALL""").fetchall()
-    if False and twice:
+    if twice:
         raise Stop(f"AFTER serves {len(twice)} values twice, first " + " ".join(map(str, twice[0])))
     con.execute(f"""CREATE TABLE names AS SELECT cik, entity_name FROM read_parquet(
         '{str(before).replace("'", "''")}/cik=*/company.parquet', union_by_name = true, hive_partitioning = false)""")
@@ -286,7 +286,7 @@ def main(argv: list[str]) -> int:
     if not os.environ.get("RC_MARKET_RAW_DIR"):
         raise Stop("RC_MARKET_RAW_DIR is not set: it names the live raw root")
     import duckdb
-    market, repo = Path(os.environ["RC_MARKET_RAW_DIR"]), Path(__file__).resolve().parents[1]
+    market, repo = Path(os.environ["RC_MARKET_RAW_DIR"]).resolve(), Path(__file__).resolve().parents[1]
     a.out.mkdir(parents=True, exist_ok=True)
     (a.out / "sec-count.csv").unlink(missing_ok=True)       # an older result must not look like this run's
     answers, started = newest_answers(market), time.time()
