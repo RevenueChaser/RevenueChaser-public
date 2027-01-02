@@ -8,7 +8,7 @@ capped at :data:`MAX_CALLS` a run, on top of the day cap, like ``earnings.call``
 from __future__ import annotations
 
 from ... import against_read
-from . import earnings_call, earnings_second, earnings_special
+from . import earnings_call, earnings_missed, earnings_second, earnings_special
 from .questions import Question, register, writer_for
 
 ID = "earnings.against"
@@ -32,3 +32,4 @@ def register_all() -> None:
     register(EARNINGS_AGAINST)
     earnings_second.register_all()
     earnings_special.register_all()
+    earnings_missed.register_all()
