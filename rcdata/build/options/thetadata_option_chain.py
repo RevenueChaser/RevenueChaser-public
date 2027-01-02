@@ -726,14 +726,14 @@ class ThetaDataOptionChain:
             quotes: list[dict] = []
             sums: list[dict] = []
             ivs: list[dict] = []
-            contracts = no_oi = 0
+            contracts, no_oi = 0, set(before.get("no_oi") or ()) if late_only else set()
             quoted = set(plan.get("quote_roots") or ())
             ticker_of = far.spine_names({*plan["roots"], *quoted})
 
             renamed = renamed_roots(session)
 
             def typed(root: str, answers: dict[str, list[dict]]) -> None:
-                nonlocal contracts, no_oi
+                nonlocal contracts
                 if root in renamed:
                     answers = {**answers, "oi": []}         # not surely its own: empty, not a guess
                 ticker = ticker_of.get(root)            # None: a root of far_contracts that the plan's list does not hold
@@ -743,7 +743,8 @@ class ThetaDataOptionChain:
                 if not rows:
                     return
                 contracts += len(rows)
-                no_oi += any(r["day_volume"] for r in rows) and all(r["open_interest"] is None for r in rows)
+                bare = any(r["day_volume"] for r in rows) and all(r["open_interest"] is None for r in rows)
+                (no_oi.add if bare else no_oi.discard)(root)
                 out.append(base.upsert_partition(rows, THETADATA_OPTION_CHAIN.schema,
                                                  list(THETADATA_OPTION_CHAIN.key), parquet_path(session, root)))
                 sums.extend(alpaca_chain.expiry_rows(rows))   # Earnings Radar's gate (avo 12 Dec 2026 22:47)
@@ -765,7 +766,7 @@ class ThetaDataOptionChain:
                 out += tables.upsert(SOURCE, tables.IV_DAILY, ivs)
             if late_only:                     # option_quote and the derived tables stay as the evening left them
                 base.write_raw_json(typed_path(session), {
-                    **before, "late": late, "late_contracts": contracts, "late_no_oi": no_oi,
+                    **before, "late": late, "late_contracts": contracts, "no_oi": sorted(no_oi),
                     "liquidity": _row_count([tables.partition_path(SOURCE, tables.OPTION_EXPIRY_LIQUIDITY.name, session)]),
                     "iv": _row_count([tables.partition_path(SOURCE, tables.IV_DAILY.name, session)])})
                 continue
@@ -783,7 +784,7 @@ class ThetaDataOptionChain:
                 out += tables.upsert(SOURCE, tables.OPTION_QUOTE, quotes)
             derived_paths = _derive(session, served)
             out += derived_paths or []
-            base.write_raw_json(typed_path(session), {"typed_at": time.time(), "contracts": contracts, "no_oi": no_oi,
+            base.write_raw_json(typed_path(session), {"typed_at": time.time(), "contracts": contracts, "no_oi": sorted(no_oi),
                                                       "liquidity": len(sums), "iv": len(ivs),
                                                       **({} if derived_paths is None else
                                                          {"derived": _row_count(derived_paths)}),
@@ -859,10 +860,9 @@ def evening_report(session: date) -> str:
     plan = base.read_raw_json(plan_path(session))
     left = len(missing(session, plan))
     typed = base.read_raw_json(typed_path(session)) if typed_path(session).exists() else {}
-    no_oi = typed.get("no_oi", 0) + typed.get("late_no_oi", 0)
     return (f"{session}: roots {len(plan['roots']):,}, answers left {left:,}"
             + (f", contracts {typed['contracts']:,}, option_quote rows {typed['quote_rows']:,}" if typed else "")
-            + (f", traded roots without open interest {no_oi:,}" if no_oi else "")      # #3211
+            + (f", traded roots without open interest {len(typed['no_oi']):,}" if typed.get("no_oi") else "")      # #3211
             + (" (done)" if done_path(session).exists() else ""))
 
 

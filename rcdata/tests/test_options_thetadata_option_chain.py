@@ -892,6 +892,15 @@ def test_a_late_open_interest_that_comes_after_its_end_of_day_answer_is_typed(mo
     assert _liquidity(D)["CCC"][0]["call_open_interest"] == 77 and not oc.needs_typing(D)
 
 
+def test_a_root_whose_open_interest_comes_late_leaves_the_nights_count(monkeypatch):
+    monkeypatch.setitem(STOCK_CLOSE, "CCC", "99.5")
+    for stem, counted in (("eod", True), ("oi", False)):
+        _late("CCC", (stem,))
+        with _ctx(_handler()[0]) as ctx:
+            oc.DATASET.to_parquet_all(ctx, oc.DATASET.fetch(ctx, D))
+        assert ("CCC" in base.read_raw_json(oc.typed_path(D))["no_oi"]) is counted, stem
+
+
 def test_late_answers_held_before_the_first_typing_are_typed_with_the_session():
     _late("CCC")
     with _ctx(_handler()[0]) as ctx:

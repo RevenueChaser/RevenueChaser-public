@@ -1786,7 +1786,7 @@ _ITS_REASON = re.compile(r",? (?:(?:primarily|mainly|largely|principally|partly|
                          r"|,? (?:primarily |mainly |largely |principally )?(?:due to|because|as a result of|reflect(?:s|ed|ing)|result(?:ed|ing|s) from|attributable to|on account of|thanks to)\b", re.I)
 _NOT_SO = re.compile(r"\b(?:not|never|no)\b|n['’]t\b", re.I)
 #: The denial of the move itself, at most two words before it: "did not increase", "no material growth".
-_DENIED_MOVE = re.compile(rf"(?:\b(?:not|never|no)|n['’]t)(?:\s+[\w-]+){{0,2}}?\s+(?:{_UP_WORD.pattern}|{_DOWN_WORD.pattern})", re.I)
+_DENIED_MOVE = re.compile(rf"(?:\b(?:not(?!\s+only\b)|never|no)|n['’]t)(?:\s+[\w-]+){{0,2}}?\s+(?:{_UP_WORD.pattern}|{_DOWN_WORD.pattern})", re.I)
 
 
 def _one_way(quote: str) -> str:
@@ -1794,8 +1794,8 @@ def _one_way(quote: str) -> str:
     ("the increase in operating income resulted from lower expenses"), else ``""``. Words before the reason that deny
     the move ("revenue did not increase because of the strike") give none (#3512)."""
     head = _ITS_REASON.split(quote, maxsplit=1)[0]
-    if _DENIED_MOVE.search(head):
-        return ""
+    if _DENIED_MOVE.search(head):           # what is left of it says: "grew 10% with no increase in headcount"
+        quote = head = _DENIED_MOVE.sub(" ", head)
     for text in (quote, "" if _NOT_SO.search(head) else head):
         up, down = bool(_UP_WORD.search(text)), bool(_DOWN_WORD.search(text))
         if up != down:
