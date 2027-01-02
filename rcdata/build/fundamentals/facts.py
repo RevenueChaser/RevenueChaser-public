@@ -135,6 +135,9 @@ DEBT_DISCOUNTS = ("DebtInstrumentUnamortizedDiscount", "DebtInstrumentUnamortize
                   "DebtInstrumentUnamortizedDiscountNoncurrent", "DebtIssuanceCostsNet", "DeferredFinanceCostsNet")
 # #2857: a quarter's fallback total beside the last yearly balance sheet that names its debt in full (``_year_end_debt``).
 YEAR_DEBT_DAYS, YEAR_DEBT_TIMES = 400, 2
+# #3479: how near the payments must come to a quarter's fall, and the words of a tag that says what was borrowed.
+PAID_BACK, NEW_DEBT = 0.05, ("Debt", "Notes", "Borrow", "Credit", "Loan", "CommercialPaper")
+NO_NEW_DEBT = ("Securities", "Receivable", "SaleOf", "Collection")
 # #3318: the tags of debt that became shares: it left the balance sheet without a repayment.
 CONVERTED_DEBT = ("DebtConversionConvertedInstrumentAmount1", "DebtConversionOriginalDebtAmount1",
                   "StockIssuedDuringPeriodValueConversionOfConvertibleSecurities")
@@ -1304,6 +1307,33 @@ def _paid_down(last: dict, now: dict, owed: dict[str, float], facts: dict | None
             or (before in owed and after in owed and owed[before] - owed[after] >= fall))
 
 
+def _borrowed(facts: dict, since: date, until: date) -> float:
+    """The debt the reports say came in between two balance days, added up as ``_debt_gone`` is; a line that nets the two
+    (``ProceedsFromRepaymentsOf...``) counts with its sign."""
+    came: dict[str, float] = {}
+    for tag, body in ((facts.get("facts") or {}).get("us-gaap") or {}).items():
+        if tag.startswith("ProceedsFrom") and any(w in tag for w in NEW_DEBT) and not any(w in tag for w in NO_NEW_DEBT):
+            net = tag.startswith("ProceedsFromRepaymentsOf")
+            for f in (body.get("units") or {}).get("USD") or []:
+                start = _day(f.get("start"))
+                if start and start >= since and _day(f.get("end")) == until and f.get("val") is not None:
+                    came[tag] = f["val"] if net else max(abs(f["val"]), came.get(tag, 0))
+    return sum(came.values())
+
+
+def _paid_back(last: dict, now: dict, owed: dict[str, float], facts: dict | None) -> bool:
+    """Whether a quarter's fall from the yearly ``last`` is what the cash flow statement says was paid back, less what
+    was borrowed anew, within ``PAID_BACK`` (#3479): XPEL's credit line went from 26 m to 13 m by June 2023. Narrower than
+    ``_paid_down``, which only leaves room: of the 97 quarters with that room 46 were a part of the debt. No proof where
+    what the filer owes in all rose by that debt or more (American Homes 4 Rent 2014: the line fell, a loan of 993 m came)."""
+    if facts is None:
+        return False
+    fall, before, after = last["value"] - now["value"], owed.get(str(last["period_end"])), owed.get(str(now["period_end"]))
+    span = facts, last["period_end"], now["period_end"]
+    return (abs(_debt_gone(*span) - _borrowed(*span) - fall) <= PAID_BACK * fall
+            and bool(before and after) and after - before < last["value"])
+
+
 def _year_end_debt(rows: list[dict], owed: dict[str, float], facts: dict | None) -> list[dict]:
     """``rows`` with the quarters' total debt held against the yearly balance sheet (#2857). A yearly total counts only
     when the debt lines of #239 gave it, never a fallback one.
@@ -1318,6 +1348,7 @@ def _year_end_debt(rows: list[dict], owed: dict[str, float], facts: dict | None)
 
     **Any other quarter** loses a fallback total when the newest yearly total of the last ``YEAR_DEBT_DAYS`` is at least
     ``YEAR_DEBT_TIMES`` as large: one note issue is then read as the whole (ORCL 30 Nov 2026: senior notes of 9.95 bn).
+    It stays where the payments of those months are the fall (``_paid_back``, #3479).
     Judged by the next balance of the #239 lines, on 6,435 filers, 25 Dec 2026: 374 such totals were too low, 45 right (a
     real paydown) and 4 too high. From 1.5 to 2 times it was 140 against 59, so that band stays.
 
@@ -1355,7 +1386,7 @@ def _year_end_debt(rows: list[dict], owed: dict[str, float], facts: dict | None)
                 last = named.get(last["period_end"], last)
             if (same is None and last is not None and (r["period_end"] - last["period_end"]).days <= YEAR_DEBT_DAYS
                     and last["value"] >= YEAR_DEBT_TIMES * r["value"]
-                    and not (yearly and _paid_down(last, r, owed, facts))):
+                    and not (_paid_down if yearly else _paid_back)(last, r, owed, facts)):
                 continue
         if r["field"] != "total_debt" or r["period_type"] != QUARTERLY:
             out.append(r)
