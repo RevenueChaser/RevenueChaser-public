@@ -226,6 +226,19 @@ def test_ifrs_debt_stays_where_nothing_proves_a_line_left_out(lines, debt):
     assert _debt("ifrs-full", lines) == debt
 
 
+def test_borrowings_that_hold_the_leases_prove_no_portion_left_out_3363():
+    lines = {LOANS: 10_500, SHORT: 1_500, PORTION: 1_500, "Borrowings": 13_500}
+    assert _debt("ifrs-full", {**lines, LEASES: 1_500}) == 12_000      # the portion is the short-term line once more
+    assert _debt("ifrs-full", lines) == 13_500                         # without leases the portion is the difference
+    for stays, debt in (
+            # A financing note 0.4 % above the debt and the leases, one a portion below the tolerance would "close",
+            # and one that is smaller than the leases: none of them says that a line is missing.
+            ({LOANS: 100_000, SHORT: 3_000, PORTION: 5_000, LEASES: 2_000, FINANCING: 105_400}, 103_000),
+            ({LOANS: 100_000, SHORT: 5_000, PORTION: 60, FINANCING: 105_060}, 105_000),
+            ({LOANS: 500, PORTION: 700, LEASES: 1_200, FINANCING: 1_000}, 500)):
+        assert _debt("ifrs-full", stays) == debt
+
+
 def test_a_bond_line_of_another_report_is_not_added_by_its_size():
     def debt(bonds_report):
         one = lambda val, *report: [_at(val, "2024-12-31", *(report or ("F24", "2025-04-20")), "20-F", "FY")]
@@ -265,6 +278,10 @@ def test_the_figures_of_a_tag_on_another_line_are_not_read():
         return {k[2]: r["value"] for k, r in rows.items() if k[:2] == ("total_debt", "annual")}
     assert served("0001213900-26-057891") == {"2023-12-31": 13_045}      # ADSE's: the earlier report's loan stays
     assert served("0001213900-26-000000") == {"2023-12-31": 5_006, "2024-12-31": 188_215}      # any other is read
+    # The two reports are in euros and reals: the unit makes no difference (#3363).
+    loans = [_at(13_045, "2023-12-31", *old), _at(5_006, "2023-12-31", "0001213900-26-057891", "2026-05-15", "20-F", "FY")]
+    body = facts._drop_wrong_tags({"facts": {"ifrs-full": {"Borrowings": {"units": {u: loans for u in ("USD", "EUR", "BRL")}}}}})
+    assert body["facts"]["ifrs-full"]["Borrowings"]["units"] == {u: loans[:1] for u in ("USD", "EUR", "BRL")}
 
 
 def test_itub_keeps_the_capital_spending_of_its_earlier_report():
@@ -467,6 +484,18 @@ def test_a_larger_contract_figure_alone_does_not_replace_revenues(contract, line
         return _revenue({"Revenues": whole, **tags})["2025"]
     assert revenue(contract, lines, accn) == 11_950
     assert revenue(98_954, {"GrossProfit": 86_054, "CostOfRevenue": 12_900}) == 98_954
+
+
+def test_an_8k_with_both_revenue_tags_does_not_replace_a_revenue_the_annual_report_adds_up_to_3363():
+    def revenue(form, own_lines=WMB):
+        partner = {"Revenues": 11_950, CONTRACT: 25_000, "GrossProfit": 9_000, "CostOfRevenue": 16_000}
+        tags = {t: [_year(v, 2025)] for t, v in {"Revenues": 11_950, **own_lines}.items()}
+        for tag, value in partner.items():
+            tags.setdefault(tag, []).append(fx._fact(value, "2025-12-31", "P", "2026-04-01", form, "FY", 2025, "2025-01-01"))
+        return _revenue(tags)["2025"]
+    assert revenue("8-K") == 11_950
+    # Another yearly report of the filer itself still proves it, and so does an 8-K that nothing speaks against.
+    assert revenue("10-K/A") == revenue("8-K", {}) == 25_000
 
 
 # ── #3213: a contract figure that is a part of the revenue ──────────────────────────────────────────────────────
@@ -815,6 +844,14 @@ def test_a_proxy_a_trailing_year_and_a_year_with_two_figures_do_not_speak_agains
     two = [_year(227_407, 2025), _year(1_500_000, 2025, "K2026", filed="2027-02-20")]
     for other in ([proxy], [trailing], two):
         assert _profit(nine, last, *other)["2025-12-31"] == 227_407
+    # Nor does a proxy's figure of six or nine months; the same figure in a 10-Q/A does (#3363).
+    for before, start, end, fp in (("2025-03-31", "2025-04-01", "2025-06-30", "Q2"),
+                                   ("2025-06-30", "2025-07-01", "2025-09-30", "Q3")):
+        quarter = [_q(868_680, "2025-01-01", before, "A", "2025-08-01", "Q1"),
+                   _q(227_407, start, end, "B", "2026-10-30", fp)]
+        for form, value in (("DEF 14A", 227_407), ("10-Q/A", -227_407)):
+            part = fx._fact(868_680 - 227_407, end, "P", "2026-04-01", form, None, 2025, "2025-01-01")
+            assert _profit(*quarter, part)[end] == value
     assert _loss_is_read()
 
 

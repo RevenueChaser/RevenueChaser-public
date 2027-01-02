@@ -69,7 +69,11 @@ def test_the_newest_two_stay_where_they_belong_together():
     slip = _quarters("2024-12-29", KTB[0], KTB[1], ("2026-01-03", 4000.0, "2026-04-28", "10-K/A"),
                      ("2026-01-03", 3152.456, "2027-03-04", "10-K"))
     assert slip["2026-01-03"] == pytest.approx(1018.081)                         # given wrong once, then as before
+    alone = _quarters("2024-12-29", *KTB, ("2026-01-03", 3200.0, "2026-04-28", "10-K/A"))
+    assert alone["2026-01-03"] == pytest.approx(3200.0 - 2134.375)               # the year alone was wrong (#3363)
     # The control: the same shapes with a restatement by a later year's report do step back.
+    restated = _quarters("2024-12-29", *KTB, ("2026-01-03", 3200.0, "2027-03-04", "10-K"))
+    assert restated["2026-01-03"] == pytest.approx(1018.081)
     later = _quarters("2024-12-29", *KTB, ("2025-09-27", 2034.375, "2026-11-05", "10-Q"))
     assert later["2026-01-03"] == pytest.approx(1018.081)
 
@@ -83,6 +87,10 @@ def test_a_year_that_stood_on_the_new_basis_from_the_start_keeps_the_restated_ni
     assert _quarters("2025-01-01", *hlit, before, after)["2025-12-31"] == pytest.approx(98.235)      # not -53.0
     # The control: without that sign, and where the 10-K repeats the year before as it was, the quarter steps back.
     same = ("2024-12-31", 678.722, "2026-02-24", "10-K", "2024-01-01")
+    # A year above the old nine months, whose last quarter is no outlier either way (invented, #3363).
+    larger = [hlit[0], ("2025-12-31", 500.0, "2026-02-24", "10-K"), hlit[2]]
+    assert _quarters("2025-01-01", *larger, before, after)["2025-12-31"] == pytest.approx(500.0 - 262.288)
+    assert _quarters("2025-01-01", *larger, before, same)["2025-12-31"] == pytest.approx(500.0 - 413.544)
     ktb = _quarters("2024-12-29", *KTB, KTB_RESTATED, ("2024-12-28", 2607.6, "2025-02-25", "10-K", "2023-12-31"),
                     ("2024-12-28", 2607.6, "2026-03-04", "10-K", "2023-12-31"))
     assert ktb["2026-01-03"] == pytest.approx(1018.081)
@@ -188,6 +196,12 @@ def test_a_turned_sign_is_no_new_basis():
                      ("2024-12-31", -18.85, "2025-03-27", "10-K"),
                      ("2024-12-31", 18.85, "2026-03-30", "10-K"), concept=CAPEX, field="capex")
     assert usas["2024-12-31"] == pytest.approx(5.275)                            # not -32.4
+    # Nor on a line that can be below zero; another figure than the old one turned is a new basis (invented, #3363).
+    for now, last in ((18.85, 5.275), (25.0, -18.85 - 13.575)):
+        cash = _quarters("2024-01-01", ("2024-09-30", 13.575, "2024-11-12", "10-Q"),
+                         ("2024-12-31", -18.85, "2025-03-27", "10-K"), ("2024-12-31", now, "2026-03-30", "10-K"),
+                         concept="NetCashProvidedByUsedInOperatingActivities", field="operating_cash_flow")
+        assert cash["2024-12-31"] == pytest.approx(last)
     # OptimizeRx did the same with its year 2011, beside nine months without any.
     optimizerx = _quarters("2011-01-01", ("2011-09-30", 0.0, "2011-11-14", "10-Q"),
                            ("2011-12-31", -13.1, "2012-03-30", "10-K"),

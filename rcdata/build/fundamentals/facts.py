@@ -856,7 +856,8 @@ def _whole_revenue(facts: dict, served: str = "Revenues", other: str = CONTRACT_
     is the revenue. A figure larger than the revenue gives way on the same proof (#3213): Hasbro's ``Revenues`` of 2025
     counts sales between its segments, 5,365.9 m for 4,701.3 m, and Molson Coors puts its sales with the excise tax
     under the tag that says without it. One filing only: Essential Utilities' 8-K holds the figures of the company it merges with, a sum of
-    another filer.
+    another filer. So an 8-K proves nothing against a ``Revenues`` that the lines of the filer's own statement add up to,
+    also where it has both tags (#3363; no company yet).
 
     The same with the tags of before 2018 (#3392): Hasbro's ``Revenues`` of 2015 are the sales of one segment, 1,971.9 m
     beside ``SalesRevenueNet`` of 4,447.5 m, and Crown Holdings' those between its segments. A gross profit above
@@ -867,11 +868,14 @@ def _whole_revenue(facts: dict, served: str = "Revenues", other: str = CONTRACT_
         return facts
     filed: dict[tuple, dict[str, float]] = {}      # (accn, start, end) -> {tag: value}
     day_of: dict[str | None, str] = {}
+    statements = set()
     for tag in {served, other, *(t for profit, costs in REVENUE_SUMS for t in (profit, *costs))}:
         for f in ((gaap.get(tag) or {}).get("units") or {}).get("USD") or []:
             if f.get("start") and f.get("val") is not None:
                 filed.setdefault((f.get("accn"), f["start"], f.get("end")), {})[tag] = float(f["val"])
                 day_of[f.get("accn")] = f.get("filed") or ""
+                if f.get("form") in STATEMENT_FORMS:
+                    statements.add(f.get("accn"))
     unproven: dict[tuple, float] = {}      # (start, end, the side line) -> the other, where no line of the filing says which
     own: dict[tuple, float] = {}      # (accn, start, end) -> the revenue its own report proves (#3170: DSS, Flowserve)
     for (accn, start, end), lines in sorted(filed.items(), key=lambda item: (day_of[item[0][0]], str(item[0]))):
@@ -901,6 +905,12 @@ def _whole_revenue(facts: dict, served: str = "Revenues", other: str = CONTRACT_
     undone = {key[0] for key, whole in own.items() if (side_line := filed[key][served]) > whole and any(
         span == key[1:] and day > day_of[key[0]] and abs(val - side_line) < abs(val - whole) for span, day, val in both)}
     own = {key: whole for key, whole in own.items() if key[0] not in undone}
+    added_up = {(start, end, lines[served]) for (accn, start, end), lines in filed.items()
+                if accn in statements and lines.get(served) and any(
+                    profit in lines and cost in lines and _closes(lines[profit] + lines[cost], lines[served])
+                    for profit, costs in REVENUE_SUMS for cost in costs)}
+    own = {key: whole for key, whole in own.items()
+           if key[0] in statements or (*key[1:], filed[key][served]) not in added_up}
     # (start, end, the side line) -> the revenue; the newest proof wins
     whole_of = {(start, end, filed[accn, start, end][served]): whole for (accn, start, end), whole in own.items()}
     if not whole_of:
@@ -1889,7 +1899,7 @@ def _with_parts_left_out(terms: list[dict], index: _Index) -> list[dict]:
     1. The sum closes on ``LiabilitiesArisingFromFinancingActivities``, with or without leases, or on ``Borrowings``.
        TSM 31 Dec 2024 (bn TWD): loans of 31.8 were served, beside bonds of 926.6 and a current portion of 59.9; with
        leases of 31.8 that is its 1,050.1. A sum that closes on the first without a part stays (GSK, DEO: ``Borrowings``
-       is net of cash there).
+       is net of cash there), and ``Borrowings`` that are the sum plus the leases prove no part (#3363; no company yet).
     2. A bond line of the same report that is above the whole sum, and above ``Borrowings``, is in neither (TSM 2023:
        bonds of 913.9, loans of 4.4 served). The total stays within the financing liabilities. A current portion of
        that size counts beside it only, and only within that figure: alone it can be another payable (Kamada). Without
@@ -1915,7 +1925,8 @@ def _with_parts_left_out(terms: list[dict], index: _Index) -> list[dict]:
     # A sum that is Borrowings holds the portion (PLDT 2019): only a bond line above it can be left out (SQM 2017).
     lines = [p for p in parts if not served or p["field"] != IFRS_DEBT_PARTS[0] and p["value"] > top]
     subsets = [list(c) for n in range(1, len(lines) + 1) for c in itertools.combinations(lines, n)]
-    for targets in ((whole, whole - leases), () if served else (borrowings,)):
+    with_leases = leases > 0 and _closes(total, borrowings - leases)
+    for targets in ((whole, whole - leases), () if served or with_leases else (borrowings,)):
         # The fewest lines that close; of two as short (TSM 2020: both current lines are 2.6 bn) the nearest.
         near = [(len(c), abs(new - t), i) for i, c in enumerate(subsets) for t in targets
                 if t > 0 and _closes(new := total + sum(p["value"] for p in c), t)]

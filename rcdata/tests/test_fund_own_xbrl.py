@@ -207,7 +207,17 @@ def test_a_financing_note_in_a_wrong_scale_costs_itself_not_the_report():
     _on_disk(_report(REVENUE, slip, same))
     values = _values(_typed(body))
     assert values[("revenue", YEAR[1])] == 500_000_000_000 and values[("total_debt", BEFORE[1])] == 16_800_000
-    for more in ((), (same, _tag("LongtermBorrowings", "1,000", "bend", scale="3"))):
+    # The note of the newest day goes with it: nothing says in which scale that one is.
+    _on_disk(_report(REVENUE, slip, same, _tag(note, "1,700", "end", scale="3")))
+    assert ("revenue", YEAR[1]) in _typed(body)
+    # A figure that matches proves the scale only where it is not 0 and a field reads it.
+    body["facts"]["ifrs-full"]["ShorttermBorrowings"] = {"units": {"JPY": [
+        fx._fact(0, BEFORE[1], OLD, "2025-06-25", "20-F", "FY", 2025)]}}
+    body["facts"]["ifrs-full"]["KeyManagementPersonnelCompensation"] = _with_debt()["facts"]["ifrs-full"][
+        "KeyManagementPersonnelCompensation"]
+    for more in ((), (same, _tag("LongtermBorrowings", "1,000", "bend", scale="3")),
+                 (_tag("ShorttermBorrowings", "0", "bend"),),
+                 (_tag("KeyManagementPersonnelCompensation", "92,235", "bend", scale="3"),)):
         _on_disk(_report(REVENUE, slip, *more))
         assert ("revenue", YEAR[1]) not in _typed(body)
 
