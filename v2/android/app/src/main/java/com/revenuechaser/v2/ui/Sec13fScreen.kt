@@ -47,10 +47,12 @@ import java.time.Instant
 import java.time.ZoneId
 
 /*
- * SEC 13F on the phone (its plan, section 5): the four tabs, and the Tickers tab: a card for each company, and a row's detail in a
+ * SEC 13F on the phone (its plan, section 5): the five tabs, and the Tickers tab: a card for each company, and a row's detail in a
  * sheet. The other tabs are `Sec13fTabsScreen.kt`.
  * The reads are `Sec13fState`; every rule and figure is `Sec13f.kt`.
  */
+
+private const val INSIDERS_ALL = "insiders?trades=all"
 
 /** The screen's working copy: kept by the caller, so the toolbar's saved views read and set it. */
 class F13UiState(private val kept: F13Kept? = null) {
@@ -147,6 +149,8 @@ fun Sec13fScreen(
     var watchFor by remember { mutableStateOf<String?>(null) }
     var aboutOpen by rememberSaveable { mutableStateOf(false) }
     var congressRead by remember { mutableStateOf(false) }
+    /** What was asked of the insiders' trades: the open market first; once all are asked for, that answer holds both. */
+    var insidersRead by remember { mutableStateOf<String?>(null) }
     // A company without a row says so in its own sheet.
     askedOf(F13_BOARD, run != null) { ui.place = ui.place.copy(tab = "Tickers"); openFor = it; true }
     LaunchedEffect(head) { head?.let { ui.defaults = it.defaults; ui.mark = it.mark } }
@@ -178,10 +182,14 @@ fun Sec13fScreen(
     // Held here, so the Congress tab does not read its answer again when it is opened again.
     val congress = rememberAnswer(if (ui.place.tab == "Congress" || congressRead) now else null, { asks.lookup("congress") }) { F13Congress(it, now) }
     LaunchedEffect(ui.place.tab) { if (ui.place.tab == "Congress") congressRead = true }
+    val insiders = rememberAnswer(insidersRead?.let { it to now }, { asks.lookup(insidersRead!!) }) { F13Insiders(it, now) }
+    LaunchedEffect(ui.place.tab, ui.place.insidersAll) {
+        if (ui.place.tab == "Insiders") insidersRead = if (ui.place.insidersAll || insidersRead == INSIDERS_ALL) INSIDERS_ALL else "insiders"
+    }
 
     Column(Modifier.fillMaxSize()) {
         RcSegmented(F13_TABS.map { it to it }, ui.place.tab, Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp)) { ui.place = ui.place.copy(tab = it) }
-        if (ui.place.tab != "Tickers") F13OtherTab(ui, run, congress, asks, onList, { watchFor = it }, run?.asof?.let { asofText(it, nowMs) }, onAgain, banners)
+        if (ui.place.tab != "Tickers") F13OtherTab(ui, run, congress, insiders, asks, onList, { watchFor = it }, run?.asof?.let { asofText(it, nowMs) }, onAgain, banners)
         else LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { Spacer(Modifier.height(0.dp)) }
             item { banners() }

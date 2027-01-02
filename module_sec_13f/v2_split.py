@@ -264,6 +264,18 @@ def head(quarters: list[str], entries: list[dict], late: set[str], status: list[
     return out
 
 
+INSIDER_DAYS = 30           # the insiders' trades of all names filed in this many days (#3259)
+#: What the Insiders tab reads of ``ownership.insider_trades_filed``' rows.
+INSIDER_FIELDS = ("ticker", "day", "filed", "name", "others", "role", "trade", "side", "shares", "price", "value", "notes")
+
+
+def insiders_view(rows: list[dict]) -> dict:
+    """The Insiders tab's trades (#3259) from ``ownership.insider_trades_filed``, the newest filing first and the largest
+    of a day first: one row per insider, day and kind of trade, in the words of the ticker page's list."""
+    return {"days": INSIDER_DAYS, "rows": [{k: r[k] for k in INSIDER_FIELDS} for r in
+                                           sorted(rows, key=lambda r: (r["filed"], r["value"] or 0.0, r["ticker"], r["name"]), reverse=True)]}
+
+
 #: What of a Congress trade the share's own price says something of; a bond with the company's ticker moves on its own.
 CONGRESS_SHARES = (None, "option", "ETF", "restricted stock")
 CONGRESS_RECENT = 400       # few report a trade later than this; years of closes are read for those only

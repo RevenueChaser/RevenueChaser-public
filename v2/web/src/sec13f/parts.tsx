@@ -1,10 +1,11 @@
-/** What the Investors, ETFs and Congress tabs share: a box that finds, a table drawn from v1's cells, tiles, and the
+/** What the Investors, ETFs, Congress and Insiders tabs share: a box that finds, a table drawn from v1's cells, tiles, and the
  * words for an answer that is not there. */
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import type { ColumnSpec, Row } from '../board/envelope';
 import { Chip, DataTable, Notice, sortValue } from '../components';
 import { SuggestBox, type Suggestion } from '../components/suggest';
+import { loadTickerNames } from '../components/tickers';
 import { compareValues } from '../format/format';
 import type { Sort } from '../state/url';
 import { useLookup, type Got } from './load';
@@ -139,6 +140,45 @@ export function DrawnTable({ columns, rows, first, show, caption, watch }: { col
       drawnText={(column, row) => drawn.get(row.id)?.[column.key]?.text}
     />
   );
+}
+
+const STEP = 50;
+/** Such a table of a list that is searched, fifty rows a press. Another `query` starts at its first rows and keeps the sort. */
+export function SteppedTable({ query, ...table }: { query: string; columns: readonly ColumnSpec[]; rows: readonly Drawing[]; first: Sort; caption: string; watch: Watch }) {
+  const [show, setShow] = useState(STEP);
+  const [shownFor, setShownFor] = useState(query);
+  if (shownFor !== query) {
+    setShownFor(query);
+    setShow(STEP);
+  }
+  const { rows, caption } = table;
+  const left = rows.length - show;
+  return (
+    <>
+      <p role="status" className={rows.length === 0 ? undefined : 'rc-visually-hidden'}>{caption}</p>
+      {rows.length > 0 && <DrawnTable {...table} show={show} />}
+      {left > 0 && (
+        <div className="rc-13f-more">
+          <button type="button" className="rc-button" onClick={() => setShow(show + STEP)}>
+            {`Show ${Math.min(STEP, left)} more of ${rows.length.toLocaleString('en-US')}`}
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** Company names for the rows: the same list the ticker boxes read, once a page. */
+export function useNames(): (ticker: string) => string {
+  const [names, setNames] = useState<ReadonlyMap<string, string>>(new Map());
+  useEffect(() => {
+    let live = true;
+    void loadTickerNames().then((rows) => live && setNames(new Map(rows.map((r) => [r.ticker, r.name]))));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return useMemo(() => (ticker: string) => names.get(ticker) ?? '', [names]);
 }
 
 /** Such a table with v1's press under it: the first `top` rows, or all. Give it a key per list, so a new one starts closed. */

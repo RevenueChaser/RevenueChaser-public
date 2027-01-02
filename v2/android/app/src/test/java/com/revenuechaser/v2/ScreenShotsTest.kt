@@ -1608,7 +1608,7 @@ class ScreenShotsTest {
 
     /** The three tabs beside Tickers, on the web's invented answers. */
     private fun f13Tab(place: F13Place, wait: String) {
-        val answers = mapOf("v2/filers" to "filer", "etfs" to "etf", "congress" to "congress", "reported_by" to "reported_by", "reveals" to "reveals")
+        val answers = mapOf("v2/filers" to "filer", "etfs" to "etf", "congress" to "congress", "insiders" to "insiders", "reported_by" to "reported_by", "reveals" to "reveals")
         val asks = F13Asks(
             lookup = { path -> F13Got.Ready(f13Sample(answers.entries.first { path.startsWith(it.key) }.value)) },
             type = { _, _ -> F13Got.Ready(f13Sample("type")) },
@@ -1650,6 +1650,11 @@ class ScreenShotsTest {
 
     @Test fun sec13fCongress() {
         f13Tab(F13Place("Congress"), "BRIO")
+        capture()
+    }
+
+    @Test fun sec13fInsiders() {
+        f13Tab(F13Place("Insiders", insidersAll = true), "CASK")
         capture()
     }
 

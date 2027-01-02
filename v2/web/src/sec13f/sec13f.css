@@ -67,6 +67,7 @@
 .rc-13f-pick .rc-suggest { flex: 0 1 380px; }
 .rc-13f-pick .rc-suggest .rc-input { width: 100%; }
 .rc-13f-pick select.rc-input { width: auto; }
+.rc-13f-pick > input.rc-input { flex: 1; width: auto; min-width: 0; }
 .rc-13f-pick label { display: inline-flex; align-items: center; gap: var(--sp-2); }
 .rc-13f-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-2); margin: 0; }
 .rc-13f-tiles > div, .rc-13f-card { min-width: 0; padding: var(--sp-3); background: var(--card); border: 1px solid var(--border); border-radius: var(--r-md); }

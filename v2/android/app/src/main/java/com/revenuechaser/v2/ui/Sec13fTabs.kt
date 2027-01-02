@@ -10,23 +10,24 @@ import java.util.Locale
 import kotlin.math.abs
 
 /*
- * The Investors, ETFs and Congress tabs of SEC 13F as pure functions, the twin of the web's `v2/web/src/sec13f/tabs.ts`:
+ * The Investors, ETFs, Congress and Insiders tabs of SEC 13F as pure functions, the twin of the web's `v2/web/src/sec13f/tabs.ts`:
  * what the dashboard answers, and v1's words for it. `Sec13fTabsTest` holds both twins against `tabs.sample.json`.
  */
 
 // ── where the reader is ──
 
-val F13_TABS = listOf("Tickers", "Investors", "ETFs", "Congress")
+val F13_TABS = listOf("Tickers", "Investors", "ETFs", "Congress", "Insiders")
 val F13_WINDOWS = listOf("12" to "3 years", "20" to "5 years", "all" to "All quarters")
 
 /** What the tabs open on; v1's own, for a board that is not there to say them. */
 data class F13Defaults(val filer: String = "1067983", val etf: String = "VTI", val type: String = "value_investor")
 class F13Type(val tag: String, val label: String, val filers: Int?)
 
-/** The open tab and the picks of the three beside Tickers. Null: the default, or the last one picked on this phone. */
+/** The open tab and the picks of the four beside Tickers. Null: the default, or the last one picked on this phone. */
 data class F13Place(
     val tab: String = "Tickers", val group: Boolean = false, val filer: String? = null, val window: String = "20", val type: String? = null,
     val etf: String? = null, val etfQuarter: String? = null, val congressQuery: String = "",
+    val insiderQuery: String = "", val insidersAll: Boolean = false,
 )
 
 private val SEGMENT = Regex("^[A-Za-z0-9_:+-]+(\\.[A-Za-z0-9_:+-]+)*$") // the door's own rule for a piece of a path
@@ -44,6 +45,8 @@ fun f13Place(view: JsonObject?): F13Place = F13Place(
     etf = idOf(view?.str("etf")),
     etfQuarter = idOf(view?.str("etfQuarter")),
     congressQuery = view?.str("congressQuery")?.take(F13_TEXT_MAX) ?: "",
+    insiderQuery = view?.str("insiderQuery")?.take(F13_TEXT_MAX) ?: "",
+    insidersAll = view?.str("insiderTrades") == "all",
 )
 
 /** A place as a saved view keeps it: with the picks on the screen, so that a default stays that pick when another one is
@@ -51,6 +54,7 @@ fun f13Place(view: JsonObject?): F13Place = F13Place(
 fun F13Place.toView(defaults: F13Defaults): Map<String, JsonPrimitive> = mapOf(
     "tab" to tab.lowercase(), "mode" to if (group) "group" else "filer", "filer" to (filer ?: defaults.filer), "window" to window,
     "type" to (type ?: defaults.type), "etf" to (etf ?: defaults.etf), "etfQuarter" to etfQuarter, "congressQuery" to congressQuery,
+    "insiderQuery" to insiderQuery, "insiderTrades" to if (insidersAll) "all" else "sided",
 ).mapValues { (_, v) -> v?.let(::JsonPrimitive) ?: JsonNull }
 
 /** The last filer, ETF and investor type picked on this phone, under v1's names. */
@@ -127,6 +131,10 @@ val F13_FILER_COLUMNS = listOf(column("ticker", "Ticker"), column("weight", "Wei
 val F13_ETF_COLUMNS = listOf(column("holding", "Holding"), column("weight", "Weight"), column("value", "Value"), column("shares", "Shares"), column("change", "Change in shares"))
 val F13_SOLD_COLUMNS = listOf(column("holding", "Holding"), column("value", "Value before"))
 val F13_CONGRESS_COLUMNS = listOf(column("ticker", "Ticker"), column("member", "Member"), column("trade", "Trade"), column("traded", "Traded"), column("filed", "Filed"), column("since", "Price since"), column("spy", "SPY since"))
+val F13_INSIDER_COLUMNS = listOf(
+    column("ticker", "Ticker"), column("insider", "Insider"), column("trade", "Trade"), column("traded", "Traded"), column("filed", "Filed"),
+    column("shares", "Shares"), column("price", "Price"), column("value", "Value"),
+)
 private val DATES = setOf("filed", "traded")
 
 /** The whole list in [sort]'s order, a missing value last either way. */
@@ -295,6 +303,46 @@ class F13Congress(o: JsonObject, private val now: LocalDate) {
                 asked -> " The prices could not be read, so Price since is empty."
                 else -> ""
             }
+    }
+}
+
+// ── Insiders ──
+
+/** The insiders' trades of every name we keep (#3259), one company's rows as the ticker page has them ([InsiderTrade]). */
+class F13Insiders(o: JsonObject, private val now: LocalDate) {
+    private val days = o.num("days")?.toInt() ?: 0
+    private val nowMs = now.toEpochDay() * 86_400_000L
+    private val newest = o.objects("rows").firstOrNull()?.str("filed")
+    val rows = o.objects("rows").mapIndexed(::trade)
+
+    private fun trade(i: Int, o: JsonObject): F13Drawn {
+        val t = InsiderTrade(o, nowMs)
+        val ticker = o.str("ticker") ?: ""
+        val filed = o.str("filed")
+        return F13Drawn(
+            i, ticker, ticker, null, "",
+            listOf(
+                F13Figured("Trade", t.trade, when (t.side) { "buy" -> "pos"; "sale" -> "neg"; else -> "zero" }), F13Figured("Value", t.worth),
+                F13Figured("Shares", if (t.price == DASH) t.shares else "${t.shares} at ${t.price}"), F13Figured("Traded", f13Day(t.day, now)),
+            ),
+            mapOf("ticker" to ticker, "insider" to t.who, "trade" to t.trade, "traded" to t.day, "filed" to filed, "shares" to o.num("shares"), "price" to o.num("price"), "value" to t.value, "side" to t.side.ifEmpty { null }),
+            foot = listOf(t.who, t.role).filter { it.isNotEmpty() }.joinToString(" · "),
+            link = "filed ${f13Day(filed, now)}" to null,
+            after = if (t.notes.isEmpty()) "" else " · ${t.notes}",
+        )
+    }
+
+    /** The trades of a ticker, a company or an insider: the buys and sales on the open market, or [all]. */
+    fun matching(query: String, all: Boolean, names: Map<String, String> = emptyMap()): List<F13Drawn> {
+        val q = query.trim().lowercase()
+        return rows.filter { r -> (all || r.value("side") != null) && (q.isEmpty() || listOf(r.title, names[r.title], r.value("insider") as? String).any { it?.lowercase()?.contains(q) == true }) }
+    }
+
+    fun caption(shown: List<F13Drawn>, query: String): String {
+        fun count(side: String?, word: String) = shown.count { it.value("side") == side }.let { "${coWhole(it)} $word${if (it == 1) "" else "s"}" }
+        if (shown.isEmpty()) return if (query.isBlank()) "No trade filed in the last $days days." else "No trade matches."
+        val other = if (shown.any { it.value("side") == null }) ", ${count(null, "other trade")}" else ""
+        return "Filed in the last $days days, newest first (${f13Day(newest, now)}): ${count("buy", "buy")} and ${count("sale", "sale")} on the open market$other."
     }
 }
 
