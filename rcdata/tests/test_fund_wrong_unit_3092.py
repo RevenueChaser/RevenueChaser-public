@@ -125,6 +125,33 @@ def test_a_report_with_one_wrong_figure_keeps_its_new_ones():
     assert ("2026-03-01", 24_400) in _left(_filer(NetIncomeLoss=rows), PROFIT)
 
 
+def test_a_profit_that_fits_no_scale_takes_no_vote_from_a_report_3362():
+    """The report of 2026 repeats 2022 and 2023 in thousands and 20 balances as the report before it has them: it is right
+    but for a table, and its new cash of 24,400 dollars stays. Its cover has 30 times the shares its EPS stands on."""
+    profits = [_year(2020, 11_000_000, "2021-03-01"), _year(2021, 12_000_000, "2022-03-01"), *RIGHT,
+               _year(2022, 20_100, "2026-03-01"), _year(2023, 21_200, "2026-03-01"), _year(2025, 24_400_000, "2026-03-01")]
+    same = [_day(f"{n}-12-31", 1_000 * n + 7, filed, "10-K") for n in range(2005, 2025) for filed in ("2025-03-01", "2026-03-01")]
+    cash = [*(_day(f"{n}-12-31", 1_000_000 * n, f"{n + 1}-03-01", "10-K") for n in (2022, 2023)),
+            _day("2025-12-31", 24_400, "2026-03-01", "10-K")]
+    for cover in (10e6, 3e8):
+        filer = _told(_filer(NetIncomeLoss=profits, Goodwill=same, Cash=cash), TRUE)
+        for f in filer["facts"]["dei"]["EntityCommonStockSharesOutstanding"]["units"]["shares"]:
+            f["val"] = cover if f["filed"] > "2025" else f["val"]
+        eps = filer["facts"]["us-gaap"]["EarningsPerShareBasic"]["units"]
+        eps["USD/shares"] = [f for f in eps["USD/shares"] if f["filed"] < "2026" or f["end"] > "2025"]
+        assert ("2026-03-01", 24_400) in _left(filer, "Cash"), cover
+        assert not {20_100, 21_200} & {val for _, val in _left(filer, PROFIT)}, cover
+
+
+def test_one_reports_own_two_values_prove_nothing_about_it_3362():
+    """Its statement has the profits in dollars, its pay table the same in thousands: its revenue is no thousandfold."""
+    table = [_year(2023, 21_200, "2025-03-01"), _year(2024, 23_300, "2025-03-01")]
+    filer = _told(_filer(NetIncomeLoss=table + [{**f, "val": f["val"] * 1_000} for f in table], ProfitLoss=table,
+                         Revenues=[_year(2024, 90_000_000, "2025-03-01")]), TRUE)
+    assert _left(filer, "Revenues") == [("2025-03-01", 90_000_000)]
+    assert wrong_unit.right_units(filer) is filer
+
+
 def test_a_figure_that_only_another_form_has_right_is_put_right():
     """The 10-K is left without its balance else, and the year-end sheet with it."""
     rows = [_day("2023-12-31", 50_000_000, "2024-03-01", "10-K"), _day("2024-03-31", 51_000_000, "2024-05-01"),

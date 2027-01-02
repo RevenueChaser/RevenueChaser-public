@@ -53,7 +53,8 @@ def _scale(a: float, b: float) -> float | None:
 
 def _shown(facts: dict) -> tuple[dict[str, float], dict]:
     """``({accn: how many times too large its own profit is}, shares)``. The first by its earnings per share times the
-    shares on its cover, 1.0 where they agree: a filer wrong for years is known by this alone. ``shares``: those of the
+    shares on its cover, 1.0 where they agree: a filer wrong for years is known by this alone. A report whose
+    profit is near none of the scales (939 companies have one) is not in it: that tells no unit. ``shares``: those of the
     cover by ``accn``, the average ones by ``(accn, start, end)``."""
     def of(tags: tuple[str, ...], unit: str, taxonomy: str = "us-gaap") -> list[dict]:
         body = (facts.get("facts") or {}).get(taxonomy) or {}
@@ -77,8 +78,8 @@ def _shown(facts: dict) -> tuple[dict[str, float], dict]:
     # An average filed in thousands beside a cover in shares (BioCryst's 10-Qs of 2021) would look like a split.
     in_shares = {accn: next((by for by in SCALES if by / SPLIT < cover.get(accn, 0) / count < by * SPLIT), 1)
                  for accn, count in most.items()}
-    return {accn: next((by for by in (1.0, *SCALES, *(1 / scale for scale in SCALES))
-                        if by / NEAR < median(found) < by * NEAR), 0.0) for accn, found in ratios.items()}, {
+    return {accn: by for accn, found in ratios.items() for by in (1.0, *SCALES, *(1 / scale for scale in SCALES))
+            if by / NEAR < median(found) < by * NEAR}, {
         **cover, **{span: count * in_shares[span[0]] for span, count in average.items()}}
 
 
@@ -124,18 +125,21 @@ def _judge(spans: dict[str, dict[tuple, list[dict]]], shown: dict[str, float],
             says: dict[float, list[dict]] = defaultdict(list)
             for f in items:
                 says[f["val"]].append(f)
-            pairs = [(says[a], says[b], scale, by_split is False) for a in says for b in says if (scale := _scale(a, b))
-                     and not (by_split := split(span, says[a], says[b], scale))] if len(says) > 1 else []
+            units = [(says[a], says[b], scale) for a in says for b in says if (scale := _scale(a, b))] if len(says) > 1 else []
+            # One report's own two values, a table in thousands beside the statement, prove nothing.
+            of_two = [unit for unit in units if len({f["accn"] for f in unit[0] + unit[1]}) > 1]
+            pairs = [(a, b, scale, by_split is False) for a, b, scale in of_two
+                     if not (by_split := split(span, a, b, scale))]
             for a, b, scale, no_split in pairs:
                 disputed.append((tag, span, a, b, scale, no_split))
                 clash.update((accn, scale) for accn in {f["accn"] for f in a})
             reports = {f["accn"] for f in items}
             if len(reports) == 1:
-                alone.extend((tag, span, f) for f in items)
-            elif not pairs:
-                units = Counter(shown.get(accn) for accn in reports)
+                alone.extend((tag, span, f) for f in items if not units)
+            elif not pairs and of_two == units:
+                in_unit = Counter(shown.get(accn) for accn in reports)
                 right.update(accn for accn in reports       # two in the same wrong unit do not make each other right
-                             if shown.get(accn) in (1, None) or units[shown[accn]] < len(reports))
+                             if shown.get(accn) in (1, None) or in_unit[shown[accn]] < len(reports))
     # Its own profit alone is no proof: a wrong share count or EPS shows the same.
     off = {accn: scale for (accn, scale), n in clash.items()
            if n >= PROVEN and shown.get(accn) == scale and right[accn] * 10 <= n}
@@ -199,7 +203,7 @@ def right_units(facts: dict) -> dict:
                     spans.setdefault(tag, {}).setdefault((f.get("start"), f["end"]), []).append(f)
         # An EPS a thousand times too large makes the profit look as many times too small.
         wrong = (_judge(spans, shown, {}) if unit == "USD" else
-                 _judge(spans, {accn: by and 1 / by for accn, by in shown.items()}, cover))
+                 _judge(spans, {accn: 1 / by for accn, by in shown.items()}, cover))
         if not wrong:
             continue
         changed = {}
