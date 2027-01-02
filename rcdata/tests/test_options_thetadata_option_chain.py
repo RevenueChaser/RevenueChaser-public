@@ -764,6 +764,8 @@ def test_one_contract_that_does_not_fit_gets_none_and_the_others_their_own():
     ois = {(e, round(k + 0.17, 3), r): (k, r) for e, k, r in even}
     assert oc.on_own_strikes(even | _strikes(45.83), ois) == {(e, k, r): (k, r) for e, k, r in even}, "first listed on top"
     assert oc.on_own_strikes(even | _strikes(19.83), ois) == {}, "first listed below: 0.17 and 1.17 fit alike, so none is taken"
+    ois |= dict.fromkeys(_strikes(46.0), 1)      # and the highest one, 45.83, gone: 1.17, the wrong amount, fits them all
+    assert oc.on_own_strikes(even | _strikes(19.83), ois) == {}, "the smaller amount fits 25 of 26"
 
 
 def test_new_contracts_on_a_round_payout_day_leave_the_root_empty_not_with_a_neighbours_value():
@@ -773,12 +775,13 @@ def test_new_contracts_on_a_round_payout_day_leave_the_root_empty_not_with_a_nei
     assert oc.on_own_strikes(ours | new, ois) == {}
 
 
-def test_a_payout_as_large_as_the_strike_step_is_seen_by_its_one_to_one_pairs():
+def test_a_payout_as_large_as_the_strike_step_leaves_the_root_empty():
+    """An ordinary day that lists a strike below and drops the highest one shows the same two lists."""
     ours = _strikes(*range(20, 60))
     ois = {(e, k + 1.0, r): (k, r) for e, k, r in ours}
-    assert oc.on_own_strikes(ours, ois) == {(e, k, r): (k, r) for e, k, r in ours}
+    assert oc.on_own_strikes(ours, ois) == {}
     new = {("2027-02-19", 20.0, right) for right in "CP"}
-    assert oc.on_own_strikes(ours | new, ois) == {}, "a contract listed that day: no longer one to one, so empty"
+    assert oc.on_own_strikes(ours | new, ois) == {}, "a contract listed that day"
     few = _strikes(*range(5, 14))
     assert oc.on_own_strikes(few, {(e, k + 1.0, r): 1 for e, k, r in few}) == {}, "too few to prove it"
 

@@ -323,11 +323,13 @@ def on_own_strikes(contracts, ois: dict) -> dict:
     interest (stamped 06:30) still has the strikes of the evening before (#3211; 15 Dec 2026: EWZ by 0.17), so no contract
     finds its own, or on a round amount finds a neighbour's (10 Dec: MUU by 0.50). Moved when one amount gives
     :data:`SHIFT_FIT` of the contracts their row; the others, such as a strike first listed that day, get none (#3526), and only
-    when no amount one strike step beside it fits as well: on an even ladder whose lowest strike is new, both do. When an
-    amount fits fewer but better than none, or the contracts are few, nothing is matched: empty, not a guess. The amount is
-    above 0 only: a new grid beside an old one also fits a negative one. Where most strikes agree as they are (a payout as
-    large as the strike step), it moves only when it pairs the two lists one to one. shortcut: a split that moves strikes by a
-    ratio under the same root (3 for 1) is not seen; one that renames the old contracts is ``renamed_roots``'."""
+    when no amount one strike step beside it is likely too: a larger one that fits as well, or a smaller one that fits
+    :data:`SHIFT_DOUBT`, because an even ladder whose lowest strike is new fits the payout plus one step as well or better.
+    When an amount fits fewer but better than none, or the contracts are few, nothing is matched: empty, not a guess. The
+    amount is above 0 only: a new grid beside an old one also fits a negative one. Where most strikes agree as they are, a
+    payout as large as the strike step and an ordinary day with a new strike below look alike: empty too. shortcut: a split
+    that moves strikes by a ratio under the same root (3 for 1) is not seen; one that renames the old contracts is
+    ``renamed_roots``'."""
     def share(by: float) -> float:
         return sum((exp, round(strike + by, 3), right) in ois for exp, strike, right in contracts) / len(contracts)
 
@@ -342,14 +344,13 @@ def on_own_strikes(contracts, ois: dict) -> dict:
     sure = as_is >= SHIFT_DOUBT
     if fit <= as_is or (sure and len(ois) > len(contracts)):         # the day after, the file holds both strike sets
         return ois
-    if len(contracts) < SHIFT_CONTRACTS or fit < (1.0 if sure else SHIFT_FIT) or (sure and len(ois) != len(contracts)):
+    if sure or len(contracts) < SHIFT_CONTRACTS or fit < SHIFT_FIT:
         return {}
-    if fit < 1.0:
-        ladder = sorted({(exp, right, strike) for exp, strike, right in contracts})
-        steps = {round(b[2] - a[2], 3) for a, b in itertools.pairwise(ladder) if a[:2] == b[:2]}
-        beside = {round(by + s, 3) for step in steps for s in (step, -step)} | {b for b, _ in gaps.most_common(3)}
-        if any(share(b) >= fit for b in beside if b > 0 and b != by):
-            return {}
+    ladder = sorted({(exp, right, strike) for exp, strike, right in contracts})
+    steps = {round(b[2] - a[2], 3) for a, b in itertools.pairwise(ladder) if a[:2] == b[:2]}
+    beside = {round(by + s, 3) for step in steps for s in (step, -step)} | {b for b, _ in gaps.most_common(3)}
+    if any(share(b) >= (SHIFT_DOUBT if b < by else fit) for b in beside if b > 0 and b != by):
+        return {}
     return {(exp, round(strike - by, 3), right): r for (exp, strike, right), r in ois.items()}
 
 

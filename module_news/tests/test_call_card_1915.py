@@ -328,7 +328,11 @@ def test_a_kpi_change_is_seen_in_every_wording_of_it():
             (5, "the growth rate declined by 5%", ""),
             # a word of a move that only names what moved
             (15, "We grew contracted revenue by 15%.", "+"), (10, "We reduced start-up costs by 10%.", "−"),
-            (20, "We reduced growth CapEx by 20%.", "−"),
+            (20, "We reduced growth CapEx by 20%.", "−"), (20, "We reduced our growth CapEx by 20%.", "−"),
+            (15, "an increase in contracted revenue of 15%", "+"),
+            # the same words as a second move
+            (5, "sales rose and then contracted again by 5%", ""), (5, "Orders rose but sales contracted this quarter by 5%", ""),
+            (5, "Revenue grew while backlog contracted year over year by 5%", ""), (5, "Costs fell and growth accelerated by 5%", ""),
             # #3158: the word after the figure is not its move, or turns it round
             (12, "a 12% recovery after a decline", ""), (12, "a 12% recovery despite a decline", ""),
             (12, "a 12% recovery following a decline", ""), (5, "5% negative growth", ""), (5, "5% slower growth", ""),

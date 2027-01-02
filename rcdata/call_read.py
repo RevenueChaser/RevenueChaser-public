@@ -1790,7 +1790,7 @@ _NOT_SO = re.compile(r"\b(?:not|never|no)\b|n['’]t\b", re.I)
 _DENIED_MOVE = re.compile(rf"(?:\b(?:not(?!\s+only\b)|never|no)|n['’]t)(?:\s+(?!(?:and|but|yet|while)\b)\$?[\w-]+(?:\.\d+)?%?){{0,2}}?\s+(?:{_UP_WORD.pattern}|{_DOWN_WORD.pattern})", re.I)
 
 #: What a move held out against is not the move: "never declined despite increased costs".
-_DESPITE = re.compile(r"\b(?:despite|in spite of|notwithstanding|even with)\b[^,;]*", re.I)
+_DESPITE = re.compile(r"\b(?:despite|in spite of|notwithstanding|even (?:with|though|as)|although|while)\b[^,;]*", re.I)
 
 
 def _one_way(quote: str) -> str:
