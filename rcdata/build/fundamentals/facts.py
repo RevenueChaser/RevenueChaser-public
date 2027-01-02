@@ -1323,16 +1323,19 @@ def _paid_down(last: dict, now: dict, owed: dict[str, float], facts: dict | None
 
 def _borrowed(facts: dict, since: date, until: date) -> float:
     """The debt the reports say came in between two balance days, added up as ``_debt_gone`` is; a line that nets the two
-    (``ProceedsFromRepaymentsOf...``) counts with its sign."""
+    (``ProceedsFromRepaymentsOf...``) counts with its sign, on the longest span: the quarter alone is a part of it."""
     came: dict[str, float] = {}
+    net: dict[str, tuple[date, float]] = {}
     for tag, body in ((facts.get("facts") or {}).get("us-gaap") or {}).items():
         if tag.startswith("ProceedsFrom") and any(w in tag for w in NEW_DEBT) and not any(w in tag for w in NO_NEW_DEBT):
-            net = tag.startswith("ProceedsFromRepaymentsOf")
             for f in (body.get("units") or {}).get("USD") or []:
                 start = _day(f.get("start"))
                 if start and start >= since and _day(f.get("end")) == until and f.get("val") is not None:
-                    came[tag] = f["val"] if net else max(abs(f["val"]), came.get(tag, 0))
-    return sum(came.values())
+                    if not tag.startswith("ProceedsFromRepaymentsOf"):
+                        came[tag] = max(abs(f["val"]), came.get(tag, 0))
+                    elif start <= net.get(tag, (start,))[0]:
+                        net[tag] = start, f["val"]
+    return sum(came.values()) + sum(val for _, val in net.values())
 
 
 def _paid_back(last: dict, now: dict, owed: dict[str, float], facts: dict | None) -> bool:

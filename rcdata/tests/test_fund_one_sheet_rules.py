@@ -1289,17 +1289,20 @@ _k = fx.thousands
 YEAR, JUNE = ("2025-12-31", "K25", "2026-02-28", "10-K", "FY"), ("2026-06-30", "Q26", "2026-08-09", "10-Q", "Q2")
 
 
-def _quarter(*, owed: float = 63_353, **flows: float) -> float | None:
+def _quarter(*, owed: float = 63_353, **flows: float | list[tuple[float, str]]) -> float | None:
     """The debt of June beside XPEL's year end: 26 m of the credit line then, 13 m now."""
     tags = {"Assets": [_k(193_362, *YEAR), _k(216_661, *JUNE)], "Liabilities": [_k(68_640, *YEAR), _k(owed, *JUNE)],
             "LongTermDebtNoncurrent": [_k(26_000, *YEAR)], "LongTermLineOfCredit": [_k(13_000, *JUNE)]}
-    tags.update({tag: [_k(val, *JUNE, "2026-01-01")] for tag, val in flows.items()})
+    tags.update({tag: [_k(val, *JUNE, start) for val, start in (flow if isinstance(flow, list) else [(flow, "2026-01-01")])]
+                 for tag, flow in flows.items()})
     return fx.total_debt(tags, "quarterly", "2026-06-30")
 
 
 def test_a_quarters_fall_that_was_paid_back_is_the_debt():
     assert _quarter(ProceedsFromRepaymentsOfLinesOfCredit=-13_000) == 13_000
     assert _quarter(RepaymentsOfLinesOfCredit=20_000, ProceedsFromLinesOfCredit=7_000) == 13_000
+    # A 10-Q gives the quarter's flow beside the half year's, which is the one that reaches back to the year's end.
+    assert _quarter(ProceedsFromRepaymentsOfLinesOfCredit=[(-13_000, "2026-01-01"), (-2_000, "2026-04-01")]) == 13_000
     for why, flows in (("nothing says that it was paid", {}),
                        ("more was paid than the line fell: another debt took its place", {"RepaymentsOfLinesOfCredit": 20_000}),
                        ("as much was borrowed anew", {"RepaymentsOfLinesOfCredit": 13_000, "ProceedsFromIssuanceOfDebt": 13_000}),
