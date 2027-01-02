@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 import gzip
 import json
-from datetime import date
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pandas as pd
@@ -93,6 +93,55 @@ def bars(tickers, start=None, end=None, basis="split") -> pd.DataFrame:
                          "open": [99.5 + i for i in range(len(days))],
                          "high": [101.0 + i for i in range(len(days))], "low": [99.0 + i for i in range(len(days))],
                          "volume": [1000.0] * len(days)})
+
+
+#: The return of each calendar month, in percent, of the years before ``bars``, the latest first, over and over.
+MOVES = (4, -7, 2, 11, -3, 6, 1, -12, 5, 9, -1, 3, -4, 8, 2, -6, 17, 1, -2, 24, -9, 5, 3, -5, 7)
+
+
+def long_bars(tickers, start=None, end=None, basis="split") -> pd.DataFrame:
+    """``bars``, and for a read without a start the years since 15 November 2019 before them: each month ends one of ``MOVES``
+    above the last, in one step on its first session."""
+    near = bars(tickers, start, end, basis)
+    if start is not None or near.empty:
+        return near
+    days = pd.bdate_range("2019-11-15", near["session_date"].iloc[0] - pd.Timedelta(days=1))
+    close, month, out = 100.0, 0, []
+    for day, before in zip(days[::-1], days[::-1][1:].append(days[:1])):
+        out.append(close)
+        if day.month != before.month:
+            close, month = close / (1 + MOVES[month % len(MOVES)] / 100), month + 1
+    far = pd.DataFrame({"session_date": days, "close": out[::-1]}).assign(
+        ticker=TICKER, security_id=SECURITY, open=lambda f: f["close"], high=lambda f: f["close"], low=lambda f: f["close"], volume=1000.0)
+    return pd.concat([far, near], ignore_index=True)
+
+
+def analyst_actions(tickers, start=None, end=None) -> list[dict]:
+    """NWND's analyst actions, by moment: a raise, two cuts, a new coverage, a grade without a target, three firms within one
+    hour, a target from before the split of 9 March 2026 and a firm that only spoke then."""
+    lines = [("Alder Research", "2026-01-15T14:02:00", "Buy", "Buy", "main", 1600.0, 1500.0),
+             ("Quill & Partners", "2026-02-03T12:30:00", "Hold", "Buy", "down", 1400.0, 1700.0),
+             ("Birch Securities", "2026-04-21T11:45:10", "Overweight", "Overweight", "reit", 290.0, 290.0),
+             ("Cedar Bank", "2026-05-27T20:41:00", "Buy", "Neutral", "up", 330.0, 240.0),
+             ("Alder Research", "2026-05-27T20:55:00", "Buy", "Buy", "main", 345.0, 300.0),
+             ("Dunlin Capital", "2026-05-27T21:10:00", "Hold", "Hold", "main", 260.0, 225.0),
+             ("Elm Street Research", "2026-08-12T13:00:00", "Buy", "", "init", 410.0, None),
+             ("Birch Securities", "2026-08-26T20:30:00", "Overweight", "Overweight", "main", 400.0, 290.0),
+             ("Fenland Advisers", "2026-09-30T10:15:00", "Sell", "Hold", "down", None, None),
+             ("Cedar Bank", "2026-11-19T21:20:00", "Buy", "Buy", "main", 460.0, 330.0),
+             ("Dunlin Capital", "2026-11-19T21:34:00", "Hold", "Hold", "main", 350.0, 260.0),
+             ("Alder Research", "2026-11-20T01:05:00", "Buy", "Buy", "main", 480.0, 345.0),
+             ("Dunlin Capital", "2026-12-16T12:10:00", "Hold", "Hold", "main", 340.0, 350.0)]
+    return [{"cik": "1", "ticker": TICKER, "graded_at": datetime.fromisoformat(at), "graded_on": date.fromisoformat(at[:10]) - timedelta(days=at[11:13] < "05"),
+             "firm": firm, "to_grade": to, "from_grade": before, "action": action, "target_action": None, "target": target, "prior_target": prior,
+             "source": "yfinance/upgrades", "source_as_of": date(2026, 12, 20)}
+            for firm, at, to, before, action, target, prior in lines] if TICKER in tickers else []
+
+
+def corporate_actions(security_ids, start=None, end=None) -> list[dict]:
+    """NWND's split of 9 March 2026, one that no price was ever adjusted for, and a dividend."""
+    return [{"security_id": SECURITY, "ex_date": day, "action": action, "applied": applied} for day, action, applied in (
+        (date(2026, 3, 9), "split", True), (date(2026, 6, 1), "split", False), (date(2026, 9, 1), "dividend", True))] if SECURITY in security_ids else []
 
 
 def caps(security_ids, start=None, end=None) -> list[dict]:
@@ -206,7 +255,9 @@ def install(folder: Path, monkeypatch) -> None:
         {"ticker": "LONE", "name": "Lone Star Works", "exchange": "NYSE", "sector": "Industrials", "industry": "Tools"}])
     universe_store.membership("sp500", [TICKER])
     monkeypatch.setattr(leaps_board, "payload", lambda session_date=None, tickers=None: leaps(tickers))
-    monkeypatch.setattr(read, "ticker_bars", bars)
+    monkeypatch.setattr(read, "ticker_bars", long_bars)
+    monkeypatch.setattr(read, "analyst_actions", analyst_actions)
+    monkeypatch.setattr(read, "actions", corporate_actions)
     monkeypatch.setattr(read, "market_cap", caps)
     monkeypatch.setattr(read, "recommendation", ratings)
     monkeypatch.setattr(read, "company_insider_transactions", insiders)
@@ -251,6 +302,7 @@ def web_sample(folder: Path, monkeypatch) -> dict[str, dict]:
         raise RuntimeError("the prices file is being replaced")
     monkeypatch.setattr(read, "ticker_bars", broken)
     monkeypatch.setattr(read, "recommendation", broken)
+    monkeypatch.setattr(read, "analyst_actions", broken)
     monkeypatch.setattr(read, "company_insider_transactions", broken)
     monkeypatch.setattr(read, "finra_short_interest", broken)
     monkeypatch.setattr(read, "iv_history", broken)

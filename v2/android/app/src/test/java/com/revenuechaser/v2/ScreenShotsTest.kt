@@ -1139,6 +1139,25 @@ class ScreenShotsTest {
         capture()
     }
 
+    @Test fun companyPriceTargets() {
+        companyShot("full")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Price targets"))
+        capture()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Show all 13"))
+        compose.onNodeWithText("Show all 13").performClick()
+        compose.onNodeWithText("Show the newest 6").assertExists()
+    }
+
+    @Test fun companyReturnByMonth() {
+        companyShot("full")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Return by month"))
+        capture()
+        compose.onNodeWithText("‹ 2025").performClick()
+        compose.onNodeWithText("2025: +66.1%").assertExists()
+        compose.onNodeWithText("2026 ›").performClick()
+        compose.onNodeWithText("2026: +175.2% so far").assertExists()
+    }
+
     @Test fun companyChartAndValuation() {
         companyShot("full")
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Quick remarks"))

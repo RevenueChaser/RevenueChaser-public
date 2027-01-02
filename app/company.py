@@ -15,7 +15,7 @@ import logging
 from datetime import date, timedelta
 from pathlib import Path
 
-from revenuechaser.app import option_figures, runners
+from revenuechaser.app import company_charts, option_figures, runners
 from revenuechaser.core import calendar, index_registry, ownership, rawstore, universe, v2_envelope, v2_parts
 from revenuechaser.module_asymmetric_growth import v2_split as ag_split
 from revenuechaser.module_comovement import report as comovement_report
@@ -401,20 +401,23 @@ def answer(ticker: str, earnings) -> tuple[dict, bool]:
     # A lock another process holds is waited for briefly: a card that says so beats a page that hangs for 29 s.
     with rawstore.brief_wait():
         who = _safely("name", ticker, _who, {"known": None, "name": ticker, "etf": False})
-        body = {"ok": True, "ticker": ticker, **who, "identity": None, "price": None, "analysts": None, "insiders": None,
-                "short": None, "options": None, "cards": []}
+        body = {"ok": True, "ticker": ticker, **who, "identity": None, "price": None, "analysts": None, "targets": None,
+                "insiders": None, "months": None, "short": None, "options": None, "cards": []}
         if who["known"] is False:
             return body, True
         body["identity"] = _safely("identity", ticker, _identity, {"state": "unread"})
         body["price"] = _safely("price", ticker, _price, {"state": "unread"})
         body["analysts"] = _safely("analyst counts", ticker, _analysts, {"state": "unread"})
+        body["targets"] = _safely("price targets", ticker, company_charts.targets, {"state": "unread"})
         body["insiders"] = _safely("insider trades", ticker, _insiders, {"state": "unread"})
+        body["months"] = _safely("returns by month", ticker, company_charts.months, {"state": "unread"})
         body["short"] = _safely("short interest", ticker, _short, {"state": "unread"})
         body["options"] = _safely("option figures", ticker, _options, {"state": "unread"})
         cards = [_card(board, ticker, earnings) for board in BOARDS]
     body["cards"] = [card for card, _ in cards]
     again = who["known"] is None or any(
-        body[part]["state"] == "unread" for part in ("identity", "price", "analysts", "insiders", "short", "options"))
+        body[part]["state"] == "unread"
+        for part in ("identity", "price", "analysts", "targets", "insiders", "months", "short", "options"))
     return body, not again and not any(moment for _, moment in cards)
 
 

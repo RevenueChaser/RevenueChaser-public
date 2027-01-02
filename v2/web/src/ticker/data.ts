@@ -19,6 +19,7 @@ import type { OwnList } from '../screener/watch';
 import { detailIn, newestSettled, quarterLines, statsOf, type Head as SecHead } from '../sec13f/data';
 import { filingLine, graphIn, unnamedNote, type Company as ChainCompany } from '../valuechain/data';
 import { focalRelation, rankLinks } from '../valuechain/links';
+import type { Months, Targets } from './history';
 
 export type State = 'data' | 'absent' | 'no_file' | 'unread';
 export type Board = {
@@ -75,6 +76,8 @@ export type Answer = {
   identity: Identity | null; price: Price | { state: 'absent' | 'unread'; words: string } | null;
   analysts: Analysts | { state: 'absent' | 'unread'; words: string } | null;
   insiders: Insiders | { state: 'absent' | 'unread'; words: string } | null;
+  /** These two are `history.ts`'s; an answer kept from an older server has neither. */
+  targets?: Targets | Missing | null; months?: Months | Missing | null;
   short: Short | Missing | null; options: Options | Missing | null; cards: Board[];
 };
 export const priced = (p: Answer['price']): p is Price => p !== null && p.state === 'data';

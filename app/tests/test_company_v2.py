@@ -311,13 +311,83 @@ def test_a_short_interest_store_that_cannot_be_read_costs_its_own_card_and_the_a
     assert {c["state"] for c in body["cards"]} == {"data"} and not dashboard._COMPANY_MEMO
 
 
-# ── the option figures (#3255) ───────────────────────────────────────────────────────────────────────────────────
+# ── the two parts that look back (#3542, #3547) ──────────────────────────────────────────────────────────────────
 
 @pytest.fixture
 def at_christmas(served, monkeypatch):
     for clock in (company.calendar, pipeline):
         monkeypatch.setattr(clock, "today_ny", lambda: date(2026, 12, 23))
 
+
+def _look(part: str, ticker: str = TICKER) -> dict:
+    return _get(f"?refresh=1&ticker={ticker}")[part]
+
+
+def test_the_price_targets_are_each_firms_newest_and_none_from_before_the_split(at_christmas):
+    got = _look("targets")
+    assert (got["state"], got["as_of"], got["split"]) == ("data", "2026-12-16", "2026-03-09")
+    newest = {"Alder Research": 480.0, "Dunlin Capital": 340.0, "Cedar Bank": 460.0, "Birch Securities": 400.0, "Elm Street Research": 410.0}
+    assert (got["firms"], got["average"], got["high"], got["low"]) == (5, pytest.approx(sum(newest.values()) / 5), 480.0, 340.0)
+    assert [r["day"] for r in got["rows"]] == sorted((r["day"] for r in got["rows"]), reverse=True) and len(got["rows"]) == 13
+    old = [(r["firm"], r["target"]) for r in got["rows"] if r["old"]]
+    assert old == [("Quill & Partners", 1400.0), ("Alder Research", 1600.0)]             # in the list, in no figure
+    assert {r["firm"]: r["move"] for r in got["rows"] if r["move"]} == {
+        "Fenland Advisers": "down", "Elm Street Research": "new", "Cedar Bank": "up", "Quill & Partners": "down"}
+    assert next(r["day"] for r in got["rows"] if r["target"] == 480.0) == "2026-11-19"   # 20 Nov 01:05 UTC, still the 19th in New York
+
+
+def test_a_firm_without_a_target_and_a_split_our_prices_never_saw_change_nothing(at_christmas, monkeypatch):
+    graded = [{**r, "target": None} for r in rows.analyst_actions([TICKER]) if r["firm"] != "Birch Securities"]
+    monkeypatch.setattr(read, "analyst_actions", lambda tickers, start=None: [*graded, {**graded[-1], "firm": "Zero & Co", "target": 0.0}])
+    got = _look("targets")
+    assert (got["firms"], got["average"], got["high"], got["low"]) == (0, None, None, None)
+    assert got["split"] == "2026-03-09"                                                 # not the unapplied one of 1 June
+    assert _look("targets", "LONE") == {"state": "absent", "words": "No analyst action stored for the last 12 months."}
+    assert _look("targets", "ZZZZ") is None
+
+
+def test_the_returns_by_month_are_the_closes_own_and_the_running_month_is_in_no_average(at_christmas):
+    got = _look("months")
+    closes = rows.long_bars([TICKER]).assign(m=lambda f: f["session_date"].dt.to_period("M")).groupby("m")["close"].last()
+    change = 100 * (closes / closes.shift(1) - 1)
+    years = {y["year"]: y for y in got["years"]}
+    assert list(years) == list(range(2026, 2018, -1)) and (got["running"], got["as_of"]) == (12, "2026-12-22")
+    for period, value in change.dropna().items():
+        assert years[period.year]["months"][period.month - 1] == pytest.approx(value, abs=0.006)
+    assert years[2019]["months"][:11] == [None] * 11 and years[2019]["total"] is None    # November is the first stored month
+    assert years[2024]["total"] == pytest.approx(100 * (closes["2024-12"] / closes["2023-12"] - 1), abs=0.006)
+    decembers = [years[y]["months"][11] for y in range(2019, 2026)]
+    assert got["by_month"][11] == {"n": 7, "up": sum(v > 0 for v in decembers), "median": sorted(decembers)[3],
+                                   "average": pytest.approx(sum(decembers) / 7, abs=0.006)}
+
+
+def test_a_month_that_has_ended_counts_and_one_after_a_gap_has_no_return(at_christmas, monkeypatch):
+    frame = rows.long_bars([TICKER])
+    days = frame["session_date"]
+    monkeypatch.setattr(read, "ticker_bars", lambda *a, **k: frame[days <= "2026-10-30"][~days.dt.strftime("%Y-%m").isin(["2024-05"])])
+    got = _look("months")
+    assert got["running"] is None and got["by_month"][9]["n"] == 7                       # 30 October 2026 is its last session
+    year = next(y for y in got["years"] if y["year"] == 2024)
+    assert year["months"][4] is None and year["months"][5] is None and year["months"][6] is not None
+
+
+def test_a_company_listed_this_month_has_no_return_by_month(at_christmas, monkeypatch):
+    monkeypatch.setattr(read, "ticker_bars", lambda *a, **k: rows.bars([TICKER])[-5:])
+    assert _look("months")["state"] == "absent" and "too short a time" in _look("months")["words"]
+    assert _look("months", "ZZZZ") is None
+
+
+@pytest.mark.parametrize("part, reader", [("targets", "analyst_actions"), ("months", "ticker_bars")])
+def test_a_look_back_that_cannot_be_read_costs_its_own_card_and_the_answer_is_not_kept(at_christmas, monkeypatch, part, reader):
+    def broken(*a, **k):
+        raise RuntimeError("gone")
+    monkeypatch.setattr(read, reader, broken)
+    body = _get()
+    assert body[part]["state"] == "unread" and "gone" in body[part]["words"] and body["short"]["state"] == "data"
+    assert not dashboard._COMPANY_MEMO
+
+
+# ── the option figures (#3255) ───────────────────────────────────────────────────────────────────────────────────
 
 def _options(ticker: str = TICKER) -> dict:
     return _get(f"?refresh=1&ticker={ticker}")["options"]

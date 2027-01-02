@@ -86,6 +86,8 @@ it('a company on no board: no empty cards, one line that says why for each', asy
   expect(document.body.textContent).toContain('No analyst rating counts stored.');
   expect(document.body.textContent).toContain('No insider trade stored for the last 12 months.');
   expect(document.body.textContent).toContain('No option figures stored.');
+  expect(document.body.textContent).toContain('No analyst action stored for the last 12 months.');
+  expect(document.body.textContent).not.toContain('no return by month');   // the page says already that there are no bars
   expect(document.body.textContent).toContain('No short interest stored.');
   expect(card('insiders')).toBeNull();
   expect(part('ticker-chart')).toBeNull();
@@ -103,6 +105,8 @@ it('each board that could not be read says why on its own card, and the others s
   expect(card('insiders')?.textContent).toContain('Could not be read');
   expect(card('short')?.textContent).toContain('Could not be read');
   expect(card('options')?.textContent).toContain('Could not be read');
+  expect(card('targets')?.textContent).toContain('Could not be read');
+  expect(card('months')?.textContent).toContain('Could not be read');
 });
 
 it('the insider trades: buys and sales first, the others and the older ones a press away, and marks on the closes', async () => {
@@ -141,6 +145,37 @@ it('the option figures: the move first, every figure with its session, and no wo
   expect(rows.map((r) => r[2])).toEqual(Array.from({ length: 8 }, () => '22 Dec'));
   expect(card('options')?.textContent).toContain('Walls and flip are not tested as price levels.');
   expect(card('options')?.textContent).not.toMatch(/\b(buy|sell|bullish|bearish)\b/i);
+});
+
+it('the price targets: the average first, the newest actions, the older ones a press away, and what was not tested', async () => {
+  open();
+  await settled();
+  const rows = () => [...(card('targets')?.querySelectorAll('tbody tr') ?? [])].map((r) => r.textContent);
+  expect(card('targets')?.querySelector('.rc-tile')?.textContent).toBe('Average target$418.004.8% above the last close');
+  expect(rows()).toHaveLength(8);
+  expect(rows()[0]).toBe('16 DecDunlin CapitalHold$340.00from $350.00');
+  fireEvent.click(screen.getByRole('button', { name: 'Show all 13' }));
+  expect(rows().at(-1)).toBe('15 JanAlder ResearchBuy$1,600.00before the split');
+  expect(card('targets')?.textContent).toContain('It is not tested here as a signal.');
+  expect(card('targets')?.textContent).toMatch(/Close.*Price target/);
+});
+
+it('the returns by month: the averages over the years, the running month marked, and what was not tested', async () => {
+  open();
+  await settled();
+  const rows = [...(card('months')?.querySelectorAll('tbody tr') ?? [])].map((r) => [...r.children].map((c) => c.textContent));
+  expect(rows.map((r) => r[0])).toEqual(['Average', 'Median', 'Years up', '2026', '2025', '2024', '2023', '2022', '2021', '2020', '2019']);
+  expect(rows[3].slice(-2)).toEqual(['+4.2*', '+175.2*']);
+  expect(card('months')?.querySelectorAll('tbody tr')[4].children[3].getAttribute('data-step')).toBe('-3');
+  expect(card('months')?.textContent).toContain('Not tested as a signal.');
+});
+
+it('an answer kept from an older server has neither look back, and the page stands', async () => {
+  const older = Object.fromEntries(Object.entries(sample.full).filter(([key]) => key !== 'targets' && key !== 'months'));
+  open('ticker=NWND', [[/\/api\/company\/v2/, older]]);
+  await settled();
+  expect([card('targets'), card('months')]).toEqual([null, null]);
+  expect(card('insiders')).not.toBeNull();
 });
 
 it('a company whose insiders only got shares has no buy or sale to show, and says so', async () => {

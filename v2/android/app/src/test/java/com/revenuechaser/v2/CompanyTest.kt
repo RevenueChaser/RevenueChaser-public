@@ -79,7 +79,7 @@ class CompanyTest {
     @Test fun everyCardSaysWhatTheWebSaysOfTheSameAnswer() {
         val seen = mutableSetOf<String>()
         for ((key, boards) in DRAWN) {
-            if (key in setOf("valuation", "analysts", "insiders", "short", "options")) continue
+            if (key in setOf("valuation", "analysts", "insiders", "short", "options", "targets", "months")) continue
             val answer = companyAnswer(key)
             assertEquals(key, boards.jsonObject.keys, answer.cards.filter { it.state == "data" }.map { it.board }.toSet())
             for (card in answer.cards.filter { it.state == "data" }) {
@@ -123,6 +123,39 @@ class CompanyTest {
         assertEquals(listOf("Put wall *", "Gamma flip", "Call wall"), partly.figures(companyNow).takeLast(3).map { it.label })
         assertEquals(listOf("—") + listOf("—", "—", "—", "—") + listOf("$380.00", "—", "—"), partly.figures(companyNow).map { it.value })
         assertEquals(2, partly.notes.size)
+    }
+
+    @Test fun thePriceTargetsSayWhatTheWebSaysAndStandOnTheirDays() {
+        val want = DRAWN.obj("targets")!!
+        val targets = full.targets!!
+        assertEquals(words(want["tiles"]), targets.tiles(full.price!!.last).map { it.toList() })
+        assertEquals(words(want["rows"]), targets.lines(companyNow).map { listOf(it.day, it.firm, it.grade, it.change, it.tone, it.target, it.prior) })
+        assertEquals(want["notes"]!!.jsonArray.map { it.jsonPrimitive.content }, targets.notes(companyNow))
+        val chart = targets.chart(full.price!!)
+        val dots = chart.series.last().second
+        assertEquals(words(want["points"]), dots.mapIndexedNotNull { i, v -> v?.let { listOf(chart.labels[i], it.toInt().toString()) } })
+        val at = chart.across!!.at!!
+        assertEquals("Each point has its own place, from the left to the right", at.distinct().sorted(), at)
+        assertEquals("The close of the day stands beside a target", 1, chart.labels.indices.filter { chart.labels[it] == "2026-12-16" }.map { chart.values[it] }.distinct().size)
+        assertEquals(listOf("", "", "", "the newest of each, 12 months"), targets.tiles(null).map { it.third })
+    }
+
+    @Test fun theReturnsByMonthSayWhatTheWebSays() {
+        val want = DRAWN.obj("months")!!
+        val months = full.months!!
+        assertEquals(words(want["summary"]), months.summary.map { (name, values) -> listOf(name) + values })
+        assertEquals(words(want["years"]), months.years.map { y -> listOf(y.year) + y.cells.map { it.text } + y.total })
+        assertEquals(words(want["steps"]), months.years.map { y -> y.cells.map { "${it.step}" } })
+        assertEquals(want.str("rule"), months.rule)
+        assertEquals(want["notes"]!!.jsonArray.map { it.jsonPrimitive.content }, months.notes)
+    }
+
+    @Test fun aLookBackThatIsNotThereSaysWhyAndAnOlderAnswerHasNone() {
+        assertEquals(listOf("absent", "absent"), companyAnswer("alone").let { listOf(it.targets!!.state, it.months!!.state) })
+        assertEquals(listOf("unread", "unread"), companyAnswer("broken").let { listOf(it.targets!!.state, it.months!!.state) })
+        assertTrue(companyAnswer("broken").months!!.let { it.notes.isEmpty() && it.years.isEmpty() && it.words.startsWith("Could not be read") })
+        val older = CompanyAnswer(JsonObject(SAMPLE.obj("full")!! - "targets" - "months"))
+        assertEquals(listOf(null, null), listOf(older.targets, older.months))
     }
 
     @Test fun theChartMarksTheDaysInsidersBoughtOrSold() {

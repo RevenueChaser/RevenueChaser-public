@@ -34,6 +34,8 @@ const ABOUT: Record<string, string> = {
   module_sec_13f: 'What the 13F filers hold, in the newest quarter that is not still arriving.',
   module_leaps: 'The far-dated option contracts of the newest session.',
   analysts: 'How many analysts rate the company a buy, a hold or a sell, in the newest month stored.',
+  targets: 'What each bank or research firm says the price will be a year on, beside what the price did, from Yahoo Finance. Each company is asked about once a week.',
+  months: 'What the price did in each calendar month of every stored year. The running month counts in no average.',
   insiders: "The officers', directors' and 10% owners' own trades in the company's shares, from their Form 4 filings.",
   short: 'How much of the company is sold short, what a borrowed share costs, and the shares that were not delivered on time.',
   options: 'What the option prices say: the move to the next expiry (85% of the at-the-money straddle), the 30-day volatility, its rank in the year and what it is above the realized one, and the strikes with the most gamma.',

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Answer as Financials } from '../financials/data';
 import financials from '../financials/financials.sample.json';
 import { boardHref, chartOf, drawnOf, insidersOf, optionsOf, priced, rangeFrom, ratingsOf, reportsOn, shortOf, tickerFrom, valuationOf, type Analysts, type Answer, type Drawn, type Insiders, type InsiderTrade, type Options, type Price, type Short } from './data';
+import { monthsOf, targetPoints, targetsOf, type Months, type Targets } from './history';
 import wanted from './ticker.drawn.json';
 import text from './ticker.sample.json';
 
@@ -146,7 +147,7 @@ it('the valuation is the Financials board’s own figures', () => {
  * (`CompanyTest.kt`), so the two cannot say different figures. A changed text is changed there by hand. */
 it('each card of the sample is drawn as the phone draws it', () => {
   const line = (l: Drawn['lines'][number]) => [l.label, l.value, l.tone ?? '', l.ticker ?? ''];
-  const { valuation, analysts, insiders: trades, short, options, ...cards } = wanted as unknown as Record<string, unknown>;
+  const { valuation, analysts, insiders: trades, short, options, targets, months, ...cards } = wanted as unknown as Record<string, unknown>;
   const found = Object.entries(sample).map(([key, a]) => [
     key,
     Object.fromEntries(a.cards.filter((c) => c.state === 'data').map((c) => {
@@ -164,6 +165,21 @@ it('each card of the sample is drawn as the phone draws it', () => {
   expect(shortOf(sample.full.short as Short, NOW).map((r) => [r.label, r.value, r.day])).toEqual(short);
   const chain = optionsOf(sample.full.options as Options, NOW);
   expect({ rows: chain.rows.map((r) => [r.label, r.value, r.day]), notes: chain.notes }).toEqual(options);
+  const aims = targetsOf(sample.full.targets as Targets, price.last, NOW);
+  expect({
+    tiles: aims.tiles,
+    rows: aims.rows.map((r) => [r.day, r.firm, r.grade, r.change, r.tone ?? '', r.target, r.prior]),
+    notes: aims.notes,
+    points: targetPoints(sample.full.targets as Targets, price).filter((x) => x.target !== null).map((x) => [new Date(x.at * 1000).toISOString().slice(0, 10), String(x.target)]),
+  }).toEqual(targets);
+  const table = monthsOf(sample.full.months as Months);
+  expect({
+    summary: table.summary.map((r) => [r.label, ...r.cells]),
+    years: table.years.map((y) => [y.year, ...y.cells.map((c) => c.text), y.total]),
+    steps: table.years.map((y) => y.cells.map((c) => String(c.step))),
+    rule: table.rule,
+    notes: table.notes,
+  }).toEqual(months);
 });
 
 describe('the option figures', () => {
