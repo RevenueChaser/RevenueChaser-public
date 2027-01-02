@@ -29,7 +29,8 @@ funds, and part of the older ones with dollars far too high; and once more for s
 avo, 26 Dec 2026: BRK-A, BAC-PL), and for amendments that repeated the first report (#2957: JPMorgan counted twice) and
 reports with no holding shown (#2958: Norges Bank read as a sale of everything) and a replaced share line (#2997: TEVA),
 and for dollars and shares filed in the wrong unit or column (#2959, #3128: FLQM), and for corrected reports that were
-taken for repeats (#3327: IFP Advisors 2023 Q2).
+taken for repeats (#3327: IFP Advisors 2023 Q2), and for shares filed under the CUSIP of another line of their issuer
+(#2959: BAC-PL 2025 Q3) and the repeats that were left (#3327: GFS Advisors 2026 Q1).
 ``RETAKE`` names the last such time; a file that has not done it does it in its next ``sync``, and its quarters are closed again after it.
 
 **A company that changed its ticker stands once** (#2998): the build gives the new ticker the whole history, and the
@@ -67,10 +68,10 @@ RENAMED_KEY = "renamed"                  # {old ticker: [quarters its successor 
 CARRIED_KEY = "carried"                  # {ticker: [quarters only the file has, dollars not confirmed]} (#3149)
 CONFIRMED = 1.5                          # such dollars stand when they are within this many times shares x close
 RENAME_HOLDERS = 5                       # a pair is one company when a quarter this widely held is equal under both
-RETAKE_KEY, RETAKE = "retake", "#3327"
-# (ticker, closed quarter, dollars): a build that still has less there was made without the fix, so the retake waits for
-# the next one. IFP Advisors' later report gives GSEW $3.0 m more: $264.5 m before the fix, $267.5 m with it.
-RETAKE_WAITS = ("GSEW", "2023-06-30", 266e6)
+RETAKE_KEY, RETAKE = "retake", "#2959"
+# (ticker, closed quarter, dollars): a build that still has more there was made without the fix, so the retake waits for
+# the next one. Franklin's Bank of America common shares go out of BAC-PL: $2.75bn before the fix, about $2.3bn with it.
+RETAKE_WAITS = ("BAC-PL", "2025-09-30", 2.5e9)
 DRIFT = 0.10                             # a closed cell this far from the builder's is counted in the log
 
 METRICS = ownership.SEC13F_METRICS
@@ -415,7 +416,7 @@ def _retake() -> bool:
             if p >= START_QUARTER:
                 by_period.setdefault(p, {})[t] = cell
     ticker, quarter, dollars = RETAKE_WAITS
-    if 0 < (by_period.get(quarter, {}).get(ticker, {}).get("value") or 0) < dollars:
+    if (by_period.get(quarter, {}).get(ticker, {}).get("value") or 0) > dollars:
         logger.warning("13F board file: the closed quarters wait for a build with %s's fix (%s)", ticker, RETAKE)
         return False
     if not closed:                                          # a new file: ``write`` sets the mark
