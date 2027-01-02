@@ -133,9 +133,9 @@ def test_one_value_served_twice_stops_the_count(tmp_path, capsys):
 ALL = {str(cik): GOOD for cik in range(1, 21)}
 
 
-def _check(tmp_path, live: dict, version: int = 18, late: str = "", report: str = "", retyped: str = "") -> int:
+def _check(tmp_path, live: dict, version: int = 18, late: str = "", report: str = "", retyped: str = "", unread: str = "") -> int:
     """``late``: an answer of company 2 that came after the live typing. ``report``: its annual report that did.
-    ``retyped``: a company the live store typed with the next version."""
+    ``retyped``: a company the live store typed with the next version. ``unread``: an annual report of company 2 that only the live store holds."""
     before, served = _side(tmp_path / "before", ALL), _side(tmp_path / "live", {**ALL, **live}, version)
     answers = [tmp_path / "raw" / "sec" / "companyfacts" / cik / "2026-01-01.json.gz" for cik in ALL]
     newer = [tmp_path / "raw" / "sec" / late] if late else []
@@ -146,6 +146,9 @@ def _check(tmp_path, live: dict, version: int = 18, late: str = "", report: str 
     if report:
         (before / "cik=2" / "own_xbrl.json").write_text(json.dumps({"reports": [report]}), encoding="utf-8")
         (served / "cik=2" / "own_xbrl.json").write_text(json.dumps({"reports": []}), encoding="utf-8")
+    if unread:
+        (before / "cik=2" / "own_xbrl.json").write_text(json.dumps({"reports": []}), encoding="utf-8")
+        (served / "cik=2" / "own_xbrl.json").write_text(json.dumps({"reports": [unread]}), encoding="utf-8")
     if retyped:
         (served / f"cik={retyped}" / "extract_version").write_text(str(version + 1), encoding="utf-8")
     with duckdb.connect() as con:
@@ -174,6 +177,12 @@ def test_one_company_typed_with_a_newer_version_shows_that_a_later_commit_is_liv
     with pytest.raises(SystemExit):
         _check(tmp_path, {}, retyped="2")
     assert "1 companies of the live store (2) are typed with a newer version" in capsys.readouterr().err
+
+
+def test_one_company_with_a_report_before_does_not_read_shows_the_same(tmp_path, capsys):
+    with pytest.raises(SystemExit):
+        _check(tmp_path, {}, unread="0000000002-26-000001")
+    assert "1 companies of the live store (2)" in capsys.readouterr().err
 
 
 def test_a_live_store_that_can_confirm_too_few_companies_stops_it(tmp_path, monkeypatch):

@@ -12,7 +12,8 @@ First the "before" side is compared with the live Parquet, for the companies the
 ``EXTRACT_VERSION`` from the files that are there now. One difference, or fewer than nine in ten companies to compare, stops
 the count (exit 2): its other numbers would mean nothing. So does a company either code cannot type. ``--no-live`` skips the
 comparison with the live store, to look at a commit that is not live, and prints no ``Live check:`` line. One company the live
-store typed with a newer ``EXTRACT_VERSION`` stops it too: then a later commit is live.
+store typed with a newer ``EXTRACT_VERSION``, or with a report of its own that BEFORE does not read, stops it too: then another
+commit is live.
 
 ``DIR/sec-count.csv`` holds every value that changed, came or went. The ones to look at first carry a mark:
 
@@ -160,7 +161,7 @@ def check_live(con, before: Path, live: Path, answers: list[Path]) -> int:
     for answer in answers:
         cik = answer.parent.name
         mine, served = before / f"cik={cik}", live / f"cik={cik}"
-        if int(version(served) or 0) > int(version(mine) or 0):
+        if int(version(served) or 0) > int(version(mine) or 0) or set(reports(served) or ()) - set(reports(mine) or ()):
             newer.append(cik)
         if version(mine) and version(mine) == version(served) and reports(mine) == reports(served):
             # An answer (its own or a co-filer's) that came after the live typing, during this run too, is not in the live
@@ -170,7 +171,7 @@ def check_live(con, before: Path, live: Path, answers: list[Path]) -> int:
                 same.append((cik,))
     if newer:
         raise Stop(f"{len(newer)} companies of the live store ({', '.join(newer[:5])}) are typed with a newer version than that of "
-                   "BEFORE: a later commit is live")
+                   "BEFORE, or hold an own report it did not read: another commit is live, or they were typed while this ran")
     if len(same) < COMPARED * len(answers):
         raise Stop(f"the live store holds only {len(same)} of {len(answers)} companies typed with the version of BEFORE from "
                    "the files that are there now: is BEFORE the live commit?")
