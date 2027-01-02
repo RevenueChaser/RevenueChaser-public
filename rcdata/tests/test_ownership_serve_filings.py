@@ -241,6 +241,27 @@ def test_a_filer_ten_times_too_high_is_rescaled_down_and_one_ten_times_too_low_i
     assert not any(k == "value_suspect" and key.startswith("2000005") for k, key in issues)
 
 
+def test_a_filer_whose_lines_disagree_is_not_ten_times_too_high_2959(monkeypatch, http_mock):
+    """#2959, live GFS Advisors 2026 Q2: the filing has its dollars beside the wrong names, so the middle of its prices lay
+    about ten times off and all of it was read at a tenth. Filer 5's six lines are 1, 4, 7, 11, 40 and 200 times too
+    high, filer 6's ten times but for one: 6 keeps its factor, and 5 is counted as filed."""
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    ox.make_spine()
+    e = ox.Edgar()
+
+    def off(*times):
+        return [_h(h["issuer"], h["cusip"], h["value"] * n, h["shares"]) for h, n in zip(_book(), times)]
+    lines = {**dict.fromkeys(range(1, 5), _book()), 5: off(1, 4, 7, 11, 40, 200), 6: off(10, 10, 10, 10, 10, 1)}
+    e.add_day("2026-10-27", [_f(f"000200000{i}-26-00000{i}", 2000000 + i, "2026-10-27", x) for i, x in lines.items()])
+    e.install(http_mock)
+    _thirteen_f(as_of="2026-10-28")
+    _serve()
+    assert _served("SELECT cik, value_factor FROM sec13f_filer_period WHERE cik >= '2000005' ORDER BY 1") == [
+        ("2000005", 1.0), ("2000006", 0.1)]
+    assert _served("SELECT value FROM sec13f_ticker_period WHERE ticker = 'MSFT'") == [(6 * 40_000.0,)]
+
+
 def test_one_filers_many_lines_do_not_set_the_price(monkeypatch, http_mock):
     """#3128, live FLQM 2025 Q2: one filer wrote 170 of 350 lines in thousands, the median line fell by 1,000 and the
     right filings were read at that price ($1.3bn became $1.3m). Here filer 4 writes four of the seven MSFT lines: the
