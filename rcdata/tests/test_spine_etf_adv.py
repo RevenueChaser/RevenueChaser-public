@@ -217,6 +217,7 @@ STEPS = (
     ([(2, 330), (2, 33), (2, 33), (2, 33), (2, 33)], 66e6),       # a 1-for-10
     ([(2, 16.5), (2, 33)], 66e6),                                 # a fund of two days
     ([(2, 16.5), (2, 16.5), (2, 33), (2, 33), (2, 33)], 33e6),    # the day after: the price has really halved
+    ([(2, 33), (2, 3.3), (2, 33), (2, 33), (2, 33)], 66e6),       # the day after a wrong close
     ([(2, 20), (2, 33), (2, 33), (2, 33), (2, 33)], 40e6),        # a fall of 39 % is a price
     ([(4, 16.5), (4, 33), (4, 33), (2, 33), (2, 33)], 66e6))      # the count came two days before the price
 

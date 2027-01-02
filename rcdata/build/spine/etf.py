@@ -485,8 +485,9 @@ SHARES_X_CLOSE, NCEN_SERIES = "shares_x_close", "ncen_series"
 #: a second source of the count can tell the two apart; read one here when there is one.
 COUNT_JUMP, COUNT_SESSIONS, COUNT_HOLD_USD = 1.5, 5, 50e6
 #: A newest close this many times the session before's (either way) under a share count that has not moved is a split whose count
-#: comes a day later: the size is taken at the close before, for that one session (#3137). A real move of that size comes a day
-#: late too. shortcut: a 3-for-2 split moves the price less and is not seen.
+#: comes a day later: the size is taken at the close before, for that one session (#3137). A close that comes back from one
+#: wrong day is taken as it is. A real move of that size comes a day late. shortcut: a 3-for-2 split moves the price less and is
+#: not seen.
 SPLIT_STEP = 1.9
 
 
@@ -525,11 +526,13 @@ def shares_x_close(tickers: list[str], as_of: date | None = None) -> dict[str, t
                      JOIN claim c USING (gid) WHERE r.cshoc > 0 AND c.ticker IN ({', '.join('?' * len(wanted))})
                      QUALIFY row_number() OVER (PARTITION BY r.gid ORDER BY r.datadate DESC) <= {COUNT_SESSIONS}),
             stepped AS (SELECT *, lag(prccd) OVER (PARTITION BY gid ORDER BY datadate) AS close_before,
+                               lag(prccd, 2) OVER (PARTITION BY gid ORDER BY datadate) AS close_two,
                                datadate = max(datadate) OVER (PARTITION BY gid)
                                AND max(cshoc) OVER (PARTITION BY gid) < {COUNT_JUMP} * min(cshoc) OVER (PARTITION BY gid) AS newest_steady
                         FROM held),
             counts AS (SELECT ticker, gid, cshoc, datadate, prccd, prccd * cshoc AS aum FROM (
                        SELECT * REPLACE (CASE WHEN newest_steady AND greatest(prccd / close_before, close_before / prccd) >= {SPLIT_STEP}
+                                               AND coalesce(greatest(close_before / close_two, close_two / close_before) < {SPLIT_STEP}, true)
                                               THEN close_before ELSE prccd END AS prccd) FROM stepped)),
             odd AS (SELECT * FROM counts QUALIFY count(*) OVER (PARTITION BY gid) % 2 = 1
                     OR row_number() OVER (PARTITION BY gid ORDER BY datadate DESC) > 1),
