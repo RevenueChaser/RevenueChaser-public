@@ -93,6 +93,58 @@ def test_the_contract_omits_no_colour_token_the_token_file_defines(contract):
     assert set(light) - named == set()
 
 
+def _rgba(value: str) -> tuple[float, float, float, float]:
+    if value.startswith("#"):
+        return (*(int(value[i:i + 2], 16) for i in (1, 3, 5)), 1.0)
+    r, g, b, a = (float(x) for x in re.findall(r"[\d.]+", value))
+    return r, g, b, a
+
+
+def _over(top: str, ground: str) -> tuple[float, ...]:
+    """`top` laid on `ground`, as the page draws a tint."""
+    r, g, b, a = _rgba(top)
+    return tuple(a * x + (1 - a) * y for x, y in zip((r, g, b), _rgba(ground)))
+
+
+def _contrast(a: tuple[float, ...], b: tuple[float, ...]) -> float:
+    def luminance(colour: tuple[float, ...]) -> float:
+        lin = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in (x / 255 for x in colour[:3])]
+        return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+    hi, lo = sorted((luminance(a), luminance(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+@pytest.fixture(params=[":root{", ':root[data-theme="auto"]', ':root[data-theme="light"]'], ids=["dark", "auto", "light"])
+def scheme(request) -> dict[str, str]:
+    css = TOKENS.read_text(encoding="utf-8")
+    return {k[2:]: v for k, v in _css_block(css, request.param).items()}
+
+
+def test_the_surfaces_stand_apart(scheme):
+    """avo, 2 Jan 2027: the colours are too much alike. Page, card and card head were 1.1 to 1 apart."""
+    assert _contrast(_rgba(scheme["bg"]), _rgba(scheme["card"])) >= 1.2
+    assert _contrast(_rgba(scheme["card"]), _rgba(scheme["card-2"])) >= 1.15
+
+
+def test_every_text_colour_reads_on_every_ground_it_stands_on(scheme):
+    """4.5 to 1 (WCAG AA), tints and the frame included."""
+    pairs = [(t, s, _rgba(scheme[s])) for t in ("fg", "bright", "muted", "pos", "neg", "amber", "accent", "data-1", "data-2")
+             for s in ("bg", "card", "card-2", "input-bg")]
+    for ground in ("bg", "card", "card-2"):
+        for soft, texts in {"accent-soft": ("accent", "fg", "bright", "muted"), "pos-soft": ("pos", "fg", "bright"),
+                            "neg-soft": ("neg", "fg", "bright"), "amber-soft": ("amber", "fg", "bright")}.items():
+            pairs += [(t, f"{soft} on {ground}", _over(scheme[soft], scheme[ground])) for t in texts]
+    pairs += [(t, s, _rgba(scheme[s])) for t in ("shell-fg", "shell-muted", "shell-pos", "shell-neg", "shell-amber")
+              for s in ("shell", "shell-2")]
+    pairs += [("on-accent", s, _rgba(scheme[s])) for s in ("accent", "shell-on")]
+    # The strongest tile is 84 % of the full colour over `--card-2` (`strength`, src/rotation/data.ts).
+    pairs += [("bright", s, tuple(0.84 * a + 0.16 * b for a, b in zip(_rgba(scheme[s])[:3], _rgba(scheme["card-2"]))))
+              for s in ("heat-pos", "heat-neg")]
+    low = {(t, where): round(c, 2) for t, where, ground in pairs if (c := _contrast(_rgba(scheme[t]), ground)) < 4.5}
+    assert low == {}
+
+
 def test_every_scale_token_in_the_contract_has_the_value_the_token_file_gives_it(contract):
     css = TOKENS.read_text(encoding="utf-8")
     dark = _css_block(css, ":root{")

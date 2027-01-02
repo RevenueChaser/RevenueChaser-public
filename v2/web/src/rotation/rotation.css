@@ -45,7 +45,7 @@
 .rc-ro-map > svg:active { cursor: grabbing; }
 .rc-ro-zoom { display: flex; align-items: center; gap: var(--sp-1); }
 .rc-ro-zoom > .rc-ro-quiet { margin-left: auto; padding-right: var(--sp-1); }
-.rc-ro-zoom [aria-pressed='true'] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+.rc-ro-zoom [aria-pressed='true'] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .rc-ro-map text { fill: var(--muted); font-size: 11px; }
 .rc-ro-field rect { fill: currentColor; opacity: 0.08; }
 .rc-ro-field text { fill: currentColor; font-size: 13px; font-weight: 600; }

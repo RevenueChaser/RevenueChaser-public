@@ -25,6 +25,27 @@ body {
 .rc-shell-main { display: flex; flex: 1; min-height: 0; min-width: 0; }
 .rc-shell-screen { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 
+/* The frame (rail and app bar) is navy in both themes, so the page is the light part (avo 2 Jan 2027: "renkler birbiriyle çok
+   aynı"). What stands in it keeps its own colour names; here they take the frame's values. */
+.rc-sidebar, .rc-appbar {
+  --sidebar: var(--shell);
+  --topbar: var(--shell);
+  --card: var(--shell-2);
+  --input-bg: var(--shell-2);
+  --hover: var(--shell-on);
+  --bright: var(--shell-fg);
+  --fg: var(--shell-fg);
+  --nav-fg: var(--shell-fg);
+  --focus: var(--shell-fg);
+  --muted: var(--shell-muted);
+  --border: var(--shell-line);
+  --input-border: var(--shell-line);
+  --pos: var(--shell-pos);
+  --neg: var(--shell-neg);
+  --amber: var(--shell-amber);
+  color: var(--fg);
+}
+
 /* The rail: 64 px below 1440 px, 84 px from there (contract §5.1; avo 23 Dec 2026: "35% kadar olsun, yazilari sigdir",
    of the 240 px sidebar it was). Each board is its icon with its name under it; a long name takes a second line. */
 .rc-sidebar {
@@ -84,7 +105,7 @@ body {
   cursor: pointer;
 }
 .rc-sidebar-item:hover { background: var(--hover-soft); color: var(--bright); }
-.rc-sidebar-item[aria-current='page'] { background: var(--nav-on); color: var(--bright); }
+.rc-sidebar-item[aria-current='page'] { background: var(--shell-on); color: var(--on-accent); font-weight: 600; }
 .rc-sidebar-icon { display: inline-flex; align-items: center; justify-content: center; height: var(--sp-5); font-size: var(--fs-md); }
 .rc-sidebar-name { max-width: 100%; font-size: 9px; line-height: 1.15; text-align: center; }
 
@@ -171,7 +192,8 @@ body {
   cursor: pointer;
 }
 .rc-command-row:hover,
-.rc-command-row[aria-selected='true'] { background: var(--hover); }
+.rc-command-row[aria-selected='true'] { background: var(--hover); color: var(--on-accent); }
+:is(.rc-command-row:hover, .rc-command-row[aria-selected='true']) .rc-command-group { color: inherit; }
 .rc-suggest { flex: 1; }
 .rc-suggest .rc-command-row > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rc-command-group { color: var(--muted); font-size: var(--fs-xs); }
@@ -207,7 +229,8 @@ body {
 }
 .rc-board-tab::-webkit-details-marker { display: none; }
 .rc-board-tab:hover { background: var(--hover); color: var(--bright); }
-.rc-board-tab[aria-current='page'] { background: var(--nav-on); color: var(--bright); }
+/* The open tab joins the page under it, with the accent along its top. */
+.rc-board-tab[aria-current='page'] { background: var(--frame-bg); box-shadow: inset 0 3px 0 var(--accent); color: var(--accent); font-weight: 600; }
 .rc-board-overflow { position: relative; }
 .rc-board-overflow-list {
   position: absolute;

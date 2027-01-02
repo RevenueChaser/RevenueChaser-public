@@ -612,6 +612,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
               listCount={watch.count}
               onOpenWatchLists={toggleWatch}
               caption={open.title}
+              fill
               formatCell={kit.cellText}
               renderCell={kit.renderCell}
               drawnText={kit.drawnText}

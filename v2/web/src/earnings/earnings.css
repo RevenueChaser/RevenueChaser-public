@@ -22,7 +22,6 @@
 .rc-er-lead h2 { flex: 1 0 100%; margin: 0; color: var(--bright); font-size: var(--fs-lg); font-weight: 600; letter-spacing: -0.01em; line-height: 1.3; }
 .rc-er-lead details[open] { flex: 1 0 100%; }
 .rc-er-lead summary { color: var(--accent); }
-.rc-er .rc-segment[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .rc-er-folds { display: flex; flex-wrap: wrap; gap: 0 var(--sp-5); }
 .rc-er-folds details[open] { flex: 1 0 100%; }
 .rc-er-gates { padding: var(--sp-2) var(--sp-3); background: var(--card); border: 1px solid var(--border); border-radius: var(--r-md); overflow-wrap: anywhere; }
@@ -38,7 +37,6 @@
 .rc-er .rc-table { padding: 0 var(--sp-3) var(--sp-1); background: var(--card); border: 1px solid var(--border); border-radius: var(--r-md); }
 .rc-er .rc-table-caption { display: none; }
 .rc-er .rc-table-grid { font-variant-numeric: tabular-nums; }
-.rc-er .rc-tr-head { background: var(--card); }
 .rc-er :is(.rc-td, .rc-th, .rc-th-cell) { padding-left: var(--sp-1); padding-right: var(--sp-1); }
 .rc-er .rc-th-cell > .rc-th { padding-left: 0; padding-right: 0; }
 .rc-er :is(.rc-th-button, .rc-th-label, .rc-th[data-rc='header-cell'] > .rc-th-label) { letter-spacing: 0; text-transform: none; font-size: var(--fs-sm); font-weight: 500; }
