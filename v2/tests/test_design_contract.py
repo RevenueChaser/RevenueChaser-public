@@ -125,6 +125,8 @@ def test_the_surfaces_stand_apart(scheme):
     """avo, 2 Jan 2027: the colours are too much alike. Page, card and card head were 1.1 to 1 apart."""
     assert _contrast(_rgba(scheme["bg"]), _rgba(scheme["card"])) >= 1.2
     assert _contrast(_rgba(scheme["card"]), _rgba(scheme["card-2"])) >= 1.15
+    # A field is known by its edge alone: 3 to 1 (WCAG 1.4.11).
+    assert _contrast(_rgba(scheme["input-border"]), _rgba(scheme["card"])) >= 3
 
 
 def test_every_text_colour_reads_on_every_ground_it_stands_on(scheme):

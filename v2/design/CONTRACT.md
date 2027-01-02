@@ -169,7 +169,7 @@ stored (`v2/web/src/theme/theme.ts`). Android follows the same three values and 
 | `--amber-soft` | `rgba(255,190,77,.15)` | `rgba(190,110,0,.16)` |
 | `--focus` | `#74B7FF` | `#0F55B5` |
 | `--input-bg` | `#1A2533` | `#FFFFFF` |
-| `--input-border` | `#4A5C75` | `#B9B3A4` |
+| `--input-border` | `#657A96` | `#918B7D` |
 | `--hover` | `#2B3C53` | `#E2DED4` |
 | `--topbar` | `rgba(10,15,22,.85)` | `rgba(234,232,226,.85)` |
 | `--nav-fg` | `#C6D0DC` | `#3F3C36` |
